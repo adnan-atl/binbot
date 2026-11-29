@@ -16,6 +16,7 @@ dependencies = [
   "beautifulsoup4>=4.12",
   "apscheduler>=3.10,<4",
   "uk-bin-collection==0.173.5",  # pinned: council scrapers change often; bump deliberately and re-test
+  "lxml<6.2.1",  # 6.2.1 (29 Nov 2026) shipped without Linux wheels: CI and the image build fail compiling it
   "sentry-sdk[fastapi]==2.70.0",  # error alerts; off unless SENTRY_DSN is set
   "yarl>=1.9",  # Birmingham's scraper imports it; the library doesn't declare it
   "segno>=1.6,<2",  # QR code for saying hi from a phone when signing up on a computer
