@@ -517,6 +517,12 @@ def welcome_parts(db: Session, user: User) -> list[str]:
     brand = get_settings().brand_name
     home, council = home_line(user), council_name(user)
     hello = f"{brand} here! Found you at {home}. Lovely spot." if home else f"{brand} here!"
+    if user.property is not None and not user.bin_settings:
+        # Their council didn't answer at sign-up: they left their number for us to fetch the
+        # days later (signup.chase_calendars sends calendar_ready_text when they arrive).
+        who = council or "Your council"
+        return [hello, f"{who}'s website isn't answering right now, so I don't have your bin "
+                       f"days yet. I'll keep trying and send them here the moment I do."]
     if council:
         hello += (f"\n\nI've had a word with my friends at {council} and got your bin rounds "
                   f"all worked out.")
@@ -532,6 +538,21 @@ def welcome_parts(db: Session, user: User) -> list[str]:
     if nudge:
         parts.append(nudge)
     return [p[:4096] for p in parts]  # WhatsApp's text limit; each is far shorter in practice
+
+
+def calendar_ready_text(db: Session, user: User) -> str:
+    """Sent once, when a waiting resident's council finally answers (signup.chase_calendars)."""
+    first = db.scalar(select(Reminder).where(Reminder.user_id == user.id,
+                                             Reminder.status == ReminderStatus.scheduled)
+                      .order_by(Reminder.send_at))
+    council = council_name(user) or "your council"
+    text = f"Got them! {council} answered and your bin days are in."
+    if first:
+        names = [bin_tag(b) for b in first.bins]
+        bins = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+        text += (f" Next up: {bins} on {first.collection_date.strftime('%a %-d %b')}. I'll give "
+                 f"you a nudge at {_clock(user.reminder_time)} the evening before.")
+    return text[:4096]
 
 
 def home_line(user: User) -> str:

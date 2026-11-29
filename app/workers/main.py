@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import daily_report
+from app.services import daily_report, signup
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -47,6 +47,8 @@ def main():
                   next_run_time=datetime.now(timezone.utc))
     # Book any collection that has no reminder yet (calendars grow after sign-up)
     sched.add_job(_with_db(top_up_reminders), "cron", minute=20, id="top-up")
+    # Residents whose council didn't answer at sign-up: keep asking, message them their days
+    sched.add_job(_with_db(signup.chase_calendars), "interval", minutes=10, id="chase")
     # Then check the whole promise held: nothing coming up unbooked, nothing stuck, nobody's
     # calendar run dry. Tags the team in Slack if any of it broke.
     sched.add_job(_with_db(reminder_watchdog), "cron", minute=35, id="watchdog")

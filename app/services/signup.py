@@ -330,3 +330,70 @@ def bins_out(db: Session, user: User, now: datetime | None = None) -> list[S.Bin
                             colours=[] if s.colour else colours,
                             manual=manual, upcoming=upcoming, daily=is_daily(rule["days"]), **rule))
     return out
+
+
+# ---- council not answering at sign-up: keep the resident, fetch their days later --------------
+
+CHASE_EVERY = timedelta(minutes=20)  # ask a quiet council about a waiting resident this often
+
+
+def waiting_for_calendar(db: Session, user: User) -> bool:
+    """Reminders on, but no bins yet: the council didn't answer when they signed up and they
+    left their number for us to send their days later (any council, any reason it failed)."""
+    if user.property is None:
+        return False
+    return not db.scalar(select(UserBinSetting.id).where(UserBinSetting.user_id == user.id).limit(1))
+
+
+def chase_calendars(db: Session) -> dict:
+    """Every few minutes: for each resident still waiting (waiting_for_calendar), ask their
+    council again (or take a neighbour's calendar when only their address fails). The moment
+    their days arrive: bins seeded, reminders booked, and a message with their first collection."""
+    from app.models import Snapshot
+    from app.providers.messaging import send_message
+    from app.services.reminders import calendar_ready_text
+
+    stats = {"waiting": 0, "asked": 0, "ready": 0}
+    cut = datetime.now(ZoneInfo("UTC")) - CHASE_EVERY
+    asked: set[str] = set()
+    users = db.scalars(select(User).where(User.status == UserStatus.active,
+                                          User.phone_e164.is_not(None),
+                                          User.property_id.is_not(None))).all()
+    for user in users:
+        if not waiting_for_calendar(db, user):
+            continue
+        stats["waiting"] += 1
+        prop = user.property
+        council = prop.council
+        if not round_has_calendar(db, prop.round_key) and prop.round_key not in asked:
+            if (not council or council.status == CouncilStatus.unsupported
+                    or council.gss_code in BLOCKED):
+                continue
+            last = db.scalar(select(func.max(Snapshot.fetched_at)).where(
+                Snapshot.round_key == prop.round_key, Snapshot.source != "projected"))
+            if last is not None and last.tzinfo is None:
+                last = last.replace(tzinfo=ZoneInfo("UTC"))
+            if last is not None and last > cut:
+                continue
+            asked.add(prop.round_key)
+            stats["asked"] += 1
+            try:
+                res = refresh_round(db, prop, source="council")
+                if res.error and not unreachable(res.error):
+                    rescue_round(db, prop, wide=True)
+                db.commit()
+            except Exception:  # noqa: BLE001 - one council mustn't stop the others
+                db.rollback()
+                log.exception("chase_calendars: lookup failed for %s", prop.round_key)
+                continue
+        if not round_has_calendar(db, prop.round_key):
+            continue
+        seed_settings(db, user, prop)
+        rebuild_reminders(db, user)
+        db.flush()
+        send_message(db, user.phone_e164, calendar_ready_text(db, user), kind="calendar_ready")
+        db.commit()
+        stats["ready"] += 1
+    if stats["ready"]:
+        log.info("chase_calendars: %s", stats)
+    return stats

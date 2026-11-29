@@ -1088,6 +1088,7 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 <h1 class="h1" id="c-title"></h1>
 <p class="lede" id="c-lede" style="max-width:520px"></p>
 <a class="linkbtn" id="c-checker" target="_blank" rel="noopener" style="display:none;margin:-6px 0 14px;padding-left:0"></a>
+<a class="pill solid" id="c-wait" href="#phone" hidden style="width:100%;max-width:520px;margin:0 auto 22px">Send me my bin days on WhatsApp</a>
 </div>
 <div id="c-view">
 <fieldset class="binlist"><legend class="sr">Bins to remind me about</legend><div id="c-rows"></div></fieldset>
@@ -1652,6 +1653,7 @@ Share to WhatsApp
       track('phone_added', { offers_ok: offersOk(), offers_variant: OFFERS }); go('reminders'); })
       .catch(function (e) { track('phone_failed'); $('#tel-err').textContent = e.message; $('#tel-err').hidden = false; });
   }
+  $('#c-wait').addEventListener('click', function () { track('calendar_wait_chosen', { council: API.council || null }); });
   $('#tel-go').addEventListener('click', submitPhone);
   $('#tel').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPhone(); });
 
@@ -1819,7 +1821,8 @@ Share to WhatsApp
   function renderConfirm() {
     if (!bins.length && !editing) { editing = true; if (!adding) adding = { type: null, days: [], freq: null }; }
     var empty = !bins.length;
-    $('#c-title').innerHTML = empty ? 'Add your bins<br><span>Which bins do you put out?</span>'
+    $('#c-title').innerHTML = empty && !checkerUrl && calendarFailed && API.live ? 'We\'ll get your bin days<br><span>Your council\'s website is being slow</span>'
+      : empty ? 'Add your bins<br><span>Which bins do you put out?</span>'
       : editing ? 'Edit your bins' : cstep === 'pick' ? 'Which bins do you put out?' : cstep === 'colour' ? 'What colour are they?' : 'Your bin week';
     var ck = $('#c-checker');
     if (ck) {
@@ -1827,8 +1830,12 @@ Share to WhatsApp
       ck.href = checkerUrl || '#';
       ck.textContent = 'Open ' + (API.council || 'your council') + "'s bin day checker";
     }
+    // The council didn't answer (any council, any reason): they can leave their number and we
+    // send their days on WhatsApp once we have them (signup.chase_calendars). Hand entry stays below.
+    var canWait = empty && !checkerUrl && !!API.live && !!API.userId && calendarFailed;
+    $('#c-wait').hidden = !canWait;
     $('#c-lede').textContent = empty && checkerUrl ? (API.council || 'Your council') + " doesn't let us look up bin days. Check yours on their site, then add them below."
-      : empty && councilDown ? (API.council || 'Your council') + "'s website is down right now, so we couldn't fetch your days. Try again in a little while, or add your bins below. Takes about 30 seconds."
+      : canWait ? (API.council || 'Your council') + " isn't answering right now. We'll keep trying and message you your bin days as soon as we have them. Or add your bins yourself below."
       : empty ? 'Pick each bin, the day it goes out and how often. Takes about 30 seconds.'
       : editing ? 'Tap a bin to change its day or how often.'
       : cstep === 'pick' ? pickLede()
