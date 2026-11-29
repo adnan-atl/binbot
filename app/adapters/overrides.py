@@ -1244,6 +1244,125 @@ INPUT_REWRITES = {
 }
 
 
+
+# ------------------------------------------------------------------ Brighton & Hove (browser)
+
+BH_URL = "https://enviroservices.brighton-hove.gov.uk/link/collections"
+BH_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+         "Chrome/138.0.0.0 Safari/537.36")
+_BH_ROW = re.compile(r"Collection type\s+(.+?)\s+Collection day\s+\w+\s+Due date\s+"
+                     r"(\d{1,2} [A-Za-z]+ \d{4})")
+
+
+def _bh_norm(s: str) -> str:
+    s = re.sub(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b", "", s.upper())  # postcode
+    s = re.sub(r"\b(BRIGHTON|HOVE|EAST SUSSEX)\b", "", s)
+    return re.sub(r"[^A-Z0-9]", "", s)
+
+
+def bh_pick(options: list[str], house_number: str | None, address_line: str | None) -> int | None:
+    """Which option in Brighton's address list is this home. The library took the first
+    option *containing* the house number, so "6" picked "1 Friar Road, BN1 6NG" (the 6 is in
+    every postcode on the list). Whole address first, then the number at the start only."""
+    if address_line:
+        want = _bh_norm(address_line)
+        for i, o in enumerate(options):
+            if want and _bh_norm(o) == want:
+                return i
+    if house_number:
+        hn = _bh_norm(house_number)
+        for i, o in enumerate(options):
+            first = _bh_norm(o)
+            if hn and first.startswith(hn) and not first[len(hn):len(hn) + 1].isdigit():
+                return i
+    return None
+
+
+def bh_parse(text: str) -> list[RawCollection]:
+    out = []
+    for m in _BH_ROW.finditer(re.sub(r"\s+", " ", text)):
+        out.append(RawCollection(label=m.group(1).strip(),
+                                 date=datetime.strptime(m.group(2), "%d %B %Y").date()))
+    if not out:
+        raise NoCollectionsForAddress("Brighton & Hove listed no collections for this address")
+    return out
+
+
+def brighton_and_hove(lookup: LookupInput) -> list[RawCollection]:
+    """Our own run of Brighton's form. Upstream pressed Enter on 'Next collections' and picked
+    the first address *containing* the house number. Brighton's back end also fails a lot of
+    lookups with "Sorry, we're having trouble connecting to our online service right now"
+    (29 Nov 2026: most attempts, some went through): upstream sat out 60s on that and timed
+    out. We spot the message in a few seconds and try again, up to BH_TRIES times."""
+    if not lookup.postcode:
+        raise MissingInput("postcode")
+    if not (lookup.house_number or lookup.address_line):
+        raise MissingInput("house_number")
+    from app.adapters.ukbcd import _browser_slots
+
+    last: AdapterError | None = None
+    with _browser_slots():
+        for _ in range(BH_TRIES):
+            try:
+                return _bh_once(lookup)
+            except NoCollectionsForAddress:
+                raise
+            except AdapterError as e:
+                last = e
+    raise last or AdapterError("BrightonandHoveCityCouncil: no answer")
+
+
+BH_TRIES = 3
+BH_DOWN = "having trouble connecting"
+
+
+def _bh_once(lookup: LookupInput) -> list[RawCollection]:
+    import time
+
+    from selenium.common.exceptions import TimeoutException
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support import expected_conditions as EC
+    from selenium.webdriver.support.ui import Select
+    from selenium.webdriver.support.wait import WebDriverWait
+    from uk_bin_collection.uk_bin_collection.common import create_webdriver
+
+    from app.core.config import get_settings
+
+    d = create_webdriver(get_settings().selenium_url or None, True, BH_UA, __name__)
+
+    def body() -> str:
+        return d.find_element(By.TAG_NAME, "body").text or ""
+
+    try:
+        d.get(BH_URL)
+        w = WebDriverWait(d, 20)
+        w.until(EC.presence_of_element_located((By.CLASS_NAME, "form-control"))).send_keys(lookup.postcode)
+        w.until(EC.element_to_be_clickable(
+            (By.XPATH, "//button[contains(@class, 'mx-name-actionButton3')]"))).click()
+        w.until(lambda dr: len(dr.find_elements(By.TAG_NAME, "option")) > 1 or BH_DOWN in body())
+        if BH_DOWN in body():
+            raise AdapterError("BrightonandHoveCityCouncil: council website is down (trouble connecting)")
+        sel = d.find_element(By.TAG_NAME, "select")
+        idx = bh_pick([o.text for o in sel.find_elements(By.TAG_NAME, "option")],
+                      lookup.house_number, lookup.address_line)
+        if idx is None:
+            raise NoCollectionsForAddress("address not in Brighton & Hove's list for this postcode")
+        Select(sel).select_by_index(idx)
+        d.execute_script("arguments[0].dispatchEvent(new Event('change', {bubbles: true}))", sel)
+        time.sleep(1.5)
+        w.until(EC.element_to_be_clickable(
+            (By.XPATH, "//button[contains(@class, 'mx-name-actionButton5')]"))).click()
+        w.until(lambda dr: "Due date" in body() or BH_DOWN in body())
+        if BH_DOWN in body():
+            raise AdapterError("BrightonandHoveCityCouncil: council website is down (trouble connecting)")
+        time.sleep(1)  # the rest of the list
+        text = d.find_element(By.CLASS_NAME, "mx-name-listView1").text
+    except TimeoutException as e:
+        raise AdapterError("BrightonandHoveCityCouncil: page didn't answer (timed out)") from e
+    finally:
+        d.quit()
+    return bh_parse(text)
+
 OVERRIDES = {
     "LondonBoroughHammersmithandFulham": hammersmith_and_fulham,
     "NewhamCouncil": newham,
@@ -1262,6 +1381,7 @@ OVERRIDES = {
     "BinBotForestOfDeanDirect": forest_of_dean_direct,  # registry.CUSTOM_FIRST, same form
     "BinBotGloucesterDirect": gloucester,  # registry.CUSTOM_FIRST: before the browser one
     "BinBotSomersetDirect": somerset_direct,  # registry.CUSTOM_FIRST: before the browser one
+    "BrightonandHoveCityCouncil": brighton_and_hove,  # Enter on the button stopped working
 }
 
 # Same weakness upstream, not yet reproduced against a live page: LondonBoroughLewisham,
