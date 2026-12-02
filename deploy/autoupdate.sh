@@ -103,8 +103,14 @@ fi
 git reset -q --hard "$new"
 $C up -d --build
 if healthy; then
-  # Pick up any Caddyfile change (it's mounted, so the container doesn't restart for it).
-  $C exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
+  # Pick up a Caddyfile change. It's bind-mounted as a single file, and git replaces the file
+  # rather than editing it, so the running container keeps reading the old copy: a reload isn't
+  # enough, Caddy has to restart to see the new one.
+  if git diff --name-only "$old" "$new" | grep -qx 'deploy/Caddyfile'; then
+    $C restart caddy >/dev/null 2>&1 || true
+  else
+    $C exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
+  fi
   echo "live on ${new:0:7}"
   docker image prune -f >/dev/null
   check_all || exit 1
