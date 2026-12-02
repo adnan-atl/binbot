@@ -87,6 +87,19 @@ healthy() {
 }
 
 echo "updating ${old:0:7} -> ${new:0:7}"
+# Only hosted/ pages changed: copy them into the running api container (it reads them per request)
+# instead of rebuilding, so a page edit is live within seconds of the server noticing it.
+changed=$(git diff --name-only "$old" "$new")
+if [ -n "$changed" ] && ! echo "$changed" | grep -qv '^hosted/'; then
+  git reset -q --hard "$new"
+  api=$($C ps -q api)
+  if [ -n "$api" ] && docker cp hosted/. "$api":/srv/hosted/; then
+    echo "live on ${new:0:7} (pages only, copied without a rebuild)"
+    check_all || exit 1
+    exit 0
+  fi
+  echo "couldn't copy the pages in; rebuilding instead" >&2
+fi
 git reset -q --hard "$new"
 $C up -d --build
 if healthy; then

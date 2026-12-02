@@ -6,7 +6,32 @@ on:
     branches: [main]
 
 jobs:
+  # A push that only touches the hosted test pages (hosted/) skips the test suite and deploys
+  # straight away: those files are static HTML that no test covers. Anything else runs the tests.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      pages_only: ${{ steps.diff.outputs.pages_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          only=false
+          if [ "${{ github.event_name }}" = push ] && [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+            echo "$files"
+            if [ -n "$files" ] && ! echo "$files" | grep -qv '^hosted/'; then only=true; fi
+          fi
+          echo "pages_only=$only" >> "$GITHUB_OUTPUT"
+          echo "pages only: $only"
+
   pytest:
+    needs: changes
+    if: needs.changes.outputs.pages_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,8 +47,12 @@ jobs:
   # green push could sit undeployed. As a job in the same run it always follows the tests. The server
   # polls `live` every 2 minutes and rebuilds when it moves (deploy/autoupdate.sh).
   release:
-    needs: pytest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [changes, pytest]
+    # Runs after green tests, or straight away when the push only touched hosted/ (tests skipped)
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (needs.pytest.result == 'success' ||
+       (needs.pytest.result == 'skipped' && needs.changes.outputs.pages_only == 'true'))
     runs-on: ubuntu-latest
     concurrency: deploy
     permissions:

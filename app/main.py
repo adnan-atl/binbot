@@ -171,7 +171,8 @@ if WEB.exists():
             raise HTTPException(404, "No such page")
         return FileResponse(page, media_type="text/html; charset=utf-8", headers={
             "X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer",
-            "Cache-Control": "public, max-age=300"})
+            # no-cache: browsers check back every visit, so an edit shows on the next refresh
+            "Cache-Control": "no-cache"})
 
     app.mount("/static", StaticFiles(directory=WEB), name="static")
 
