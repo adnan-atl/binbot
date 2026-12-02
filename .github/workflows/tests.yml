@@ -16,3 +16,30 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
       - run: pytest -q  # DEMO_MODE and a fake adapter: no network, no keys
+
+  # Moves `live` to the tested commit straight after a green run on a push to main. This used to be
+  # a separate workflow triggered by workflow_run, but GitHub sometimes never fires that trigger, so a
+  # green push could sit undeployed. As a job in the same run it always follows the tests. The server
+  # polls `live` every 2 minutes and rebuilds when it moves (deploy/autoupdate.sh).
+  release:
+    needs: pytest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Move live to the tested commit
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          # Fast-forward only: an older run finishing late can't roll live back.
+          git fetch -q origin live || true
+          if git rev-parse -q --verify origin/live >/dev/null && ! git merge-base --is-ancestor origin/live "$SHA"; then
+            echo "live is already ahead of $SHA; leaving it"; exit 0
+          fi
+          git push origin "$SHA:refs/heads/live"
+          echo "live -> $SHA (the server picks it up within 2 minutes)"
