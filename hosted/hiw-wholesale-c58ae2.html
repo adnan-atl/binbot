@@ -848,14 +848,20 @@ section.svm .gm2 b{margin-right:4px;font-family:"DM Serif Display",Georgia,serif
  .s1v2 ol.s1rows>li:nth-child(2)::before{right:-55px !important;width:auto !important;padding:14px 8px;font-size:16px !important;white-space:nowrap;writing-mode:vertical-rl;transform:translateY(-50%) rotate(180deg);border-radius:14px}
 }
 </style><style id="bracket-normal">
-/* A second bracket on the left over all three rows: together they are your normal price */
-.s1v2 ol.s1rows{padding-left:88px !important}
-.s1v2 ol.s1rows::before{content:"";position:absolute;left:66px;top:42px;bottom:42px;width:12px;border:3px solid #312424;border-right:0;border-radius:12px 0 0 12px;pointer-events:none}
-.s1v2 ol.s1rows::after{content:"Normal price";position:absolute;left:18px;top:50%;transform:translateY(-50%) rotate(180deg);writing-mode:vertical-rl;white-space:nowrap;padding:14px 7px;border:2px solid #312424;border-radius:14px;background:#ffffff;color:#312424;font-size:17px;line-height:1;font-weight:700;pointer-events:none}
+/* Two brackets on the right: the inner one (first two rows) is the wholesale price, the outer one
+   (all three rows) is your normal price */
+.s1v2 ol.s1rows{padding-right:300px !important}
+.s1v2 ol.s1rows>li:nth-child(2)::before{right:-146px !important;width:108px !important;padding:12px 8px !important;font-size:17px !important}
+.s1v2 ol.s1rows::before{content:"";position:absolute;right:128px;top:42px;bottom:42px;width:14px;border:3px solid #312424;border-left:0;border-radius:0 12px 12px 0;pointer-events:none}
+.s1v2 ol.s1rows::after{content:"Normal price";position:absolute;right:14px;top:50%;transform:translateY(-50%);width:100px;box-sizing:border-box;padding:12px 8px;border:2px solid #312424;border-radius:16px;background:#ffffff;color:#312424;font-size:17px;line-height:1.15;font-weight:700;text-align:center;pointer-events:none}
 @media (max-width:640px){
- .s1v2 ol.s1rows{padding-left:56px !important}
- .s1v2 ol.s1rows::before{left:38px;top:26px;bottom:26px;width:9px}
- .s1v2 ol.s1rows::after{left:4px;padding:12px 5px;font-size:14px}
+ .s1v2 ol.s1rows{padding-left:12px !important;padding-right:112px !important}
+ .s1v2 ol.s1rows>li:nth-child(1)::after,.s1v2 ol.s1rows>li:nth-child(2)::after{right:-14px !important;width:9px !important}
+ .s1v2 ol.s1rows>li:nth-child(2)::before{right:-50px !important;width:auto !important;padding:12px 5px !important;font-size:13px !important}
+ .s1v2 ol.s1rows::before{right:44px;top:26px;bottom:26px;width:9px}
+ .s1v2 ol.s1rows::after{right:8px;width:auto;padding:12px 5px;font-size:13px;line-height:1;white-space:nowrap;writing-mode:vertical-rl;transform:translateY(-50%) rotate(180deg);border-radius:14px}
+ .s1v2 .s1c{flex-wrap:wrap;gap:2px !important}
+ .s1v2 .s1c .cin{--c:42px !important}
 }
 </style></head>
 <body>
