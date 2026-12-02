@@ -833,8 +833,12 @@ section.svm .gm2 b{margin-right:4px;font-family:"DM Serif Display",Georgia,serif
 @media (max-width:600px){.bento .loy.full{padding:28px 24px 36px !important}}
 </style>
 <style id="loy-row">.bento .loy{display:flex !important;flex-direction:column;align-items:stretch !important}.bento .loy>.cb{width:auto !important;max-width:560px}.bento .loy>.yrs2{margin-top:28px !important;width:100%}.bento .loy .rdx2{grid-template-columns:1fr 1fr !important;max-width:none;gap:24px}.bento .loy .rdx2{align-items:stretch !important}.bento .loy .rdx2>div{display:flex;flex-direction:column}.bento .loy .rdx2 .rlet{flex:1 1 auto}@media (max-width:700px){.bento .loy .rdx2{grid-template-columns:1fr !important}.bento .loy .rdx2 .rlet{flex:0 0 auto}}</style><style id="meet-gap">#meet{padding-top:56px !important}@media (max-width:640px){#meet{padding-top:40px !important}}</style><style id="strike-pm">
-#story ol.s1rows>li:nth-child(3) .stxt .sc-interp{text-decoration:line-through;text-decoration-thickness:3px;text-decoration-color:#e60073}
-#story ol.s1rows>li:nth-child(3) .s1c{position:relative;opacity:.45;width:max-content !important;max-width:max-content;margin-left:auto;justify-self:end;align-self:flex-end}
+/* The profit mark-up row: one line struck right through the tile, text to coin; no pulsing */
+#story ol.s1rows>li:nth-child(3) *{animation:none !important}
+#story ol.s1rows>li:nth-child(3) .s1c{opacity:.45}
+#story ol.s1rows>li:nth-child(3)>.step{position:relative}
+#story ol.s1rows>li:nth-child(3)>.step::after{content:"";position:absolute;left:20px;right:20px;top:50%;height:3px;margin-top:-1px;border-radius:2px;background:#e60073;pointer-events:none}
+@media (max-width:640px){#story ol.s1rows>li:nth-child(3)>.step::after{left:14px;right:14px;top:16px;bottom:16px;height:auto;margin:0;border-radius:0;background:linear-gradient(to top right,transparent calc(50% - 2px),#e60073 calc(50% - 1.5px),#e60073 calc(50% + 1.5px),transparent calc(50% + 2px))}}
 </style><style id="bracket-pop">
 /* Make "Wholesale price" the obvious sum of the first two rows: a dark pill on a heavier bracket */
 .s1v2 ol.s1rows{padding-right:184px !important}
