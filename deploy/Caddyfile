@@ -35,7 +35,7 @@
 }
 
 # Alfred's survey landing page (version D), temporary for the Prolific run: Faisal points
-# test.alfred.co.uk here until about 1 Dec 2026. The page lives in the app at /p/alfred-d-7icxhyjw
+# test.alfred.co.uk here (survey pages until about 1 Dec 2026, How Alfred works tests from 2 Dec). The page lives in the app at /p/alfred-d-7icxhyjw
 # (hosted/), so this just serves it at the root of the Alfred address. Remove after the run.
 test.alfred.co.uk {
 	encode gzip
@@ -46,6 +46,13 @@ test.alfred.co.uk {
 	# test.alfred.co.uk/seo: the SEO version of the home page
 	@seo path /seo /seo/
 	rewrite @seo /p/alfred-seo-5971fb57
+	# How Alfred works, three versions of the promise (Dec 2026): no profit mark-up / at cost / wholesale
+	@nomarkup path /no-markup /no-markup/
+	rewrite @nomarkup /p/hiw-no-markup-c58ae2
+	@atcost path /at-cost /at-cost/
+	rewrite @atcost /p/hiw-at-cost-c58ae2
+	@wholesale path /wholesale /wholesale/
+	rewrite @wholesale /p/hiw-wholesale-c58ae2
 	rewrite * /p/alfred-d-7icxhyjw
 	reverse_proxy api:8000
 }
