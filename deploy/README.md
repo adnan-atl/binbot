@@ -151,10 +151,10 @@ ExecStart=/home/ubuntu/binbot/deploy/autoupdate.sh
 UNIT
 sudo tee /etc/systemd/system/binjamin-update.timer >/dev/null <<'UNIT'
 [Unit]
-Description=Binjamin: check for a new version every 2 minutes
+Description=Binjamin: check for a new version every minute
 [Timer]
-OnBootSec=2min
-OnUnitActiveSec=2min
+OnBootSec=1min
+OnUnitActiveSec=1min
 [Install]
 WantedBy=timers.target
 UNIT

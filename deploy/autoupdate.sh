@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pulls the `live` branch and rebuilds when it moves. Run every 2 minutes by the
+# Pulls the `live` branch and rebuilds when it moves. Run every minute by the
 # binjamin-update systemd timer (deploy/README.md, "Auto-deploy"). GitHub only moves `live`
 # after the tests pass on main, so nothing has to log in to this server to deploy.
 set -euo pipefail
