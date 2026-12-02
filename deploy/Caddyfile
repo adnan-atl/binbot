@@ -56,6 +56,9 @@ test.alfred.co.uk {
 	# Same structure as /wholesale with "no profit" in place of the term (the /no-markup narrative stays separate)
 	@noprofit path /no-profit /no-profit/
 	rewrite @noprofit /p/hiw-no-profit-c58ae2
+	# Same structure as /wholesale with "no mark-up" in place of the term (the old /no-markup narrative stays at /no-markup)
+	@nomarkup2 path /no-markup-v2 /no-markup-v2/
+	rewrite @nomarkup2 /p/hiw-no-markup-v2-c58ae2
 	rewrite * /p/alfred-d-7icxhyjw
 	reverse_proxy api:8000
 }
