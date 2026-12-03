@@ -78,6 +78,13 @@ def test_london_boroughs_are_never_guessed(client, db, built, monkeypatch):
     assert uk_map.guessable("E07000178") and not uk_map.guessable("E09000033") and not uk_map.guessable(None)
 
 
+def test_other_big_cities_are_never_guessed():
+    for gss in ("E08000003", "E08000025", "E06000023", "S12000049", "W06000015", "N09000003"):
+        assert not uk_map.guessable(gss), gss  # Manchester, Birmingham, Bristol, Glasgow, Cardiff, Belfast
+    for gss in ("E07000178", "E06000014", "E07000008"):
+        assert uk_map.guessable(gss), gss      # Oxford, York, Cambridge: smaller cities still guessed
+
+
 def test_outside_the_uk_or_before_the_map_is_built(client, db, monkeypatch):
     monkeypatch.setattr("app.api.routes.client_ip", lambda request: "8.8.8.8")
     assert client.get("/api/map").json()["you"] is None

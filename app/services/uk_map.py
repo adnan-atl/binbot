@@ -11,7 +11,7 @@ reach the sources) and kept in the database so they survive deploys:
 
 The IP lookup happens on our server: no visitor's address goes to anyone else, and the guess
 isn't stored. It's a town-level guess and wrong for some people (mobile networks especially),
-so it's not used at all for London boroughs, where it was wrong more often than right.
+so it's not used for London or other big cities, where it was wrong more often than right.
 """
 import array
 import bisect
@@ -321,16 +321,36 @@ def _counts(db: Session) -> list[dict]:
     return board
 
 
-# London boroughs (GSS E09). An IP address only places a Londoner at their broadband provider's
-# nearest exchange or gateway, which is often in another borough (a Camden office showed as
-# Southwark, Dec 2026), so naming a borough is more often wrong than right. Londoners get the
-# general map instead of a guessed borough.
-NO_GUESS_PREFIXES = ("E09",)
+# Big cities. An IP address only places someone at their broadband provider's nearest exchange or
+# gateway, which in a city is often in the next borough or council (a Camden office showed as
+# Southwark, Dec 2026), so naming a council there is more often wrong than right. Visitors from
+# these places get the general map instead of a guessed council.
+NO_GUESS_PREFIXES = (
+    "E09",  # London boroughs
+    "E08",  # metropolitan boroughs: Greater Manchester, West Midlands, West Yorkshire, Merseyside,
+            # South Yorkshire, Tyne and Wear
+)
+NO_GUESS_COUNCILS = {
+    "E06000023",  # Bristol
+    "E06000018",  # Nottingham
+    "E06000016",  # Leicester
+    "E06000015",  # Derby
+    "E06000010",  # Kingston upon Hull
+    "E06000026",  # Plymouth
+    "E06000044",  # Portsmouth
+    "E06000045",  # Southampton
+    "E06000043",  # Brighton and Hove
+    "E06000021",  # Stoke-on-Trent
+    "S12000049",  # Glasgow
+    "S12000036",  # Edinburgh
+    "W06000015",  # Cardiff
+    "N09000003",  # Belfast
+}
 
 
 def guessable(gss: str | None) -> bool:
-    """Whether we name the visitor's council from their IP: not for London boroughs."""
-    return bool(gss) and not gss.startswith(NO_GUESS_PREFIXES)
+    """Whether we name the visitor's council from their IP: not in London or other big cities."""
+    return bool(gss) and not gss.startswith(NO_GUESS_PREFIXES) and gss not in NO_GUESS_COUNCILS
 
 
 def summary(db: Session, ip: str) -> dict:
