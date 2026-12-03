@@ -10,7 +10,8 @@ reach the sources) and kept in the database so they survive deploys:
                  each range's town placed in the council whose outline contains it
 
 The IP lookup happens on our server: no visitor's address goes to anyone else, and the guess
-isn't stored. It's a town-level guess and wrong for some people (mobile networks especially).
+isn't stored. It's a town-level guess and wrong for some people (mobile networks especially),
+so it's not used at all for London boroughs, where it was wrong more often than right.
 """
 import array
 import bisect
@@ -320,13 +321,25 @@ def _counts(db: Session) -> list[dict]:
     return board
 
 
+# London boroughs (GSS E09). An IP address only places a Londoner at their broadband provider's
+# nearest exchange or gateway, which is often in another borough (a Camden office showed as
+# Southwark, Dec 2026), so naming a borough is more often wrong than right. Londoners get the
+# general map instead of a guessed borough.
+NO_GUESS_PREFIXES = ("E09",)
+
+
+def guessable(gss: str | None) -> bool:
+    """Whether we name the visitor's council from their IP: not for London boroughs."""
+    return bool(gss) and not gss.startswith(NO_GUESS_PREFIXES)
+
+
 def summary(db: Session, ip: str) -> dict:
     """What the home page map shows: every council's count, the top 10, and the visitor's council."""
     board = _counts(db)
     counts = {r["gss"]: r["count"] for r in board}
     you = None
     gss = council_for_ip(db, ip)
-    if gss:
+    if guessable(gss):
         count = counts.get(gss, 0)
         name = next((r["name"] for r in board if r["gss"] == gss), None) or _name_on_map(db, gss)
         rank = (1 + sum(1 for r in board if r["count"] > count)) if count else None
@@ -354,5 +367,5 @@ def reset_cache() -> None:
         _cache.clear()
 
 
-__all__ = ["build_svg", "build_ip_table", "councils_from_geojson", "summary", "map_svg",
+__all__ = ["build_svg", "build_ip_table", "councils_from_geojson", "summary", "map_svg", "guessable",
            "council_for_ip", "save_asset", "reset_cache", "IpTable", "json"]

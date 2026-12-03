@@ -12,12 +12,15 @@ GJ = {"type": "FeatureCollection", "features": [
      "geometry": {"type": "Polygon", "coordinates": SQ(-0.1, 51.5, 0.0, 51.6)}},
     {"properties": {"LAD26CD": "E09000009", "LAD26NM": "Ealing"},
      "geometry": {"type": "MultiPolygon", "coordinates": [SQ(-0.4, 51.5, -0.25, 51.55)]}},
+    {"properties": {"LAD26CD": "E07000178", "LAD26NM": "Oxford"},
+     "geometry": {"type": "Polygon", "coordinates": SQ(-1.3, 51.7, -1.2, 51.8)}},
 ]}
 ROWS = [("81.2.69.0", "81.2.69.255", "GB", "51.55", "-0.05"),    # Hackney
         ("81.2.70.0", "81.2.70.255", "GB", "51.55", "-0.05"),    # merges with the above
         ("81.2.71.0", "81.2.71.255", "GB", "51.52", "-0.30"),    # Ealing
         ("81.2.72.0", "81.2.72.255", "FR", "48.85", "2.35"),     # not the UK: dropped
-        ("2a00:23c0::", "2a00:23c0:ffff:ffff:ffff:ffff:ffff:ffff", "GB", "51.52", "-0.30")]
+        ("2a00:23c0::", "2a00:23c0:ffff:ffff:ffff:ffff:ffff:ffff", "GB", "51.52", "-0.30"),
+        ("86.1.1.0", "86.1.1.255", "GB", "51.75", "-1.25")]     # Oxford
 
 
 @pytest.fixture
@@ -39,7 +42,7 @@ def test_svg_has_every_council():
 def test_ip_ranges_map_to_councils():
     councils = uk_map.councils_from_geojson(GJ)
     t = uk_map.IpTable(uk_map.build_ip_table(ROWS, councils, vague_share=None))
-    assert len(t.s4) == 2  # the two Hackney ranges merged, France dropped
+    assert len(t.s4) == 3  # the two Hackney ranges merged, France dropped, Oxford its own
     assert t.lookup("81.2.69.7") == t.lookup("81.2.70.200") == "E09000012"
     assert t.lookup("81.2.71.1") == "E09000009"
     assert t.lookup("2a00:23c0:12::1") == "E09000009"
@@ -47,9 +50,9 @@ def test_ip_ranges_map_to_councils():
 
 
 def test_a_council_nobody_has_joined_yet(client, db, built, monkeypatch):
-    monkeypatch.setattr("app.api.routes.client_ip", lambda request: "81.2.71.9")  # Ealing
+    monkeypatch.setattr("app.api.routes.client_ip", lambda request: "86.1.1.9")  # Oxford
     d = client.get("/api/map").json()
-    assert d["you"] == {"gss": "E09000009", "name": "Ealing", "count": 0, "rank": None}
+    assert d["you"] == {"gss": "E07000178", "name": "Oxford", "count": 0, "rank": None}
     assert client.get("/api/map.svg").headers["content-type"].startswith("image/svg+xml")
 
 
@@ -63,8 +66,16 @@ def test_a_council_with_residents_and_the_top_10(client, db, built, monkeypatch)
     monkeypatch.setattr("app.api.routes.client_ip", lambda request: "81.2.69.9")  # Hackney
     d = client.get("/api/map").json()
     assert d["counts"] == {gss: 1} and d["top"][0]["count"] == 1
-    if gss == "E09000012":
-        assert d["you"]["rank"] == 1 and d["you"]["count"] == 1
+    assert d["you"] is None  # a London borough: counted on the map, but never guessed from an IP
+
+
+def test_london_boroughs_are_never_guessed(client, db, built, monkeypatch):
+    """The IP table still knows London ranges, but a Londoner isn't told a borough: it's usually
+    their provider's exchange, not where they are."""
+    assert uk_map.council_for_ip(db, "81.2.71.9") == "E09000009"
+    monkeypatch.setattr("app.api.routes.client_ip", lambda request: "81.2.71.9")  # Ealing range
+    assert client.get("/api/map").json()["you"] is None
+    assert uk_map.guessable("E07000178") and not uk_map.guessable("E09000033") and not uk_map.guessable(None)
 
 
 def test_outside_the_uk_or_before_the_map_is_built(client, db, monkeypatch):
