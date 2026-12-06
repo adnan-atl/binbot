@@ -59,3 +59,20 @@ def test_a_bin_already_listed_when_they_joined_or_switched_off_is_left_alone(cli
     s.enabled = False
     db.commit()
     assert signup.add_new_bins(db, key) == [] and not db.get(UserBinSetting, s.id).enabled
+
+
+def test_a_renamed_bin_or_garden_waste_is_not_added(client, db):
+    uid, key, bt = _setup(client, db)
+    from app.models import BinType, BinCategory
+    cat = db.get(BinType, bt).category
+    # They already have this kind of bin under another (old) name: the new one is a rename.
+    s = db.scalars(select(UserBinSetting).where(UserBinSetting.user_id == uid)).first()
+    old = s.category
+    s.category = cat
+    db.commit()
+    assert signup.add_new_bins(db, key) == []
+    s.category = old
+    db.get(BinType, bt).category = BinCategory.garden
+    db.commit()
+    db.expire_all()
+    assert signup.add_new_bins(db, key) == []  # garden waste: a paid extra, never added unasked

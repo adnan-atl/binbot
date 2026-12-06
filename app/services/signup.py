@@ -248,7 +248,7 @@ def add_new_bins(db: Session, round_key: str, dry_run: bool = False) -> list[tup
     that resident, switched on. A Glasgow resident joined when the council's page showed only
     their Blue and Green bins; Brown, Grey and Purple appeared a week later and they never got
     a reminder for them (Dec 2026). A bin they already have a setting for, on or off, is theirs
-    to keep as it is; a bin the council already listed when they joined was left out on purpose
+    to keep as it is, and so is a kind of bin they already have (a renamed bin) and garden waste; a bin the council already listed when they joined was left out on purpose
     (only their own bins) and stays out. Returns (user id, bin label) for each bin added."""
     first_seen = dict(db.execute(
         select(CollectionEvent.bin_type_id, func.min(CollectionEvent.first_seen_at))
@@ -261,11 +261,17 @@ def add_new_bins(db: Session, round_key: str, dry_run: bool = False) -> list[tup
         if u.property is None or u.created_at is None or not u.bin_settings or u.wa_step:
             continue
         have = {s.bin_type_id for s in u.bin_settings}
+        # A kind of bin they already have under another name is the same bin renamed (Brighton's
+        # "Refuse" became "General waste" when its scraper changed): adding it would remind them
+        # twice. Garden waste is a paid extra almost everywhere: never switched on unasked.
+        kinds = {s.category.value for s in u.bin_settings}
         joined = u.created_at if u.created_at.tzinfo else u.created_at.replace(tzinfo=timezone.utc)
         new = []
         for b in schedule_for(db, u.property):
             seen = first_seen.get(b["bin_type_id"])
             if b["bin_type_id"] in have or seen is None:
+                continue
+            if b["category"] in kinds or b["category"] == BinCategory.garden.value:
                 continue
             seen = seen if seen.tzinfo else seen.replace(tzinfo=timezone.utc)
             if seen > joined:
