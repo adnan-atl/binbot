@@ -7,7 +7,7 @@ import logging
 import secrets
 from time import monotonic
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -22,6 +22,7 @@ from app.core.db import session_factory
 from app.models import (
     BinCategory,
     ChangeLog,
+    CollectionEvent,
     CouncilStatus,
     Property,
     User,
@@ -238,6 +239,49 @@ def restore_lapsed_bins(db: Session, round_key: str, lapsed: dict, skip: str | N
                                   enabled=b["bin_type_id"] not in unused))
             added += 1
         db.flush()
+        rebuild_reminders(db, u)
+    return added
+
+
+def add_new_bins(db: Session, round_key: str, dry_run: bool = False) -> list[tuple[str, str]]:
+    """Bins the council started listing for a round after a resident joined it: give them to
+    that resident, switched on. A Glasgow resident joined when the council's page showed only
+    their Blue and Green bins; Brown, Grey and Purple appeared a week later and they never got
+    a reminder for them (Dec 2026). A bin they already have a setting for, on or off, is theirs
+    to keep as it is; a bin the council already listed when they joined was left out on purpose
+    (only their own bins) and stays out. Returns (user id, bin label) for each bin added."""
+    first_seen = dict(db.execute(
+        select(CollectionEvent.bin_type_id, func.min(CollectionEvent.first_seen_at))
+        .where(CollectionEvent.round_key == round_key)
+        .group_by(CollectionEvent.bin_type_id)).all())
+    added: list[tuple[str, str]] = []
+    users = db.scalars(select(User).join(Property, Property.id == User.property_id)
+                       .where(Property.round_key == round_key)).all()
+    for u in users:
+        if u.property is None or u.created_at is None or not u.bin_settings or u.wa_step:
+            continue
+        have = {s.bin_type_id for s in u.bin_settings}
+        joined = u.created_at if u.created_at.tzinfo else u.created_at.replace(tzinfo=timezone.utc)
+        new = []
+        for b in schedule_for(db, u.property):
+            seen = first_seen.get(b["bin_type_id"])
+            if b["bin_type_id"] in have or seen is None:
+                continue
+            seen = seen if seen.tzinfo else seen.replace(tzinfo=timezone.utc)
+            if seen > joined:
+                new.append(b)
+        if not new:
+            continue
+        added += [(u.id, b["label"]) for b in new]
+        if dry_run:
+            continue
+        unused = mostly_unused(db, [b["bin_type_id"] for b in new])
+        for b in new:
+            db.add(UserBinSetting(user_id=u.id, bin_type_id=b["bin_type_id"], label=b["label"],
+                                  category=BinCategory(b["category"]),
+                                  enabled=b["bin_type_id"] not in unused))
+        db.flush()
+        db.refresh(u)
         rebuild_reminders(db, u)
     return added
 

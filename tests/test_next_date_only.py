@@ -50,6 +50,9 @@ def test_a_next_date_only_round_is_checked_again_after_two_days(client, db, monk
 def test_a_round_with_dates_further_ahead_keeps_the_weekly_check(client, db, monkeypatch):
     items = [RawCollection("Refuse", NEXT + timedelta(days=14 * i)) for i in range(3)]
     user, calls = _signup(client, db, monkeypatch, items)
+    # Near a bank holiday every round is checked every 2 days (councils publish holiday changes
+    # late), which would make this test fail in December: test an ordinary week.
+    monkeypatch.setattr(monitor, "near_bank_holiday", lambda *a, **k: False)
     _age_snapshots(db, 3)
     monitor.refresh_stale(db)
     assert calls == []

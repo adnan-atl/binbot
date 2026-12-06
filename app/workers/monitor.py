@@ -126,6 +126,10 @@ def refresh_stale(db: Session, today: date | None = None) -> dict:
             continue
         if lapsed:
             signup.restore_lapsed_bins(db, key, lapsed)
+        # Bins the council has started listing since a resident joined (Glasgow showed two of
+        # five bins at first): switch them on for those residents.
+        if signup.add_new_bins(db, key):
+            stats["bins_added"] = stats.get("bins_added", 0) + 1
         verify_round(db, prop)  # fill gaps from neighbours again (at most weekly)
         db.commit()
         if res.changed:
