@@ -51,6 +51,13 @@ test.alfred.co.uk {
 	rewrite @nomarkup /p/hiw-no-markup-c58ae2
 	@atcost path /at-cost /at-cost/
 	rewrite @atcost /p/hiw-at-cost-c58ae2
+	# Three people's takes on the at-cost page: a = Adnan, t = Tom, g = Galo
+	@atcosta path /at-cost/a /at-cost/a/
+	rewrite @atcosta /p/hiw-at-cost-a-c58ae2
+	@atcostt path /at-cost/t /at-cost/t/
+	rewrite @atcostt /p/hiw-at-cost-t-c58ae2
+	@atcostg path /at-cost/g /at-cost/g/
+	rewrite @atcostg /p/hiw-at-cost-g-c58ae2
 	@wholesale path /wholesale /wholesale/
 	rewrite @wholesale /p/hiw-wholesale-c58ae2
 	# Same structure as /wholesale with "no profit" in place of the term (the /no-markup narrative stays separate)
