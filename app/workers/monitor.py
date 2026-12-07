@@ -34,7 +34,7 @@ from app.providers.messaging import send_message, send_template_message, uses_te
 from app.services import signup, split
 from app.services.reminders import dispatch_due, rebuild_reminders
 from app.services.verify import rescue_round, verify_round
-from app.services.schedule import (PROJECT_AHEAD, lapsed_bins, project_round,
+from app.services.schedule import (PROJECT_AHEAD, last_regular_dates, lapsed_bins, project_round,
                                    publishes_next_only, refresh_round, representative_for)
 
 log = logging.getLogger(__name__)
@@ -150,8 +150,7 @@ RETRY_DRY = timedelta(hours=6)   # ...at most this often
 
 
 def _last_date(db: Session, key: str) -> date:
-    return db.scalar(select(func.max(CollectionEvent.date))
-                     .where(CollectionEvent.round_key == key)) or date.min
+    return last_regular_dates(db, [key]).get(key, date.min)
 
 
 def _running_out(db: Session, today: date) -> set[str]:
@@ -160,9 +159,7 @@ def _running_out(db: Session, today: date) -> set[str]:
         .where(User.status == UserStatus.active)).all())
     if not keys:
         return set()
-    last = dict(db.execute(
-        select(CollectionEvent.round_key, func.max(CollectionEvent.date))
-        .where(CollectionEvent.round_key.in_(keys)).group_by(CollectionEvent.round_key)).all())
+    last = last_regular_dates(db, keys)
     tried = dict(db.execute(
         select(Snapshot.round_key, func.max(Snapshot.fetched_at))
         .where(Snapshot.round_key.in_(keys), Snapshot.source != "projected")

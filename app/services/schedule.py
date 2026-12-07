@@ -589,11 +589,29 @@ def refresh_round(db: Session, prop: Property, source: str = "council",
     return RefreshResult(snapshot=snap, changed=last is not None, diff=diff)
 
 
+def last_regular_dates(db: Session, keys) -> dict[str, date]:
+    """Each round's last date for a bin it collects regularly. A bin with one date on the
+    round (Richmond's Christmas tree collection on 4 Jan) is a one-off and doesn't count:
+    it made a round whose site lists only the next collection look covered for a month,
+    so nothing was re-asked or projected (Dec 2026)."""
+    rows = db.execute(
+        select(CollectionEvent.round_key, CollectionEvent.bin_type_id,
+               func.max(CollectionEvent.date), func.count(func.distinct(CollectionEvent.date)))
+        .where(CollectionEvent.round_key.in_(list(keys)))
+        .group_by(CollectionEvent.round_key, CollectionEvent.bin_type_id)).all()
+    regular: dict[str, date] = {}
+    any_: dict[str, date] = {}
+    for key, _bt, last, n in rows:
+        any_[key] = max(any_.get(key, date.min), last)
+        if n >= 2:
+            regular[key] = max(regular.get(key, date.min), last)
+    return {k: regular.get(k, v) for k, v in any_.items()}
+
+
 def _keep_going(db: Session, prop: Property) -> None:
     """A refresh failed. If this round's known dates run out within PROJECT_AHEAD, extend
     them from the pattern (project_round) so reminders carry on while the council's down."""
-    last = db.scalar(select(CollectionEvent.date).where(CollectionEvent.round_key == prop.round_key)
-                     .order_by(CollectionEvent.date.desc()).limit(1))
+    last = last_regular_dates(db, [prop.round_key]).get(prop.round_key)
     if last is not None and last < date.today() + PROJECT_AHEAD:
         project_round(db, prop)
 
