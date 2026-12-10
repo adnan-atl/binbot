@@ -82,7 +82,7 @@ class MetaProvider:
             components += [{"type": "button", "sub_type": "quick_reply", "index": str(i),
                             "parameters": [{"type": "payload", "payload": payload}]}
                            for i, payload in enumerate(
-                               QUICK_REPLIES if buttons is True else buttons)]
+                               QUICK_REPLIES_FOR.get(name, QUICK_REPLIES) if buttons is True else buttons)]
         return self._post({"to": to_phone.lstrip("+"), "type": "template",
                            "template": {"name": name, "language": {"code": lang},
                                         "components": components}})
@@ -124,10 +124,15 @@ class MetaProvider:
             "action": {"button": button_label[:20], "sections": out}}})
 
 
-# Payloads on the reminder template's quick-reply buttons ("Done", "Snooze", "Settings"), in
-# button order. Taps come back through the webhook as these words. "Wrong collection day" lives
-# in the Settings menu.
-QUICK_REPLIES = ("DONE", "SNOOZE", "menu:settings")
+# Payloads on the reminder template's quick-reply buttons, in button order. Taps come back
+# through the webhook as these words. "Wrong collection day" lives in the Settings menu, and
+# SNOOZE still works typed. bin_reminder_v2 (Dec 2026): "Done", "Settings", "Share with my
+# street" (a resident asked for a way to share with their village or street).
+QUICK_REPLIES = ("DONE", "menu:settings", "menu:share")
+# Templates approved with other buttons keep their own payloads until META_REMINDER_TEMPLATE
+# points at the new one, so switching template and buttons is one change.
+QUICK_REPLIES_FOR = {"bin_reminder": ("DONE", "SNOOZE", "menu:settings"),
+                     "bin_reminder_news": ("DONE", "SNOOZE", "menu:settings")}
 
 
 def contact_readable(card: dict) -> str:

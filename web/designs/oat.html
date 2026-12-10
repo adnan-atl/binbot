@@ -798,8 +798,9 @@ html.cta-green .cta-wa{color:#0B0B0B}
 @media (max-width:760px){.mapsec{padding:0 16px;margin-top:32px}.map-card{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:24px 20px 14px;border-radius:24px;text-align:left}
 .map-copy{display:contents}.map-h{order:1;font-size:26px}.map-p{order:2;margin-top:8px;font-size:17px}.map-art{order:3;margin:16px 0 0;width:100%}.map-art svg{width:auto;max-width:100%;margin:0 auto;height:clamp(160px,calc(100svh - 480px),320px);max-height:none}.map-top{order:4;margin:12px 0 0;gap:0}.map-top li{padding:6px 10px;font-size:15px}}
 </style>
-<script>/* A/B test: pink vs green WhatsApp buttons, picked per visit (see cta_variant below) */
-document.documentElement.classList.add('cta-' + ((location.search.match(/[?&]cta=(pink|green)\b/) || [])[1] || (Math.random() < 0.5 ? 'pink' : 'green')));
+<script>/* A/B test: pink vs green WhatsApp buttons, picked per visit (see cta_variant below).
+   Locked to pink for everyone until 1 Jan 2027 (London midnight); the 50/50 split resumes on its own after that. */
+document.documentElement.classList.add('cta-' + ((location.search.match(/[?&]cta=(pink|green)\b/) || [])[1] || (Date.now() < Date.UTC(2027, 0, 1) || Math.random() < 0.5 ? 'pink' : 'green')));
 document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]offers=(in|out)\b/) || [])[1] || (Math.random() < 0.5 ? 'in' : 'out')));</script>
 <style>.offers-in .oo-out,.offers-out .oo-in{display:none!important}</style>
 </head>

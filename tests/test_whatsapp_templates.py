@@ -134,3 +134,16 @@ def test_wrong_day_button_is_a_wrong_vote(client, db):
     assert db.get(Reminder, first.id).reply == "wrong"
     reply = db.scalars(select(Outbox).where(Outbox.kind == "reply")).all()[-1]
     assert reply.body.startswith("Thanks, noted.")
+
+
+def test_v2_reminder_buttons_are_done_settings_and_share(client, db, sent, monkeypatch):
+    """bin_reminder_v2: "Done", "Settings", "Share with my street" (Snooze still works typed)."""
+    monkeypatch.setenv("META_REMINDER_TEMPLATE", "bin_reminder_v2")
+    get_settings.cache_clear()
+    _signed_up(client)
+    first = db.scalar(select(Reminder).order_by(Reminder.send_at))
+    assert dispatch_due(db, now_utc=first.send_at + timedelta(minutes=1)) == 1
+    t = sent[-1]["json"]["template"]
+    assert t["name"] == "bin_reminder_v2"
+    assert [c["parameters"][0]["payload"] for c in t["components"] if c["type"] == "button"] == \
+        ["DONE", "menu:settings", "menu:share"]
