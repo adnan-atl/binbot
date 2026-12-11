@@ -49,6 +49,9 @@ class StubProvider:
     def send_contact(self, to_phone: str, card: dict) -> SendResult:
         return self.send(to_phone, contact_readable(card))
 
+    def send_image(self, to_phone: str, data: bytes, mime: str, caption: str = "") -> SendResult:
+        return self.send(to_phone, image_readable(len(data), caption))
+
 
 class MetaProvider:
     name = "meta"
@@ -95,6 +98,22 @@ class MetaProvider:
             "action": {"buttons": [{"type": "reply", "reply": {"id": i, "title": t[:20]}}
                                    for i, t in buttons[:3]]}}})
 
+    def send_image(self, to_phone: str, data: bytes, mime: str, caption: str = "") -> SendResult:
+        """A picture (JPEG or PNG, up to 5 MB), with an optional caption under it. Uploaded to
+        WhatsApp first, then sent by its media id. Free-form: inside the 24-hour window only."""
+        s = get_settings()
+        r = httpx.post(
+            f"https://graph.facebook.com/v20.0/{s.meta_phone_number_id}/media",
+            headers={"Authorization": f"Bearer {s.meta_token}"},
+            data={"messaging_product": "whatsapp", "type": mime},
+            files={"file": ("image." + mime.rsplit("/", 1)[-1], data, mime)},
+            timeout=30,
+        )
+        if r.status_code >= 300 or not r.json().get("id"):
+            return SendResult(ok=False, error=f"upload: {r.text[:280]}")
+        image = {"id": r.json()["id"], **({"caption": caption[:1024]} if caption else {})}
+        return self._post({"to": to_phone.lstrip("+"), "type": "image", "image": image})
+
     def send_contact(self, to_phone: str, card: dict) -> SendResult:
         """A contact card (WhatsApp shows Binjamin's business card, with Message). People can
         forward it to anyone without leaving WhatsApp. Free-form: inside the 24-hour window."""
@@ -133,6 +152,10 @@ QUICK_REPLIES = ("DONE", "menu:settings", "menu:share")
 # points at the new one, so switching template and buttons is one change.
 QUICK_REPLIES_FOR = {"bin_reminder": ("DONE", "SNOOZE", "menu:settings"),
                      "bin_reminder_news": ("DONE", "SNOOZE", "menu:settings")}
+
+
+def image_readable(size: int, caption: str = "") -> str:
+    return f"[Image, {max(1, size // 1024)} KB]" + (f" {caption}" if caption else "")
 
 
 def contact_readable(card: dict) -> str:
@@ -175,6 +198,21 @@ def send_message(db: Session, to_phone: str, body: str, kind: str) -> Outbox:
     res = p.send(to_phone, body)
     row = Outbox(to_phone=to_phone, body=body, kind=kind, provider=p.name,
                  provider_message_id=res.message_id, error=res.error)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def send_image(db: Session, to_phone: str, data: bytes, mime: str, caption: str,
+               kind: str) -> Outbox:
+    """Send a picture and record it (the outbox keeps a line saying so, not the image)."""
+    p = get_provider()
+    try:
+        res = p.send_image(to_phone, data, mime, caption)
+    except Exception as e:  # a timeout on the upload fails this picture, not the caller
+        res = SendResult(ok=False, error=str(e)[:300])
+    row = Outbox(to_phone=to_phone, body=image_readable(len(data), caption), kind=kind,
+                 provider=p.name, provider_message_id=res.message_id, error=res.error)
     db.add(row)
     db.flush()
     return row

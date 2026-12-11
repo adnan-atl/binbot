@@ -3,8 +3,9 @@ The team inbox in Slack. Messages Binjamin can't answer (and "talk to a human" r
 wrong-day reports) are posted to SLACK_INBOX_CHANNEL with what's needed to reply: street,
 status, reminder time, bins. One thread per resident.
 
-Anyone in the channel (or Claude, when tagged) writes a reply in the thread. A ✅ reaction on a
-reply sends it to the resident on WhatsApp, as Binjamin, once. Nothing reaches a resident
+Anyone in the channel (or Claude, when tagged) writes a reply in the thread. Pictures attached to
+a reply (JPEG or PNG) go too, with the reply's text as the caption; the Slack app needs the
+files:read scope to fetch them. A ✅ reaction on a reply sends it to the resident on WhatsApp, as Binjamin, once. Nothing reaches a resident
 without a person's ✅. WhatsApp only delivers free text within 24 hours of their last message,
 so after that the thread says it couldn't send.
 
@@ -28,13 +29,16 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import session_factory
 from app.models import InboxReply, InboxThread, Reminder, ReminderStatus, User, UserStatus
-from app.providers.messaging import send_message
+from app.providers.messaging import send_image, send_message
 
 log = logging.getLogger(__name__)
 
 THREAD_DAYS = 7  # a new message after this long starts a new thread
 WINDOW = timedelta(hours=24)  # WhatsApp's free-reply window
 APPROVE = {"white_check_mark", "heavy_check_mark", "ballot_box_with_check"}  # ✅ ✔️ ☑️
+IMAGE_TYPES = {"image/jpeg", "image/png"}  # what WhatsApp takes as a picture
+IMAGE_MAX = 5 * 1024 * 1024
+CAPTION_MAX = 1024
 
 HUMAN_RE = re.compile(r"\b(human|real person|actual person|speak to (someone|somebody|a person)|"
                       r"talk to (someone|somebody|a person)|(speak|talk|chat) to (an? )?agent|live agent|"
@@ -78,6 +82,21 @@ def _get(method: str, **params) -> dict:
     except Exception as e:
         log.warning("slack %s failed: %s", method, e)
         return {"ok": False, "error": str(e)[:200]}
+
+
+def _download(url: str) -> bytes | None:
+    """A file attached in Slack (needs the files:read scope). None if Slack won't give it."""
+    try:
+        r = httpx.get(url, timeout=20, follow_redirects=True,
+                      headers={"Authorization": f"Bearer {get_settings().slack_bot_token}"})
+    except Exception as e:
+        log.warning("slack file download failed: %s", e)
+        return None
+    # Without the scope Slack answers with its sign-in page instead of the file
+    if r.status_code >= 300 or r.headers.get("content-type", "").startswith("text/html"):
+        log.warning("slack file download: %s %s", r.status_code, r.headers.get("content-type"))
+        return None
+    return r.content
 
 
 _me: dict = {}
@@ -477,7 +496,12 @@ def _approve(channel: str, ts: str, approver: str) -> None:
         if thread is None:
             return
         text = to_whatsapp(msg.get("text", ""))
-        if not text:
+        files = msg.get("files") or []
+        images = [f for f in files if f.get("mimetype") in IMAGE_TYPES]
+        if not text and not images:
+            _say(channel, thread_ts, "Not sent: there's nothing WhatsApp can take in that message "
+                                     "(text, or a JPEG or PNG picture)." if files else
+                 "Not sent: that message is empty.")
             return
         user = db.scalar(select(User).where(User.phone_e164 == thread.phone_e164))
         last_in = _aware(user.last_inbound_at) if user else None
@@ -489,11 +513,33 @@ def _approve(channel: str, ts: str, approver: str) -> None:
                                      "messaged, so WhatsApp won't deliver a free reply. It'll go "
                                      "through if they message again.")
             return
-        row = send_message(db, thread.phone_e164, text[:4096], kind="team_reply")
-        if row.error:
-            db.rollback()
-            _say(channel, thread_ts, f"Couldn't send: {row.error[:200]}")
-            return
+        pictures = []
+        for f in images:
+            if (f.get("size") or 0) > IMAGE_MAX:
+                _say(channel, thread_ts, f"Not sent: {f.get('name') or 'the picture'} is over 5 MB, "
+                                         "WhatsApp's limit. Try a smaller screenshot.")
+                return
+            data = _download(f.get("url_private_download") or f.get("url_private") or "")
+            if data is None:
+                _say(channel, thread_ts, "Not sent: I couldn't fetch the picture from Slack. The "
+                                         "Slack app needs the files:read permission.")
+                return
+            pictures.append((data, f["mimetype"]))
+        # The text rides as the first picture's caption when it fits, else goes first on its own
+        caption = text if pictures and len(text) <= CAPTION_MAX else ""
+        if text and not caption:
+            row = send_message(db, thread.phone_e164, text[:4096], kind="team_reply")
+            if row.error:
+                db.rollback()
+                _say(channel, thread_ts, f"Couldn't send: {row.error[:200]}")
+                return
+        for i, (data, mime) in enumerate(pictures):
+            row = send_image(db, thread.phone_e164, data, mime, caption if i == 0 else "",
+                             kind="team_reply")
+            if row.error:
+                db.commit()  # keep a record of anything that did go
+                _say(channel, thread_ts, f"Couldn't send the picture: {row.error[:200]}")
+                return
         db.add(InboxReply(thread_id=thread.id, slack_ts=ts, approved_by=approver or "?"))
         thread.last_at = _now()
         db.commit()

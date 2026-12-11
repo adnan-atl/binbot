@@ -285,3 +285,54 @@ def test_sign_up_card_flags_bins_changed_by_hand(client, db, slack, monkeypatch)
     db.commit()
     card = signup_card(db, db.get(User, uid), "website")
     assert "day changed on 1 bin" in card and "how often" not in card
+
+
+def _with_files(slack, ts, files):
+    slack.history[ts]["files"] = files
+    return ts
+
+
+PNG = {"name": "storyboard.png", "mimetype": "image/png", "size": 2048,
+       "url_private_download": "https://files.slack.com/x/storyboard.png"}
+
+
+def test_a_picture_goes_with_the_text_as_its_caption(client, db, slack, monkeypatch):
+    fetched = []
+    monkeypatch.setattr(inbox, "_download", lambda url: fetched.append(url) or b"\x89PNG" * 512)
+    _on(client)
+    say(client, "what does it look like?")
+    card = slack.posts[0]
+    react(_with_files(slack, slack.human_reply(card["ts"], "Here's the storyboard"), [PNG]))
+    db.expire_all()
+    [sent] = db.scalars(select(Outbox).where(Outbox.kind == "team_reply")).all()
+    assert fetched == [PNG["url_private_download"]]
+    assert sent.body == "[Image, 2 KB] Here's the storyboard" and not sent.error
+    assert slack.posts[-1]["text"].startswith("Sent on WhatsApp")
+
+
+def test_a_picture_on_its_own_goes_too(client, db, slack, monkeypatch):
+    monkeypatch.setattr(inbox, "_download", lambda url: b"x" * 4096)
+    _on(client)
+    say(client, "do you take old paint tins?")
+    card = slack.posts[0]
+    react(_with_files(slack, slack.human_reply(card["ts"], ""), [PNG]))
+    db.expire_all()
+    [sent] = db.scalars(select(Outbox).where(Outbox.kind == "team_reply")).all()
+    assert sent.body == "[Image, 4 KB]"
+
+
+def test_it_says_why_when_it_cant_send_a_file(client, db, slack, monkeypatch):
+    monkeypatch.setattr(inbox, "_download", lambda url: None)  # no files:read scope
+    _on(client)
+    say(client, "do you take old paint tins?")
+    card = slack.posts[0]
+    react(_with_files(slack, slack.human_reply(card["ts"], ""), [PNG]))
+    assert "files:read" in slack.posts[-1]["text"]
+    react(_with_files(slack, slack.human_reply(card["ts"], ""),
+                      [{"name": "a.pdf", "mimetype": "application/pdf", "size": 10}]))
+    assert slack.posts[-1]["text"].startswith("Not sent: there's nothing WhatsApp can take")
+    react(_with_files(slack, slack.human_reply(card["ts"], ""), [{**PNG, "size": 6 * 1024 * 1024}]))
+    assert "over 5 MB" in slack.posts[-1]["text"]
+    db.expire_all()
+    assert not db.scalars(select(Outbox).where(Outbox.kind == "team_reply")).all()
+    assert not db.scalars(select(InboxReply)).all()
