@@ -147,3 +147,16 @@ def test_v2_reminder_buttons_are_done_settings_and_share(client, db, sent, monke
     assert t["name"] == "bin_reminder_v2"
     assert [c["parameters"][0]["payload"] for c in t["components"] if c["type"] == "button"] == \
         ["DONE", "menu:settings", "menu:share"]
+
+
+def test_a_template_can_carry_its_own_language(client, db, sent, monkeypatch):
+    """bin_reminder_v2 is approved in English ("en"), the others in English UK."""
+    monkeypatch.setenv("META_REMINDER_TEMPLATE", "bin_reminder_v2:en")
+    get_settings.cache_clear()
+    _signed_up(client)
+    first = db.scalar(select(Reminder).order_by(Reminder.send_at))
+    assert dispatch_due(db, now_utc=first.send_at + timedelta(minutes=1)) == 1
+    t = sent[-1]["json"]["template"]
+    assert t["name"] == "bin_reminder_v2" and t["language"] == {"code": "en"}
+    assert [c["parameters"][0]["payload"] for c in t["components"] if c["type"] == "button"] == \
+        ["DONE", "menu:settings", "menu:share"]

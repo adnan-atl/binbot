@@ -180,6 +180,14 @@ def send_message(db: Session, to_phone: str, body: str, kind: str) -> Outbox:
     return row
 
 
+def template_and_lang(template: str) -> tuple[str, str]:
+    """A template setting is its name, or name:language when it was approved in a language other
+    than META_TEMPLATE_LANG (bin_reminder_v2 went in as English "en", the rest as English UK
+    "en_GB"; Meta finds a template only by name and language together)."""
+    name, _, lang = template.partition(":")
+    return name, (lang or get_settings().meta_template_lang)
+
+
 def uses_template(template: str) -> bool:
     """True when a template is configured and the active provider can send templates."""
     return bool(template) and hasattr(get_provider(), "send_template")
@@ -190,7 +198,8 @@ def _deliver_template(p, to_phone: str, template: str, params: list[str], body: 
     """The network part only (no database), so it can run on a worker thread."""
     try:
         if uses_template(template):
-            return p.send_template(to_phone, template, get_settings().meta_template_lang, params, buttons)
+            name, lang = template_and_lang(template)
+            return p.send_template(to_phone, name, lang, params, buttons)
         return p.send(to_phone, body)
     except Exception as e:  # a timeout or dropped connection fails this message, not the batch
         log.warning("send to %s failed: %s", to_phone[-4:], e)
