@@ -84,11 +84,12 @@ def test_empty_template_name_sends_free_text(client, db, sent, monkeypatch):
     assert "Reply DONE when it's out" in sent[-1]["json"]["text"]["body"]
 
 
-def test_date_change_goes_out_as_a_template(client, db, sent):
+def test_date_change_goes_out_as_a_template(client, db, sent, monkeypatch):
     uid = _signed_up(client)
     prop = db.get(User, uid).property
     bt = db.scalar(select(BinType))
     frm, to = date.today() + timedelta(days=8), date.today() + timedelta(days=9)
+    monkeypatch.setattr(monitor, "BANK_HOLIDAYS", [frm])  # a bank-holiday move goes straight out
     n = monitor._propagate_change(db, prop, {"moved": [{"bin_type_id": bt.id, "from": frm.isoformat(),
                                                         "to": to.isoformat()}]})
     assert n == 1

@@ -42,8 +42,10 @@ def _signup_active(client, db):
     return db.get(User, uid)
 
 
-def test_change_detected_and_user_notified(client, db, fake_adapter):
+def test_change_detected_and_user_notified(client, db, fake_adapter, monkeypatch):
     tue = date.today() + timedelta(days=(1 - date.today().weekday()) % 7 + 7)
+    # A move around a bank holiday goes straight out (others wait for a ✅: test_held_moves)
+    monkeypatch.setattr(monitor, "BANK_HOLIDAYS", [tue + timedelta(weeks=2)])
     fake_adapter["items"] = [RawCollection("Recycling", tue + timedelta(weeks=i)) for i in range(4)]
     user = _signup_active(client, db)
     prop = user.property

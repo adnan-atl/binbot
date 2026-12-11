@@ -41,7 +41,7 @@ log = logging.getLogger(__name__)
 
 # England & Wales bank holidays that move collections. Extend from gov.uk/bank-holidays.
 BANK_HOLIDAYS = [
-    date(2026, 12, 25), date(2026, 12, 28), date(2027, 1, 1), date(2027, 4, 2), date(2027, 4, 5),
+    date(2026, 12, 25), date(2026, 12, 28), date(2027, 1, 1), date(2027, 1, 4), date(2027, 4, 2), date(2027, 4, 5),
     date(2027, 5, 3), date(2027, 5, 31), date(2027, 8, 30), date(2027, 12, 27), date(2027, 12, 28),
 ]
 
@@ -184,39 +184,65 @@ def keep_going(db: Session, prop: Property, today: date, ahead: timedelta | None
     return project_round(db, prop, today)
 
 
-def _propagate_change(db: Session, prop: Property, diff: dict) -> int:
-    """Rebuild reminders for everyone on the round and tell them what moved."""
-    users = db.scalars(
+# A real move comes from a bank holiday. A "move" in any other week is more likely the council
+# site changing how it shows dates (Nov-Dec 2026: 44 of 75 recorded moves were that, and about
+# 24 residents were told a collection had moved when it hadn't). Those are held in Slack until a
+# person ✅s them; reminders follow the new dates either way.
+HOLIDAY_BEFORE = timedelta(days=3)   # councils sometimes bring a collection forward
+HOLIDAY_AFTER = timedelta(days=12)   # ...and the knock-on runs about a week and a half after
+
+
+def expected_move(m: dict) -> bool:
+    """True when a move's old or new date is around a bank holiday."""
+    for d in (date.fromisoformat(m["from"]), date.fromisoformat(m["to"])):
+        if any(h - HOLIDAY_BEFORE <= d <= h + HOLIDAY_AFTER for h in BANK_HOLIDAYS):
+            return True
+    return False
+
+
+def _move_line(db: Session, m: dict) -> tuple[str, str, str]:
+    bt = db.get(BinType, m["bin_type_id"])
+    return (bt.council_label if bt else "A bin",
+            date.fromisoformat(m["from"]).strftime("%a %-d %b"),
+            date.fromisoformat(m["to"]).strftime("%a %-d %b"))
+
+
+def tell_move(db: Session, u: User, moved: list[dict]) -> None:
+    """Tell one resident what moved: the change template when there is one, else free text."""
+    lines = [_move_line(db, m) for m in moved]
+    template = get_settings().meta_change_template
+    if uses_template(template):
+        # One template message per moved bin: "{{1}} now goes out on {{2}} instead of {{3}}."
+        for label, frm, to in lines:
+            send_template_message(
+                db, u.phone_e164, template, [label, to, frm],
+                f"Heads up, your council moved a collection:\n{label}: {frm} -> {to}"
+                "\nI've updated your reminders.", kind="change")
+    else:
+        send_message(db, u.phone_e164, "Heads up, your council moved a collection:\n"
+                     + "\n".join(f"{label}: {frm} -> {to}" for label, frm, to in lines)
+                     + "\nI've updated your reminders.", kind="change")
+
+
+def _round_users(db: Session, round_key: str) -> list[User]:
+    return db.scalars(
         select(User).join(Property, User.property_id == Property.id)
-        .where(Property.round_key == prop.round_key, User.status == UserStatus.active)
+        .where(Property.round_key == round_key, User.status == UserStatus.active)
     ).all()
+
+
+def _propagate_change(db: Session, prop: Property, diff: dict) -> int:
+    """Rebuild reminders for everyone on the round and tell them what moved: straight away
+    around bank holidays, otherwise once someone ✅s it in Slack (see expected_move)."""
+    users = _round_users(db, prop.round_key)
     moved = diff.get("moved", [])
+    sure = [m for m in moved if expected_move(m)]
+    odd = [m for m in moved if not expected_move(m)]
     notified = 0
     for u in users:
         rebuild_reminders(db, u)
-        if moved and u.phone_e164:
-            lines = []
-            for m in moved:
-                bt = db.get(BinType, m["bin_type_id"])
-                frm = date.fromisoformat(m["from"]).strftime("%a %-d %b")
-                to = date.fromisoformat(m["to"]).strftime("%a %-d %b")
-                lines.append(f"{bt.council_label if bt else 'A bin'}: {frm} -> {to}")
-            body = "Heads up, your council moved a collection:\n" + "\n".join(lines) + \
-                   "\nI've updated your reminders."
-            template = get_settings().meta_change_template
-            if uses_template(template):
-                # One template message per moved bin: "{{1}} now goes out on {{2}} instead of {{3}}."
-                for m, line in zip(moved, lines):
-                    bt = db.get(BinType, m["bin_type_id"])
-                    send_template_message(
-                        db, u.phone_e164, template,
-                        [bt.council_label if bt else "A bin",
-                         date.fromisoformat(m["to"]).strftime("%a %-d %b"),
-                         date.fromisoformat(m["from"]).strftime("%a %-d %b")],
-                        "Heads up, your council moved a collection:\n" + line
-                        + "\nI've updated your reminders.", kind="change")
-            else:
-                send_message(db, u.phone_e164, body, kind="change")
+        if sure and u.phone_e164:
+            tell_move(db, u, sure)
             notified += 1
     log_row = db.scalar(
         select(ChangeLog).where(ChangeLog.scope_id == prop.round_key,
@@ -225,7 +251,35 @@ def _propagate_change(db: Session, prop: Property, diff: dict) -> int:
     )
     if log_row:
         log_row.users_notified = notified
+        if odd and any(u.phone_e164 for u in users):
+            from app.services import inbox
+            held = inbox.hold_move(db, prop, [_move_line(db, m) for m in odd], users)
+            if held:
+                log_row.diff = {**(log_row.diff or {}), "held": {**held, "moves": odd}}
     return notified
+
+
+def approve_held_move(db: Session, ts: str, approver: str) -> str | None:
+    """A ✅ on a held move in Slack: tell the round's residents now. Returns what to say in
+    the thread, or None when that message isn't a held move."""
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == "dates_changed",
+                                                  ChangeLog.detected_at >= since)).all():
+        held = (row.diff or {}).get("held") or {}
+        if held.get("ts") != ts:
+            continue
+        if held.get("sent_by"):
+            return ""  # already sent (a second ✅)
+        n = 0
+        for u in _round_users(db, row.scope_id):
+            if u.phone_e164:
+                tell_move(db, u, held["moves"])
+                n += 1
+        row.diff = {**row.diff, "held": {**held, "sent_by": approver or "?"}}
+        row.users_notified = (row.users_notified or 0) + n
+        db.commit()
+        return f"Sent to {n} resident{'s' if n != 1 else ''} :white_check_mark: (approved by <@{approver}>)"
+    return None
 
 
 def health_check(db: Session) -> dict:

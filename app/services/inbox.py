@@ -328,6 +328,31 @@ def _send_error(raw: str | None) -> str:
         return str(raw or "unknown error")
 
 
+def hold_move(db: Session, prop, lines: list[tuple[str, str, str]], users: list) -> dict | None:
+    """The council site shows a move outside a bank-holiday week (monitor.expected_move): post
+    it to SLACK_ALERTS_CHANNEL instead of telling residents. A ✅ on that post tells them.
+    Returns {"channel", "ts"} of the post, or None if Slack is off or the post failed."""
+    s = get_settings()
+    if not enabled() or not s.slack_alerts_channel:
+        return None
+    phones = [u.phone_e164 for u in users if u.phone_e164]
+    council = prop.council.name if prop.council else ""
+    where = " · ".join(x for x in (_street(users[0]) if users else "", council) if x)
+    n = len(phones)
+    text = "\n".join(
+        [f":warning: *Council site shows a moved collection, outside a bank-holiday week* · {where}"]
+        + [f"• {label}: {frm} → {to}" for label, frm, to in lines]
+        + [f"Residents on this round: {n} (" + ", ".join("…" + p[-4:] for p in phones[:8])
+           + (", …" if n > 8 else "") + ")",
+           "Reminders already follow the new dates. Check the council site: if it's a real "
+           "move, ✅ this message to tell them. If it's a glitch, leave it."])
+    data = _api("chat.postMessage", channel=s.slack_alerts_channel, text=text,
+                unfurl_links=False, unfurl_media=False)
+    if not data.get("ok"):
+        return None
+    return {"channel": data.get("channel"), "ts": data.get("ts")}
+
+
 def alert_failed_reminders(db: Session, failures: list) -> None:
     """Reminders that still didn't send after their retries: one message to SLACK_ALERTS_CHANNEL
     tagging the team, so someone can look at it the same evening (a template not approved, an
@@ -481,6 +506,12 @@ def _approve(channel: str, ts: str, approver: str) -> None:
     try:
         if db.scalar(select(InboxReply.id).where(InboxReply.slack_ts == ts)):
             return  # already sent (a second ✅, or Slack retrying)
+        from app.workers import monitor  # a held collection move (monitor.hold_move)
+        said = monitor.approve_held_move(db, ts, approver)
+        if said is not None:
+            if said:
+                _say(channel, ts, said)
+            return
         found = _get("conversations.replies", channel=channel, ts=ts, limit=1, inclusive="true")
         msgs = found.get("messages") or []
         msg = next((m for m in msgs if m.get("ts") == ts), None)
