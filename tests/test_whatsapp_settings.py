@@ -308,7 +308,7 @@ def test_wrong_collection_day_in_the_menu_is_a_wrong_vote(client, db, uid):
     from app.services.reminders import dispatch_due
     first = scheduled(db, uid)[0]
     dispatch_due(db, now_utc=first.send_at + timedelta(minutes=1))
-    assert say(client, "menu:wrong").startswith("Thanks, noted.")
+    assert "Which" in say(client, "menu:wrong")  # asks for the right day
     db.expire_all()
     assert db.get(Reminder, first.id).reply == "wrong"
 

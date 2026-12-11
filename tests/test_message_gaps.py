@@ -39,7 +39,8 @@ def test_snooze_twice_then_done_cancels_the_nudge(client, db, uid):
 
 def test_wrong_after_snooze_still_counts(client, db, uid):
     say(client, "SNOOZE")
-    assert say(client, "WRONG").startswith("Thanks, noted.")
+    r = say(client, "WRONG")
+    assert r.startswith("Which day does your") or r.startswith("Thanks for telling me")
 
 
 @pytest.mark.parametrize("t", ["unsubscribe", "please stop", "stop please", "Stop messaging me",

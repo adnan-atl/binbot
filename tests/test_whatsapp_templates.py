@@ -133,7 +133,7 @@ def test_wrong_day_button_is_a_wrong_vote(client, db):
     db.expire_all()
     assert db.get(Reminder, first.id).reply == "wrong"
     reply = db.scalars(select(Outbox).where(Outbox.kind == "reply")).all()[-1]
-    assert reply.body.startswith("Thanks, noted.")
+    assert "Which" in reply.body  # asks for the right day
 
 
 def test_v2_reminder_buttons_are_done_settings_and_share(client, db, sent, monkeypatch):

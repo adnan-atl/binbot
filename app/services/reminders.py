@@ -894,6 +894,66 @@ def _daily_bins(db: Session, user: User) -> list:
     return [b for b in bins_out(db, user) if b.daily]
 
 
+_DAY_NAMES = {"MON": "Monday", "TUE": "Tuesday", "WED": "Wednesday", "THU": "Thursday",
+              "FRI": "Friday", "SAT": "Saturday", "SUN": "Sunday"}
+
+
+def wrong_day_menu(db: Session, user: User, reminder: Reminder | None) -> Reply:
+    """'Wrong collection day': let them put it right here in the chat. A Glasgow resident tapped
+    Wrong, typed "Sunday" and got nowhere (Dec 2026): the old reply pointed at a button that
+    only exists on the website. One bin on the reminder: straight to the days. Several: which."""
+    bins = [b for b in _user_bins(db, user) if b.enabled]
+    if reminder is not None:
+        on = {b.get("label") for b in reminder.bins}
+        bins = [b for b in bins if b.label in on] or bins
+    if not bins:
+        return Reply("Thanks, noted.", buttons=[SETTINGS_BUTTON])
+    if len(bins) == 1:
+        return _day_menu(bins[0])
+    rows = [(f"wbin:{b.id}", b.label[:24], "") for b in bins[:10]]
+    return Reply("Thanks for telling me. Which bin is on the wrong day?",
+                 list_button="Pick a bin", sections=[("Your bins", rows)])
+
+
+def _day_menu(b: UserBinSetting) -> Reply:
+    rows = [(f"wday:{b.id}:{k}", v, "") for k, v in _DAY_NAMES.items()]
+    return Reply(f"Which day does your {b.label} actually go out?", list_button="Pick a day",
+                 sections=[("Collection day", rows)])
+
+
+def _set_own_day(db: Session, user: User, b: UserBinSetting, day: str) -> Reply:
+    """Move this bin to the day they saw the lorry, keeping how often it goes (from the council's
+    pattern, weekly if we can't tell). Council holiday changes still apply."""
+    from app.services import holidays
+    from app.services.schedule import schedule_for
+
+    today = datetime.now(ZoneInfo(get_settings().timezone)).date()
+    council = {c["bin_type_id"]: c for c in schedule_for(db, user.property)} if user.property else {}
+    cb = council.get(b.bin_type_id) or {}
+    freq = cb.get("frequency") if cb.get("frequency") in ("weekly", "fortnightly", "three_weekly", "four_weekly") \
+        else (b.override_rule or {}).get("frequency", "weekly")
+    upcoming = sorted(d for d in (cb.get("dates") or []) if d >= today.isoformat())
+    base = date.fromisoformat(upcoming[0]) if upcoming else today
+    shift = (list(_DAY_NAMES).index(day) - base.weekday()) % 7
+    if shift > 3:
+        shift -= 7  # the nearest such day, so a fortnightly bin keeps its week
+    anchor = base + timedelta(days=shift)
+    period = {"weekly": 7, "fortnightly": 14, "three_weekly": 21, "four_weekly": 28}.get(freq, 7)
+    while anchor < today:
+        anchor += timedelta(days=period)
+    gss = user.property.council.gss_code if user.property and user.property.council else None
+    b.override_rule = {"days": [day], "frequency": freq, "anchor": anchor.isoformat(),
+                       "moves": holidays.council_moves(gss, b.category.value)}
+    db.flush()
+    rebuild_reminders(db, user)
+    analytics.track(user, "own_day_set", category=b.category.value, day=day)
+    every = {"weekly": "every", "fortnightly": "every other", "three_weekly": "every third",
+             "four_weekly": "every fourth"}.get(freq, "every")
+    return Reply(f"Thanks, fixed. Your {b.label} now goes out {every} {_DAY_NAMES[day]}."
+                 f"{_next_reminder(db, user, b.label)}",
+                 buttons=[("menu:bins", "My bins"), ("menu:done", "Done")])
+
+
 def bins_menu(db: Session, user: User) -> Reply:
     bins = _user_bins(db, user)
     if not bins:
@@ -978,6 +1038,17 @@ def _tap(db: Session, user: User, tap: str) -> Reply | None:
         if arg not in dict(DAY_BEFORE_TIMES):
             return time_menu(user)
         return _set_time(db, user, ReminderMode.night_before, arg)
+    if kind == "wbin":  # "Wrong collection day": which bin
+        b = db.get(UserBinSetting, arg)
+        if b is None or b.user_id != user.id:
+            return bins_menu(db, user)
+        return _day_menu(b)
+    if kind == "wday":  # "Wrong collection day": the day it really goes out
+        sid, _, day = arg.partition(":")
+        b = db.get(UserBinSetting, sid)
+        if b is None or b.user_id != user.id or day not in _DAY_NAMES:
+            return bins_menu(db, user)
+        return _set_own_day(db, user, b, day)
     if kind == "bin":
         b = db.get(UserBinSetting, arg)
         if b is None or b.user_id != user.id:
@@ -986,7 +1057,7 @@ def _tap(db: Session, user: User, tap: str) -> Reply | None:
     return None
 
 
-_TAP_RE = re.compile(r"^(menu|time|time_m|bin):[A-Za-z0-9:_]+$")
+_TAP_RE = re.compile(r"^(menu|time|time_m|bin|wbin|wday):[A-Za-z0-9:_]+$")
 # "turn off garden", "switch the garden bin off", "no garden", "stop garden", "turn on garden"
 _PHRASE_RES = [
     (re.compile(r"^(?:turn|switch)\s+(off|on)\s+(?:the\s+|my\s+)?(.+)$", re.IGNORECASE), None),
@@ -1519,9 +1590,9 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
             db.add(ChangeLog(scope="round", scope_id=user.property.round_key, kind="wrong_day",
                              diff={"user_id": user.id,
                                    "collection_date": last.collection_date.isoformat()}))
-        # No promise to get back to them: nothing is sent unless their round actually changes.
-        reply = Reply("Thanks, noted. If your home's days are different, tap \"These aren't my "
-                      f"days\" in {get_settings().brand_name} to set your own.")
+        # Their vote goes to the dispute check above; meanwhile they fix their own day in the
+        # chat (a resident sees the lorry: their day wins, override_rule).
+        reply = wrong_day_menu(db, user, last)
         to_inbox = "wrong_day"
     elif is_positive(text):  # "Great", "All good", "Perfect, thanks": nothing for the team
         reply = Reply(YOURE_WELCOME)
