@@ -71,6 +71,20 @@ def test_change_detected_and_user_notified(client, db, fake_adapter):
     assert log and log.users_notified == 1
 
 
+def test_todays_date_dropping_off_is_not_a_move(client, db, fake_adapter):
+    """Sites that show only the next date drop today's once collected: that's not a move."""
+    today = date.today()
+    fake_adapter["items"] = [RawCollection("Food waste", today)]
+    user = _signup_active(client, db)
+    fake_adapter["items"] = [RawCollection("Food waste", today + timedelta(days=7))]
+    res = schedule.refresh_round(db, user.property)
+    assert not res.diff["moved"] and not res.diff["removed"]
+    monitor._propagate_change(db, user.property, res.diff)
+    db.commit()
+    assert db.scalar(select(Outbox).where(Outbox.kind == "change")) is None
+    assert db.scalar(select(CollectionEvent).where(CollectionEvent.date == today))
+
+
 def test_unchanged_fetch_is_noop(client, db, fake_adapter):
     tue = date.today() + timedelta(days=7)
     fake_adapter["items"] = [RawCollection("Refuse", tue)]

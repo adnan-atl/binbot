@@ -658,8 +658,11 @@ def _apply_events(db: Session, round_key: str, council: Council, items: list[Raw
     for key in want.keys() - have.keys():
         bt_id, d = key
         ev = CollectionEvent(round_key=round_key, bin_type_id=bt_id, date=d, snapshot_id=snap.id)
-        # Detect a move: same bin, a date within +-7 days that disappeared.
-        gone = [k for k in have.keys() - want.keys() if k[0] == bt_id and abs((k[1] - d).days) <= 7]
+        # Detect a move: same bin, a date within +-7 days that disappeared. Not today's: a site
+        # that only shows the next date drops today's once it's been collected (Brighton, Dec
+        # 2026: "moved Fri 11 Dec -> Fri 18 Dec" went to 7 people the evening it was emptied).
+        gone = [k for k in have.keys() - want.keys()
+                if k[0] == bt_id and k[1] > today and abs((k[1] - d).days) <= 7]
         if gone:
             ev.moved_from = gone[0][1]
             moved.append({"bin_type_id": bt_id, "from": gone[0][1].isoformat(), "to": d.isoformat()})
@@ -667,6 +670,8 @@ def _apply_events(db: Session, round_key: str, council: Council, items: list[Raw
             added.append({"bin_type_id": bt_id, "date": d.isoformat()})
         db.add(ev)
     for key in have.keys() - want.keys():
+        if key[1] <= today:
+            continue  # today's collection, no longer listed because it's done: keep it, no change
         if not any(m["from"] == key[1].isoformat() and m["bin_type_id"] == key[0] for m in moved):
             removed.append({"bin_type_id": key[0], "date": key[1].isoformat()})
         db.delete(have[key])
