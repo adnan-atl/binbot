@@ -15,6 +15,7 @@ class PostcodeOut(BaseModel):
     needs_house_number: bool
     needs_uprn: bool
     round_known: bool = False  # a neighbour on this postcode already has a calendar
+    neighbours: int = 0  # households in this postcode district using it (0 when under 3)
     addresses: list[AddressOut] = Field(default_factory=list)
 
 

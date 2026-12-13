@@ -16,6 +16,7 @@ from app.core.db import get_db
 from app.core.guard import client_ip, human_check_on, issue_pass, rate_limit, require_human, verify_turnstile
 from app.models import (
     BinCategory,
+    Property,
     Referral,
     Reminder,
     ReminderMode,
@@ -62,6 +63,23 @@ def human(body: S.HumanIn, request: Request):
     return {"pass": issue_pass()}
 
 
+NEIGHBOURS_MIN = 3  # below this, a count could point at someone: show nothing
+
+
+def neighbours_in_district(db: Session, postcode: str) -> int:
+    """Households with reminders on in the same postcode district (SN15, E8). The sign-up shows
+    "3 households in SN15 already use Binjamin". District only, never the street, and 0 when
+    there are too few to be anonymous."""
+    district = postcode.strip().upper().split(" ")[0]
+    if not district:
+        return 0
+    n = db.scalar(select(func.count(func.distinct(User.property_id)))
+                  .join(Property, User.property_id == Property.id)
+                  .where(User.status == UserStatus.active,
+                         Property.postcode.like(district + " %"))) or 0
+    return n if n >= NEIGHBOURS_MIN else 0
+
+
 @router.get("/postcode/{postcode}", response_model=S.PostcodeOut)
 def postcode_lookup(postcode: str, request: Request, addresses: bool = False,
                     db: Session = Depends(get_db)):
@@ -81,6 +99,7 @@ def postcode_lookup(postcode: str, request: Request, addresses: bool = False,
     spec = spec_for(info.gss_code, info.district)
     council = get_or_create_council(db, info.gss_code, info.district)
     known = round_is_current(db, postcode_round_key(council, info.postcode))
+    nearby = neighbours_in_district(db, info.postcode)
     db.commit()
     return S.PostcodeOut(
         postcode=info.postcode, council=info.district, gss_code=info.gss_code,
@@ -88,6 +107,7 @@ def postcode_lookup(postcode: str, request: Request, addresses: bool = False,
         needs_house_number=bool(spec and (spec.needs_house_number or spec.needs_uprn)),
         needs_uprn=bool(spec and spec.needs_uprn),
         round_known=known,
+        neighbours=nearby,
         addresses=[S.AddressOut(**a.__dict__) for a in geo.lookup_addresses(info.postcode)]
         if addresses else [],
     )

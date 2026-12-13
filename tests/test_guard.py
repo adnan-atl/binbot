@@ -133,3 +133,18 @@ def test_allowlisted_ip_skips_the_limits(monkeypatch):
     monkeypatch.setattr(s, "rate_limit_allow", "203.0.113.7, 10.0.0.0/8, nonsense")
     assert guard.allowlisted("203.0.113.7") and guard.allowlisted("10.1.2.3")
     assert not guard.allowlisted("198.51.100.1") and not guard.allowlisted("testclient")
+
+
+def test_postcode_lookup_counts_neighbours_only_from_three(client, db):
+    """'3 households in E8 already use Binjamin': the district count, hidden below three."""
+    from app.api.routes import neighbours_in_district
+    from app.models import Property, User, UserStatus
+    assert neighbours_in_district(db, "E8 3PB") == 0
+    for i, pc in enumerate(["E8 3PB", "E8 1AA", "E8 2BB", "E81 1AA"]):
+        p = Property(postcode=pc, address_line=f"{i}, Elm Road")
+        db.add(p)
+        db.flush()
+        db.add(User(property_id=p.id, status=UserStatus.active, phone_e164=f"+44770090099{i}", referral_code=f"nb{i}"))
+    db.commit()
+    assert neighbours_in_district(db, "E8 9ZZ") == 3  # E81 is a different district
+    assert neighbours_in_district(db, "E81 1AA") == 0  # only one there
