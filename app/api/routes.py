@@ -204,12 +204,13 @@ BIN_COLOURS = {"blue", "black", "green", "brown", "grey", "purple", "red", "yell
 
 @router.get("/map")
 def home_map(request: Request, db: Session = Depends(get_db)):
-    """The home page map: residents per council, the top 10, and the visitor's council guessed
-    from their IP (on our server, not stored: services/uk_map.py)."""
+    """The home page map: residents per council and the top 10. It no longer guesses the
+    visitor's council from their IP (Dec 2026): the guess was often wrong (a provider's exchange,
+    not where they live) and a wrong "your council" can put people off."""
     from app.services import uk_map
 
     rate_limit(request, "map", 60, 600)
-    return uk_map.summary(db, client_ip(request))
+    return uk_map.summary(db, None)
 
 
 @router.get("/map.svg")

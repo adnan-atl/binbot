@@ -353,12 +353,13 @@ def guessable(gss: str | None) -> bool:
     return bool(gss) and not gss.startswith(NO_GUESS_PREFIXES) and gss not in NO_GUESS_COUNCILS
 
 
-def summary(db: Session, ip: str) -> dict:
-    """What the home page map shows: every council's count, the top 10, and the visitor's council."""
+def summary(db: Session, ip: str | None) -> dict:
+    """What the home page map shows: every council's count, the top 10, and (given an IP) the
+    visitor's council. The website passes no IP, so "you" is always None there."""
     board = _counts(db)
     counts = {r["gss"]: r["count"] for r in board}
     you = None
-    gss = council_for_ip(db, ip)
+    gss = council_for_ip(db, ip) if ip else None
     if guessable(gss):
         count = counts.get(gss, 0)
         name = next((r["name"] for r in board if r["gss"] == gss), None) or _name_on_map(db, gss)

@@ -50,9 +50,14 @@ def test_ip_ranges_map_to_councils():
 
 
 def test_a_council_nobody_has_joined_yet(client, db, built, monkeypatch):
+    d = uk_map.summary(db, "86.1.1.9")  # Oxford
+    assert d["you"] == {"gss": "E07000178", "name": "Oxford", "count": 0, "rank": None}
+
+
+def test_the_website_map_never_guesses_from_the_ip(client, db, built, monkeypatch):
     monkeypatch.setattr("app.api.routes.client_ip", lambda request: "86.1.1.9")  # Oxford
     d = client.get("/api/map").json()
-    assert d["you"] == {"gss": "E07000178", "name": "Oxford", "count": 0, "rank": None}
+    assert d["you"] is None and "counts" in d
     assert client.get("/api/map.svg").headers["content-type"].startswith("image/svg+xml")
 
 
