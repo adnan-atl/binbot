@@ -975,6 +975,7 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 <div class="pc-wrap"><img class="pc-binji" src="/static/binji-think.webp" alt="" width="359" height="480"><input id="pc" class="field" type="text" autocomplete="postal-code" placeholder="e.g. E8 3PB" aria-describedby="pc-err"></div>
 <span id="pc-err" class="error" hidden>Enter a UK postcode, like E8 3PB.</span>
 </div>
+<span id="pc-nb" class="hint" hidden></span>
 <div id="addr-wrap" style="display:flex;flex-direction:column;gap:8px" hidden>
 <label for="addr" class="lbl">Your address</label>
 <select id="addr" class="field" style="text-transform:none;letter-spacing:0;font-size:18px;appearance:auto"></select>
@@ -1432,14 +1433,18 @@ Share to WhatsApp
     // neighbour on this postcode already signed up? Only when both "yes/no" do we run the paid
     // address lookup; otherwise the neighbours' calendar is reused and nobody pays.
     if (v !== postcode || ownLookup === 'start') {
-      postcode = v; wrap.hidden = true; sel.innerHTML = ''; $('#house-wrap').hidden = true;
+      postcode = v; wrap.hidden = true; sel.innerHTML = ''; $('#house-wrap').hidden = true; $('#pc-nb').hidden = true;
       if (ownLookup === 'start') ownLookup = 'picking';
       // Everyone confirms their exact address from the list, so we always hold the right home
       // (UPRN, number, street). If a neighbour on this postcode already has the calendar, the
       // next step reuses it instead of asking the council, so it loads in a moment.
       ensureHuman().then(function () { return api('GET', '/postcode/' + encodeURIComponent(v) + '?addresses=true'); }).then(function (p) {
         API.council = p.council;
-        track('postcode_looked_up', { council: p.council || null, addresses: (p.addresses || []).length });
+        track('postcode_looked_up', { council: p.council || null, addresses: (p.addresses || []).length, neighbours: p.neighbours || 0 });
+        // "3 households in SN15 already use Binjamin": the district only, and only from 3 up
+        var nb = $('#pc-nb'), dist = (p.postcode || '').split(' ')[0];
+        nb.hidden = !(p.neighbours >= 3 && dist);
+        if (!nb.hidden) nb.textContent = '🏡 ' + p.neighbours + ' households in ' + dist + ' already use ' + BRAND;
         if (!p.addresses || !p.addresses.length) {
           // The address service had nothing for this postcode: ask for the house instead.
           $('#house-wrap').hidden = false; done(); setTimeout(function () { $('#house').focus(); }, 30);
