@@ -137,3 +137,31 @@ def test_posts_to_the_analytics_channel(day, db, monkeypatch):
 
 def test_off_without_slack(db):
     assert R.post(db, TODAY) is False
+
+
+def test_bursts_counts_separate_runs():
+    from datetime import datetime, timedelta
+    from app.services.daily_report import bursts
+
+    t = datetime(2026, 12, 20, 18, 0)
+    run1 = [t, t + timedelta(minutes=10), t + timedelta(minutes=40)]
+    run2 = [t + timedelta(hours=3), t + timedelta(hours=3, minutes=5), t + timedelta(hours=3, minutes=50)]
+    assert bursts(run1 + run2 + [t + timedelta(hours=8)]) == 2
+    assert bursts(run1[:2]) == 0
+
+
+def test_xmas_test_counts_sign_ups_near_each_arm(client, db, monkeypatch):
+    from app.models import ChangeLog, User
+
+    monkeypatch.setattr(R, "XMAS_TEST_FROM", TODAY - timedelta(days=1))
+    prompted = switch_on(client, "07700900123")
+    ChangeLog_ = ChangeLog(scope="user", scope_id=prompted, kind=R.XMAS_KIND,
+                           diff={"arm": "prompt", "segment": "street"})
+    db.add(ChangeLog_)
+    db.commit()
+    switch_on(client, "07700900456")  # same test postcode as the prompted resident
+    start, end = R.window(TODAY)
+    x = R.xmas_test(db, start, end)
+    assert x["started"] and x["seg"]["street"] == 1
+    assert x["by_arm"]["prompt"] == 1 and x["by_arm"]["control"] == 0
+    assert any("Christmas share test" in line for line in R._xmas_lines(db, start, end))

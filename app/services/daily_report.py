@@ -46,6 +46,14 @@ LONDON = ZoneInfo("Europe/London")
 K_WINDOW_DAYS = 28
 SHARE_HOW = {"whatsapp": "WhatsApp", "copy_message": "copied message", "copy_link": "copied link"}
 
+# Christmas share test (Claude project doc christmas-share-test.md): residents get a "share the
+# Christmas changes" prompt (street or family version) or, as the control, the normal reply. Each
+# resident's arm is a ChangeLog row: scope "user", kind XMAS_KIND, diff {"arm", "segment"}. The
+# post carries no link, so the effect is read from sign-ups near prompted residents and bursts.
+XMAS_TEST_FROM = date(2026, 12, 18)
+XMAS_KIND = "xmas_share"
+BURST_SIZE, BURST_MINUTES = 3, 60
+
 # The website funnel, in order: (event, label). Counted as unique visits (sessions).
 FUNNEL = [
     ("$pageview", "Landed"),
@@ -355,6 +363,80 @@ def _ab_lines(ab: dict[str, list[int]]) -> list[str]:
     return out
 
 
+def _district(user: User | None) -> str | None:
+    prop = user.property if user else None
+    return prop.postcode.split()[0].upper() if prop and prop.postcode else None
+
+
+def bursts(times: list[datetime]) -> int:
+    """How many separate runs of BURST_SIZE+ sign-ups within BURST_MINUTES of each other."""
+    times, n, i, j = sorted(times), 0, 0, 0
+    while i < len(times):
+        j = i
+        while j + 1 < len(times) and times[j + 1] - times[i] <= timedelta(minutes=BURST_MINUTES):
+            j += 1
+        if j - i + 1 >= BURST_SIZE:
+            n += 1
+            i = j + 1
+        else:
+            i += 1
+    return n
+
+
+def xmas_test(db: Session, start: datetime, end: datetime) -> dict:
+    """The Christmas share test, cumulative from XMAS_TEST_FROM to end (and today's bursts)."""
+    t0 = datetime.combine(XMAS_TEST_FROM, time(0), tzinfo=LONDON)
+    arms: dict[str, str] = {}
+    seg = Counter()
+    for c in db.scalars(select(ChangeLog).where(ChangeLog.kind == XMAS_KIND, ChangeLog.scope == "user")):
+        arm = (c.diff or {}).get("arm")
+        if arm in ("prompt", "control") and c.scope_id not in arms:
+            arms[c.scope_id] = arm
+            seg[arm if arm == "control" else (c.diff or {}).get("segment", "street")] += 1
+    near: dict[str, set] = {"prompt": set(), "control": set()}
+    for uid, arm in arms.items():
+        dist = _district(db.get(User, uid))
+        if dist:
+            near[arm].add(dist)
+    mixed = near["prompt"] & near["control"]  # can't tell which arm a sign-up there came from
+    new = [u for u in db.scalars(select(User).where(User.phone_e164.is_not(None),
+                                                    User.created_at >= t0, User.created_at < end))
+           if u.id not in arms]
+    by_arm = Counter()
+    for u in new:
+        dist = _district(u)
+        for arm in ("prompt", "control"):
+            if dist in near[arm] and dist not in mixed:
+                by_arm[arm] += 1
+    by_dist: dict[str, list[datetime]] = defaultdict(list)
+    for u in db.scalars(select(User).where(User.phone_e164.is_not(None), User.created_at >= start,
+                                           User.created_at < end)):
+        if _district(u):
+            by_dist[_district(u)].append(u.created_at)
+    today_bursts = sum(bursts(v) for v in by_dist.values())
+    return {"started": end > t0, "seg": seg, "near": near, "mixed": mixed, "by_arm": by_arm,
+            "new": len(new), "bursts_today": today_bursts}
+
+
+def _xmas_lines(db: Session, start: datetime, end: datetime) -> list[str]:
+    x = xmas_test(db, start, end)
+    out = [f"*🎄 Christmas share test* _(from {XMAS_TEST_FROM:%a %-d %b})_"]
+    if not x["started"]:
+        out.append(f"• Starts {XMAS_TEST_FROM:%a %-d %b}. Bursts today ({BURST_SIZE}+ sign-ups within "
+                   f"{BURST_MINUTES} min in one postcode district): {x['bursts_today']}")
+        return out + [""]
+    seg = x["seg"]
+    out.append(f"• Prompted: street {seg['street']}  ·  family {seg['family']}  ·  control {seg['control']}")
+    for arm, label in (("prompt", "prompted"), ("control", "control")):
+        n_d = len(x["near"][arm] - x["mixed"])
+        out.append(f"• New residents near {label} residents: *{x['by_arm'][arm]}* across {n_d} postcode "
+                   f"district{'s' if n_d != 1 else ''}"
+                   + (f" ({x['by_arm'][arm] / n_d:.1f} per district)" if n_d else ""))
+    out.append(f"• All new residents since it started: {x['new']}  ·  bursts today ({BURST_SIZE}+ within "
+               f"{BURST_MINUTES} min in one district): {x['bursts_today']}")
+    return out + [""]
+
+
 def build(db: Session, day: date) -> str:
     s = get_settings()
     start, end = window(day)
@@ -466,6 +548,8 @@ def build(db: Session, day: date) -> str:
         lines.append(f"• K-factor ({K_WINDOW_DAYS} days): *{k:.2f}* — every 100 new residents bring in "
                      f"about {round(k * 100)} through invites ({k_base} switched on)")
     lines.append("")
+
+    lines += _xmas_lines(db, start, end)
 
     # Engagement
     lines.append("*💬 Engagement*")
