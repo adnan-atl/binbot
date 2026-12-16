@@ -373,6 +373,104 @@ def share_message(user: User) -> str:
             f"{share_link(user)}")
 
 
+# ---- Christmas share test (Claude project doc christmas-share-test.md) --------------------------
+# 18 Dec - 3 Jan, on the reply to Done: half of residents (fixed by id) get, once, a prompt and a
+# post with their council's holiday changes to paste into a group chat; everyone gets a festive
+# sign-off as the closing message. The arm is kept as a ChangeLog row (kind XMAS_KIND), which the
+# nightly report reads. The post is just the information: no pitch, no link.
+XMAS_FROM, XMAS_TO, XMAS_DAY = date(2026, 12, 18), date(2027, 1, 3), date(2026, 12, 25)
+XMAS_KIND = "xmas_share"
+
+
+def xmas_on(today: date) -> bool:
+    return XMAS_FROM <= today <= XMAS_TO
+
+
+def xmas_signoff(today: date) -> str:
+    when = "Christmas" if today <= XMAS_DAY else "the holidays"
+    return f"Enjoy {when}, I've got the bin days covered \U0001F384"
+
+
+def _xmas_arm(db: Session, user: User) -> ChangeLog:
+    """The resident's ChangeLog row for the test, made on first use. diff: arm (fixed per resident),
+    segment ('family' if they joined through someone's link and someone else at their postcode
+    uses Binjamin, otherwise 'street') and sent (the prompt has gone)."""
+    row = db.scalar(select(ChangeLog).where(ChangeLog.kind == XMAS_KIND, ChangeLog.scope == "user",
+                                            ChangeLog.scope_id == user.id))
+    if row is not None:
+        return row
+    import hashlib
+
+    arm = "prompt" if int(hashlib.sha1(user.id.encode()).hexdigest(), 16) % 2 == 0 else "control"
+    neighbours = 0
+    if user.property is not None:
+        neighbours = db.scalar(select(func.count()).select_from(User).where(
+            User.id != user.id, User.status == UserStatus.active,
+            User.property.has(postcode=user.property.postcode))) or 0
+    segment = "family" if user.referred_by_id and neighbours else "street"
+    row = ChangeLog(scope="user", scope_id=user.id, kind=XMAS_KIND, diff={"arm": arm, "segment": segment})
+    db.add(row)
+    db.flush()
+    return row
+
+
+def xmas_moves(db: Session, user: User) -> list[tuple[date, date]]:
+    """Their round's holiday moves (usual date -> new date), mid-Dec to mid-Jan."""
+    rk = user.property.round_key if user.property else None
+    if not rk:
+        return []
+    rows = db.scalars(select(CollectionEvent).where(
+        CollectionEvent.round_key == rk, CollectionEvent.moved_from.is_not(None),
+        CollectionEvent.moved_from >= date(2026, 12, 14), CollectionEvent.moved_from <= date(2027, 1, 15)))
+    return sorted({(r.moved_from, r.date) for r in rows})
+
+
+def xmas_prompt(segment: str, today: date) -> str:
+    word = "Christmas" if today <= XMAS_DAY else "holiday"
+    if segment == "family":
+        missed = "missed Christmas bins" if today <= XMAS_DAY else "missed bins over the holidays"
+        return (f"Your street's sorted \U0001F64C If you'd like to save your family group chat from "
+                f"{missed}, I've put something below you can paste in \U0001F447")
+    return (f"If you'd like to give your neighbours a heads-up about the {word} changes, I've put "
+            f"them below, ready to paste into your street's group chat \U0001F447")
+
+
+def xmas_post(db: Session, user: User, segment: str, today: date) -> str:
+    when = "Christmas" if today <= XMAS_DAY else "the holidays"
+    moves = xmas_moves(db, user) if segment == "street" else []
+    council = user.property.council.name if user.property and user.property.council else ""
+    if moves and council:
+        lines = [f"\U0001F384 {council} bin days over {when}:"]
+        lines += [f"\u2022 {a.strftime('%a %-d %b')} \u2192 {b.strftime('%a %-d %b')}" for a, b in moves]
+        return "\n".join(lines)
+    return (f"\U0001F384 Heads up: bin days move over {when} in most areas. Worth checking your "
+            f"council's website so the bins don't sit out over the holidays.")
+
+
+def xmas_after_done(db: Session, user: User, phone: str, today: date) -> None:
+    """After the 'Nice one' reply: prompt and post (prompt arm, once), then the sign-off."""
+    import time as _time
+
+    real = get_provider().name == "meta"
+    row = _xmas_arm(db, user)
+    d = dict(row.diff or {})
+    if d.get("arm") == "prompt" and not d.get("sent"):
+        segment = d.get("segment", "street")
+        for text in (xmas_prompt(segment, today), xmas_post(db, user, segment, today)):
+            if real:
+                _time.sleep(0.7)
+            send_message(db, phone, text, kind="xmas_share")
+        row.diff = {**d, "sent": datetime.now(ZoneInfo("UTC")).isoformat()}
+        analytics.track(user, "xmas_share_sent", segment=segment)
+    if real:
+        _time.sleep(0.7)
+    send_message(db, phone, xmas_signoff(today), kind="xmas_signoff")
+
+
+def _today_london() -> date:
+    return datetime.now(ZoneInfo("Europe/London")).date()
+
+
 SHARE_INTRO = ("Help your community and become a certified Binfluencer. Copy & Paste my next "
                "message to your street's group chat or a friend.")
 
@@ -1567,7 +1665,8 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
     elif cmd == "DONE" and last:
         last.status = ReminderStatus.done
         last.reply = "done"
-        reply = Reply("Nice one. I'll be in touch before the next one.")
+        reply = Reply("Nice one \U0001F44D" if xmas_on(_today_london())
+                      else "Nice one. I'll be in touch before the next one.")
     elif cmd == "DONE" and latest is not None and latest.status == ReminderStatus.snoozed:
         # Done after Snooze, before the nudge came: done, and the nudge is called off
         latest.status, latest.reply = ReminderStatus.done, "done"
@@ -1653,7 +1752,10 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
                 _time.sleep(0.7)
             send_contact(db, phone, binjamin_card(), kind="share_card")
     if cmd == "DONE" and last and len(words) == 1:
-        share_after_done(db, user, phone)
+        if xmas_on(_today_london()):
+            xmas_after_done(db, user, phone, _today_london())  # instead of the usual share nudge
+        else:
+            share_after_done(db, user, phone)
     db.commit()
     if to_inbox:
         inbox.post(db, phone, text, to_inbox)

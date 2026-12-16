@@ -156,7 +156,7 @@ def test_xmas_test_counts_sign_ups_near_each_arm(client, db, monkeypatch):
     monkeypatch.setattr(R, "XMAS_TEST_FROM", TODAY - timedelta(days=1))
     prompted = switch_on(client, "07700900123")
     ChangeLog_ = ChangeLog(scope="user", scope_id=prompted, kind=R.XMAS_KIND,
-                           diff={"arm": "prompt", "segment": "street"})
+                           diff={"arm": "prompt", "segment": "street", "sent": "2026-12-18T19:00:00"})
     db.add(ChangeLog_)
     db.commit()
     switch_on(client, "07700900456")  # same test postcode as the prompted resident

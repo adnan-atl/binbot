@@ -390,6 +390,8 @@ def xmas_test(db: Session, start: datetime, end: datetime) -> dict:
     seg = Counter()
     for c in db.scalars(select(ChangeLog).where(ChangeLog.kind == XMAS_KIND, ChangeLog.scope == "user")):
         arm = (c.diff or {}).get("arm")
+        if arm == "prompt" and not (c.diff or {}).get("sent"):
+            continue  # in the prompt half but hasn't tapped Done yet: nothing sent
         if arm in ("prompt", "control") and c.scope_id not in arms:
             arms[c.scope_id] = arm
             seg[arm if arm == "control" else (c.diff or {}).get("segment", "street")] += 1
