@@ -124,6 +124,9 @@ class Settings(BaseSettings):
     # web/index.html. Every design stays reachable at /d/<name>.
     home_design: str = ""
     brand_name: str = "Binjamin"
+    # Team numbers (E.164, comma-separated) that can type XMAS PREVIEW to see the Christmas share
+    # messages on their own phone, any day: XMAS PREVIEW [STREET|FAMILY|CONTROL] [AFTER].
+    xmas_preview_phones: str = ""
     # The company behind the product, and the links in the page footer and consent text.
     parent_name: str = "Alfred"
     parent_url: str = "https://alfred.co.uk"

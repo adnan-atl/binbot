@@ -444,27 +444,51 @@ def xmas_post(db: Session, user: User, segment: str, today: date) -> str:
         lines += [f"\u2022 {a.strftime('%a %-d %b')} \u2192 {b.strftime('%a %-d %b')}" for a, b in moves]
         return "\n".join(lines)
     return (f"\U0001F384 Heads up: bin days move over {when} in most areas. Worth checking your "
-            f"council's website so the bins don't sit out over the holidays.")
+            f"council's website so the bins don't get missed.")
+
+
+def xmas_messages(db: Session, user: User, arm: str, segment: str, today: date) -> list[tuple[str, str]]:
+    """(kind, text) to send after 'Nice one': prompt and post for the prompt arm, then the sign-off."""
+    out = []
+    if arm == "prompt":
+        out += [("xmas_share", xmas_prompt(segment, today)), ("xmas_share", xmas_post(db, user, segment, today))]
+    return out + [("xmas_signoff", xmas_signoff(today))]
+
+
+def _send_all(db: Session, phone: str, msgs: list[tuple[str, str]]) -> None:
+    import time as _time
+
+    for kind, text in msgs:
+        if get_provider().name == "meta":
+            _time.sleep(0.7)  # keep them in order
+        send_message(db, phone, text, kind=kind)
 
 
 def xmas_after_done(db: Session, user: User, phone: str, today: date) -> None:
     """After the 'Nice one' reply: prompt and post (prompt arm, once), then the sign-off."""
-    import time as _time
-
-    real = get_provider().name == "meta"
     row = _xmas_arm(db, user)
     d = dict(row.diff or {})
-    if d.get("arm") == "prompt" and not d.get("sent"):
-        segment = d.get("segment", "street")
-        for text in (xmas_prompt(segment, today), xmas_post(db, user, segment, today)):
-            if real:
-                _time.sleep(0.7)
-            send_message(db, phone, text, kind="xmas_share")
+    arm = d.get("arm", "control")
+    if arm == "prompt" and d.get("sent"):
+        arm = "already"  # the prompt goes once: just the sign-off now
+    segment = d.get("segment", "street")
+    _send_all(db, phone, xmas_messages(db, user, arm, segment, today))
+    if arm == "prompt":
         row.diff = {**d, "sent": datetime.now(ZoneInfo("UTC")).isoformat()}
         analytics.track(user, "xmas_share_sent", segment=segment)
-    if real:
-        _time.sleep(0.7)
-    send_message(db, phone, xmas_signoff(today), kind="xmas_signoff")
+
+
+def xmas_preview(user: User, rest: str) -> "Reply | None":
+    """XMAS PREVIEW [STREET|FAMILY|CONTROL] [AFTER], team numbers only: the same messages, now,
+    without touching the test (no ChangeLog row, nothing counted)."""
+    allowed = {p.strip() for p in get_settings().xmas_preview_phones.split(",") if p.strip()}
+    if not user.phone_e164 or user.phone_e164 not in allowed:
+        return None
+    words = rest.split()
+    arm = "control" if "CONTROL" in words else "prompt"
+    segment = "family" if "FAMILY" in words else "street"
+    day = date(2026, 12, 28) if "AFTER" in words else date(2026, 12, 20)
+    return Reply("Nice one \U0001F44D", xmas_preview=(arm, segment, day))
 
 
 def _today_london() -> date:
@@ -917,6 +941,7 @@ class Reply:
     list_button: str = ""
     sections: list = field(default_factory=list)
     share: bool = False  # follow it with the message to forward (share_message), then the card
+    xmas_preview: tuple | None = None  # (arm, segment, day): XMAS PREVIEW for team numbers
 
 
 SETTINGS_BUTTON = ("menu:settings", "Settings")
@@ -1335,6 +1360,10 @@ def _command(db: Session, user: User, text: str) -> Reply | None:
     if not words:
         return None
     head, rest = words[0], " ".join(words[1:])
+    if head == "XMAS" and rest.startswith("PREVIEW"):
+        preview = xmas_preview(user, rest)
+        if preview is not None:
+            return preview
     if head in ("SHARE",) and len(words) == 1:
         return share_reply()
     if WANTS_SHARE_RE.search(t):  # "How can I refer you?": the same as typing "share"
@@ -1740,6 +1769,9 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
             _mark_announced(news[1], datetime.now(ZoneInfo("UTC")))
     send_reply(db, phone, reply.text, kind="reply", buttons=reply.buttons,
                list_button=reply.list_button, sections=reply.sections)
+    if reply.xmas_preview:
+        arm, segment, day = reply.xmas_preview
+        _send_all(db, phone, [(k, t) for k, t in xmas_messages(db, user, arm, segment, day)])
     if reply.share:
         analytics.track(user, "share_message_sent", trigger="asked")
         real = get_provider().name == "meta"

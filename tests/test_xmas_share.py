@@ -57,3 +57,18 @@ def test_outside_the_window_nothing_changes(client, db, monkeypatch):
     _send_first(db, uid)
     assert _say(client, "DONE") == "Nice one. I'll be in touch before the next one."
     assert _out(db, "xmas_signoff") == [] and db.scalars(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)).all() == []
+
+
+def test_xmas_preview_for_team_numbers_only(client, db, monkeypatch):
+    from app.core.config import get_settings
+
+    uid = _on(client)
+    assert "Nice one" not in _say(client, "XMAS PREVIEW")  # not a team number: ordinary message
+    monkeypatch.setattr(get_settings(), "xmas_preview_phones", "+447700900123")
+    assert _say(client, "xmas preview family after") == "Nice one \U0001F44D"
+    prompt, post = _out(db, "xmas_share")
+    assert "missed bins over the holidays" in prompt and "get missed" in post
+    assert _out(db, "xmas_signoff") == ["Enjoy the holidays, I've got the bin days covered \U0001F384"]
+    assert db.scalars(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)).all() == []  # not counted
+    _say(client, "XMAS PREVIEW CONTROL")
+    assert len(_out(db, "xmas_share")) == 2 and _out(db, "xmas_signoff")[-1].startswith("Enjoy Christmas")
