@@ -4,13 +4,22 @@ from datetime import date
 
 from sqlalchemy import select
 
-from app.models import ChangeLog, Outbox
+from app.models import ChangeLog, CollectionEvent, Outbox, User
 from app.services import reminders as R
 from tests.test_share_nudge import _on, _say, _send_first
 
 
 def _force(db, uid, arm, segment="street"):
     db.add(ChangeLog(scope="user", scope_id=uid, kind=R.XMAS_KIND, diff={"arm": arm, "segment": segment}))
+    db.commit()
+
+
+def _moves(db, uid):
+    """Their round's council moves Fri 25 Dec -> Sat 26 Dec and Fri 1 Jan -> Sat 2 Jan."""
+    rk = db.get(User, uid).property.round_key
+    ev = db.scalars(select(CollectionEvent).where(CollectionEvent.round_key == rk)).first()
+    for a, b in ((date(2026, 12, 25), date(2026, 12, 26)), (date(2027, 1, 1), date(2027, 1, 2))):
+        db.add(CollectionEvent(round_key=rk, bin_type_id=ev.bin_type_id, date=b, moved_from=a))
     db.commit()
 
 
@@ -23,11 +32,13 @@ def test_prompt_arm_gets_prompt_post_then_signoff_once(client, db, monkeypatch):
     monkeypatch.setattr(R, "_today_london", lambda: date(2026, 12, 20))
     uid = _on(client)
     _force(db, uid, "prompt")
+    _moves(db, uid)
     _send_first(db, uid)
     assert _say(client, "DONE") == "Nice one \U0001F44D"
     prompt, post = _out(db, "xmas_share")
     assert prompt.startswith("If you'd like to give your neighbours a heads-up about the Christmas changes")
-    assert post.startswith("\U0001F384") and "binjamin" not in post.lower()
+    assert post.splitlines()[1:] == ["\u2022 Fri 25 Dec \u2192 Sat 26 Dec", "\u2022 Fri 1 Jan \u2192 Sat 2 Jan"]
+    assert "binjamin" not in post.lower() and "website" not in post.lower()
     assert _out(db, "xmas_signoff") == ["Enjoy Christmas, I've got the bin days covered \U0001F384"]
     assert _out(db, "share") == []  # no usual share nudge during the test
     _send_first(db, uid)
@@ -59,15 +70,29 @@ def test_outside_the_window_nothing_changes(client, db, monkeypatch):
     assert _out(db, "xmas_signoff") == [] and db.scalars(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)).all() == []
 
 
+def test_no_real_dates_no_prompt_just_the_signoff(client, db, monkeypatch):
+    """Never a generic 'check your council' message: Binjamin is the answer, not a pointer."""
+    monkeypatch.setattr(R, "_today_london", lambda: date(2026, 12, 20))
+    uid = _on(client)
+    _force(db, uid, "prompt", "family")
+    _send_first(db, uid)
+    _say(client, "DONE")
+    assert _out(db, "xmas_share") == []
+    assert _out(db, "xmas_signoff") == ["Enjoy Christmas, I've got the bin days covered \U0001F384"]
+    row = db.scalar(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND))
+    assert not row.diff.get("sent")  # not counted as prompted
+
+
 def test_xmas_preview_for_team_numbers_only(client, db, monkeypatch):
     from app.core.config import get_settings
 
     uid = _on(client)
+    _moves(db, uid)
     assert "Nice one" not in _say(client, "XMAS PREVIEW")  # not a team number: ordinary message
     monkeypatch.setattr(get_settings(), "xmas_preview_phones", "+447700900123")
-    assert _say(client, "xmas preview family after") == "Nice one \U0001F44D"
+    assert _say(client, "xmas preview after") == "Nice one \U0001F44D"
     prompt, post = _out(db, "xmas_share")
-    assert "missed bins over the holidays" in prompt and "get missed" in post
+    assert "holiday changes" in prompt and post.startswith("\U0001F384") and "the holidays:" in post
     assert _out(db, "xmas_signoff") == ["Enjoy the holidays, I've got the bin days covered \U0001F384"]
     assert db.scalars(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)).all() == []  # not counted
     _say(client, "XMAS PREVIEW CONTROL")

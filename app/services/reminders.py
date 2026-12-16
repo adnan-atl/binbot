@@ -435,23 +435,26 @@ def xmas_prompt(segment: str, today: date) -> str:
             f"them below, ready to paste into your street's group chat \U0001F447")
 
 
-def xmas_post(db: Session, user: User, segment: str, today: date) -> str:
+def xmas_post(db: Session, user: User, segment: str, today: date) -> str | None:
+    """Their council's own holiday changes for their round, or None. Binjamin never sends a
+    generic "check your council's website" message: no real dates, no post (and no prompt)."""
     when = "Christmas" if today <= XMAS_DAY else "the holidays"
     moves = xmas_moves(db, user) if segment == "street" else []
     council = user.property.council.name if user.property and user.property.council else ""
-    if moves and council:
-        lines = [f"\U0001F384 {council} bin days over {when}:"]
-        lines += [f"\u2022 {a.strftime('%a %-d %b')} \u2192 {b.strftime('%a %-d %b')}" for a, b in moves]
-        return "\n".join(lines)
-    return (f"\U0001F384 Heads up: bin days move over {when} in most areas. Worth checking your "
-            f"council's website so the bins don't get missed.")
+    if not (moves and council):
+        return None
+    lines = [f"\U0001F384 {council} bin days over {when}:"]
+    lines += [f"\u2022 {a.strftime('%a %-d %b')} \u2192 {b.strftime('%a %-d %b')}" for a, b in moves]
+    return "\n".join(lines)
 
 
 def xmas_messages(db: Session, user: User, arm: str, segment: str, today: date) -> list[tuple[str, str]]:
-    """(kind, text) to send after 'Nice one': prompt and post for the prompt arm, then the sign-off."""
+    """(kind, text) to send after 'Nice one': prompt and post for the prompt arm when there's a real
+    post to share, then the sign-off."""
     out = []
-    if arm == "prompt":
-        out += [("xmas_share", xmas_prompt(segment, today)), ("xmas_share", xmas_post(db, user, segment, today))]
+    post = xmas_post(db, user, segment, today) if arm == "prompt" else None
+    if post:
+        out += [("xmas_share", xmas_prompt(segment, today)), ("xmas_share", post)]
     return out + [("xmas_signoff", xmas_signoff(today))]
 
 
@@ -472,8 +475,9 @@ def xmas_after_done(db: Session, user: User, phone: str, today: date) -> None:
     if arm == "prompt" and d.get("sent"):
         arm = "already"  # the prompt goes once: just the sign-off now
     segment = d.get("segment", "street")
-    _send_all(db, phone, xmas_messages(db, user, arm, segment, today))
-    if arm == "prompt":
+    msgs = xmas_messages(db, user, arm, segment, today)
+    _send_all(db, phone, msgs)
+    if any(kind == "xmas_share" for kind, _ in msgs):  # only counts once something was shared
         row.diff = {**d, "sent": datetime.now(ZoneInfo("UTC")).isoformat()}
         analytics.track(user, "xmas_share_sent", segment=segment)
 
