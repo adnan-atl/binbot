@@ -217,6 +217,15 @@ def credit_referral(db: Session, user: User) -> None:
     db.add(Referral(referrer_id=ref_id, referred_id=user.id))
     db.flush()
     analytics.track(ref_id, "referral_credited")
+    total = db.scalar(select(func.count()).select_from(Referral)
+                      .where(Referral.referrer_id == ref_id)) or 0
+    if total == BINFLUENCER_AT:  # credited one at a time, so this is the moment they cross it
+        from app.services import inbox
+
+        try:
+            inbox.alert_binfluencer(db, db.get(User, ref_id), total)
+        except Exception:  # a Slack hiccup must never block a sign-up
+            log.exception("binfluencer alert failed")
 
 
 def referral_news(db: Session, user: User) -> tuple[str, list[Referral]] | None:
@@ -235,7 +244,7 @@ def referral_news(db: Session, user: User) -> tuple[str, list[Referral]] | None:
         left = BINFLUENCER_AT - total
         line += f" {left} more and you're officially a Binfluencer."
     elif total - n < BINFLUENCER_AT:  # this batch took them to it
-        line += f" That's {BINFLUENCER_AT}: you're officially a Binfluencer!"
+        line += f" That's {total}: you're officially a Binfluencer!"
     else:
         line += f" That's {total} neighbours so far."
     return line, rows

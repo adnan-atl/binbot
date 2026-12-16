@@ -407,6 +407,21 @@ def alert_reminder_watchdog(db: Session, gaps: list, stuck: list, dry: list) -> 
     _api("chat.postMessage", channel=s.slack_alerts_channel, text="\n".join(lines), unfurl_links=False)
 
 
+def alert_binfluencer(db: Session, user: User, total: int) -> None:
+    """A resident has just had their BINFLUENCER_AT-th neighbour join with their link. Tell the
+    team so someone can thank them and ask where they shared it. Street, council and the last
+    four digits only."""
+    s = get_settings()
+    if not enabled() or not s.slack_alerts_channel or user is None:
+        return
+    council = user.property.council.name if user.property and user.property.council else ""
+    who = f"…{(user.phone_e164 or '')[-4:]} · " + " · ".join(x for x in (_street(user), council) if x)
+    text = (f":tada: *New Binfluencer* {s.slack_alert_mention}".rstrip()
+            + f"\n{who} now has {total} neighbours signed up with their link."
+            + "\nWorth a thank-you, and asking where they shared it.")
+    _api("chat.postMessage", channel=s.slack_alerts_channel, text=text, unfurl_links=False)
+
+
 def _street(user: User | None) -> str:
     """Street and postcode district, never the house number: 'Elm Road, E8'."""
     prop = user.property if user else None

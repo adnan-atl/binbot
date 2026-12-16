@@ -125,8 +125,26 @@ def test_news_wording_up_to_and_past_ten(db):
 
     assert join(1) == "\U0001F389 A neighbour joined with your link. 9 more and you're officially a Binfluencer."
     assert join(8).endswith("8 neighbours joined with your link. 1 more and you're officially a Binfluencer.")
-    assert join(2).endswith("2 neighbours joined with your link. That's 10: you're officially a Binfluencer!")
+    assert join(2).endswith("2 neighbours joined with your link. That's 11: you're officially a Binfluencer!")
     assert join(1).endswith("A neighbour joined with your link. That's 12 neighbours so far.")
+
+
+def test_team_is_told_once_when_someone_becomes_a_binfluencer(db, monkeypatch):
+    from app.models import BINFLUENCER_AT, User
+    from app.services import inbox
+    from app.services.reminders import credit_referral
+
+    told = []
+    monkeypatch.setattr(inbox, "alert_binfluencer", lambda db, user, total: told.append((user.id, total)))
+    me = User(referral_code="me")
+    db.add(me)
+    db.flush()
+    for i in range(BINFLUENCER_AT + 2):
+        f = User(referral_code=f"b{i}", referred_by_id=me.id)
+        db.add(f)
+        db.flush()
+        credit_referral(db, f)
+    assert told == [(me.id, BINFLUENCER_AT)]
 
 
 def test_whatsapp_invite_link_credits_the_sharer(client, db, monkeypatch):
