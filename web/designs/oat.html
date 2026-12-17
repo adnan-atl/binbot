@@ -809,10 +809,10 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 .xmas::before{content:"";position:absolute;inset:-64px 0 0;pointer-events:none;opacity:.55;background-image:radial-gradient(2px 2px at 20px 12px,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 70px 40px,#fff 50%,transparent 51%),radial-gradient(2.5px 2.5px at 110px 26px,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 160px 52px,#fff 50%,transparent 51%),radial-gradient(2px 2px at 200px 6px,#fff 50%,transparent 51%);background-size:220px 64px;animation:xmas-snow 9s linear infinite}
 @keyframes xmas-snow{to{transform:translateY(64px)}}
 @media (prefers-reduced-motion:reduce){.xmas::before{animation:none}}
-.xmas-in{position:relative;max-width:1280px;margin:0 auto;height:60px;padding:0 16px;display:flex;align-items:center;justify-content:center;gap:12px}
-.xmas-binji{flex:none;align-self:flex-end;width:70px;height:auto;margin-bottom:-16px}
-.xmas-txt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;line-height:1.2;text-align:left}
-.xmas-t{font-family:"DM Serif Display",Georgia,"Times New Roman",serif;font-weight:400;font-size:18px;letter-spacing:-.1px}
+.xmas-in{position:relative;max-width:1280px;margin:0 auto;height:56px;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:10px}
+.xmas-binji{flex:none;align-self:flex-end;width:58px;height:auto;margin-bottom:-12px}
+.xmas-txt{display:flex;flex-direction:row;align-items:baseline;gap:10px;line-height:1.2;text-align:left;white-space:nowrap}
+.xmas-t{font-family:"DM Serif Display",Georgia,"Times New Roman",serif;font-weight:400;font-size:17px;letter-spacing:-.1px}
 .xmas-long{display:none}
 .xmas a{color:#FFFFFF;font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px;white-space:nowrap;border-radius:4px}
 .xmas a:focus-visible{outline:2px solid #FFFFFF;outline-offset:3px}
@@ -823,7 +823,7 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 
 <!-- 1 · Home -->
 <section id="home" class="screen" data-screen="home">
-<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Christmas bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
+<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
 <header class="brow"><div class="brow-in"><span class="lockup"><a class="badge lockup-name" href="/" aria-label="{{BRAND}} home">{{BRAND}}</a><a class="lockup-by" href="{{PARENT_URL}}" target="_blank" rel="noopener">by {{PARENT_NAME}}</a></span><button type="button" class="menu-btn" aria-label="Menu" aria-expanded="false"><svg class="i-open" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="i-close" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button><nav class="brow-nav" aria-label="Site"><a href="/about">About</a><a href="/faqs">FAQs</a></nav></div></header>
 <div class="hero">
 <main class="home-main">
@@ -897,7 +897,7 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 
 <!-- About (from the brow). Plain copy: edit it here. -->
 <section class="screen" data-screen="about" hidden>
-<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Christmas bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
+<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
 <header class="brow"><div class="brow-in"><span class="lockup"><a class="badge lockup-name" href="/" aria-label="{{BRAND}} home">{{BRAND}}</a><a class="lockup-by" href="{{PARENT_URL}}" target="_blank" rel="noopener">by {{PARENT_NAME}}</a></span><button type="button" class="menu-btn" aria-label="Menu" aria-expanded="false"><svg class="i-open" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="i-close" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button><nav class="brow-nav" aria-label="Site"><a href="/about" aria-current="page">About</a><a href="/faqs">FAQs</a></nav></div></header>
 <div class="page-card">
 <main class="page-main">
@@ -915,7 +915,7 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 
 <!-- FAQs (from the brow). One <details> per question: edit the copy here. -->
 <section class="screen" data-screen="faqs" hidden>
-<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Christmas bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
+<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
 <header class="brow"><div class="brow-in"><span class="lockup"><a class="badge lockup-name" href="/" aria-label="{{BRAND}} home">{{BRAND}}</a><a class="lockup-by" href="{{PARENT_URL}}" target="_blank" rel="noopener">by {{PARENT_NAME}}</a></span><button type="button" class="menu-btn" aria-label="Menu" aria-expanded="false"><svg class="i-open" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="i-close" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button><nav class="brow-nav" aria-label="Site"><a href="/about">About</a><a href="/faqs" aria-current="page">FAQs</a></nav></div></header>
 <div class="page-card">
 <main class="page-main">
@@ -938,7 +938,7 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 
 <!-- Privacy (linked from the footer, FAQs and the number step). DRAFT: have it checked before launch. -->
 <section class="screen" data-screen="privacy" hidden>
-<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Christmas bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
+<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
 <header class="brow"><div class="brow-in"><span class="lockup"><a class="badge lockup-name" href="/" aria-label="{{BRAND}} home">{{BRAND}}</a><a class="lockup-by" href="{{PARENT_URL}}" target="_blank" rel="noopener">by {{PARENT_NAME}}</a></span><button type="button" class="menu-btn" aria-label="Menu" aria-expanded="false"><svg class="i-open" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="i-close" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button><nav class="brow-nav" aria-label="Site"><a href="/about">About</a><a href="/faqs">FAQs</a></nav></div></header>
 <div class="page-card">
 <main class="page-main legal">
@@ -1010,7 +1010,7 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 
 <!-- Terms (linked from the footer and the number step). DRAFT: have it checked before launch. -->
 <section class="screen" data-screen="terms" hidden>
-<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Christmas bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
+<aside class="xmas" data-xmas aria-label="Christmas bin days"><div class="xmas-in"><img class="xmas-binji" src="/static/xmas-binji.webp" alt="" width="76" height="70"><div class="xmas-txt"><span class="xmas-t xmas-long">Bin days are moving over Christmas. Binjamin&#8217;s got them.</span><span class="xmas-t xmas-short">Bin days are moving</span><a href="#postcode">Get reminders</a></div></div></aside>
 <header class="brow"><div class="brow-in"><span class="lockup"><a class="badge lockup-name" href="/" aria-label="{{BRAND}} home">{{BRAND}}</a><a class="lockup-by" href="{{PARENT_URL}}" target="_blank" rel="noopener">by {{PARENT_NAME}}</a></span><button type="button" class="menu-btn" aria-label="Menu" aria-expanded="false"><svg class="i-open" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="i-close" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button><nav class="brow-nav" aria-label="Site"><a href="/about">About</a><a href="/faqs">FAQs</a></nav></div></header>
 <div class="page-card">
 <main class="page-main legal">
