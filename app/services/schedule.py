@@ -5,6 +5,7 @@ resolve_property()  postcode (+uprn/house) -> Property + Council
 refresh_round()     fetch via adapter -> Snapshot -> CollectionEvents (diffed)
 schedule_for()      what the UI shows: bins with days/frequency/next date
 """
+import re
 import hashlib
 import json
 import logging
@@ -70,7 +71,18 @@ def _apply_spec(c: Council, spec) -> None:
     c.failure_count, c.last_error = 0, None
 
 
+# A council's holiday note on a bin ("Blue recycling bin (Christmas and New Year)", Rushmoor
+# Dec 2026) is the same bin on a moved day, not a new bin: residents only follow the plain one.
+_HOLIDAY_NOTE = re.compile(r"\s*[\(\[][^\)\]]*\b(christmas|new year|festive|bank holiday|easter)\b[^\)\]]*[\)\]]\s*$",
+                           re.IGNORECASE)
+
+
+def plain_label(label: str) -> str:
+    return _HOLIDAY_NOTE.sub("", label).strip() or label
+
+
 def get_or_create_bin_type(db: Session, council: Council, label: str) -> BinType:
+    label = plain_label(label)
     bt = db.scalar(
         select(BinType).where(BinType.council_id == council.id, BinType.council_label == label)
     )
