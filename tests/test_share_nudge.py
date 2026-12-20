@@ -1,15 +1,24 @@
 """The one "share with neighbours" message: after a Done, or on a Sunday evening after their
 collections; only for people who didn't opt out of hearing from us, and never before Binjamin has
 been reminding them for a week."""
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
 from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.models import Outbox, Reminder, ReminderStatus, User
 from app.services.reminders import dispatch_due, share_nudges
 from tests.test_flow import signup
+
+
+@pytest.fixture(autouse=True)
+def _outside_christmas(monkeypatch):
+    """These tests are about the everyday Done reply. 18 Dec - 3 Jan the Christmas share test
+    changes that reply (tests/test_xmas_share.py), so pin "today" to an ordinary day."""
+    from app.services import reminders as R
+    monkeypatch.setattr(R, "_today_london", lambda: date(2026, 12, 10))
 
 PHONE = "+447700900123"
 LONDON = ZoneInfo("Europe/London")
