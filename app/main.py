@@ -39,10 +39,10 @@ PREVIEW_TAGS = """<meta name="description" content="{desc}">
 <meta property="og:title" content="{{{{BRAND}}}}: bin day reminders on WhatsApp">
 <meta property="og:description" content="{desc}">
 <meta property="og:url" content="{{{{PUBLIC_URL}}}}/">
-<meta property="og:image" content="{{{{PUBLIC_URL}}}}/static/og.jpg?v=3">
+<meta property="og:image" content="{{{{PUBLIC_URL}}}}/static/og.jpg?v=4">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="1200">
-<meta property="og:image:alt" content="{{{{BRAND}}}}, a blue bin in a yellow hat and hi-vis vest, waving">
+<meta property="og:image:alt" content="{{{{BRAND}}}}, a blue bin with a yellow lid, giving a thumbs up">
 <meta name="twitter:card" content="summary">
 """.format(desc="A free WhatsApp assistant that reminds you which bin to put out the night before "
                 "collection. Works with 300+ UK councils.")
