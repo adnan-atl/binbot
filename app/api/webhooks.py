@@ -37,8 +37,11 @@ def signature_ok(raw: bytes, header: str | None, secret: str) -> bool:
 @router.post("/meta")
 async def meta(req: Request, db: Session = Depends(get_db)):
     raw = await req.body()
-    secret = get_settings().meta_app_secret
-    if secret and not signature_ok(raw, req.headers.get("X-Hub-Signature-256"), secret):
+    s = get_settings()
+    # No secret set: fine for local testing, never in production (anyone could be any resident).
+    if (s.meta_app_secret or s.is_production) and not (
+            s.meta_app_secret
+            and signature_ok(raw, req.headers.get("X-Hub-Signature-256"), s.meta_app_secret)):
         raise HTTPException(403, "bad signature")
     try:
         payload = json.loads(raw)

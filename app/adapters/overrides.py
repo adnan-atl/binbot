@@ -526,8 +526,10 @@ SOUTH_HAMS = "https://waste.southhams.gov.uk/mycollections"
 
 def fcc_collections(lookup: LookupInput, page_url: str, post_url: str, site: str, *,
                     client: httpx.Client | None = None) -> list[RawCollection]:
-    """FCC Environment's council sites (South Hams, West Devon): open the page for a session
-    token, post it with the UPRN, read each service's next collection from the tiles."""
+    """FCC Environment's council sites (South Hams, West Devon): open the page for a session,
+    post the UPRN, read each service's next collection from the tiles. West Devon's page still
+    has a session token to send back; South Hams dropped its token in Dec 2026 and only needs
+    the session, so a missing token isn't an error by itself."""
     if not lookup.uprn:
         raise MissingInput("uprn")
     http = client or httpx.Client(headers={"User-Agent": SOUTH_HAMS_UA}, timeout=30,
@@ -538,9 +540,9 @@ def fcc_collections(lookup: LookupInput, page_url: str, post_url: str, site: str
         if not token:
             m = re.search(r'name="fcc_session_token"[^>]*value="([^"]+)"', page.text)
             token = m.group(1) if m else None
-        if not token:
-            raise AdapterError(f"{site}: no session token (HTTP {page.status_code})")
-        r = http.post(post_url, data={"fcc_session_token": token, "uprn": lookup.uprn},
+        page.raise_for_status()
+        r = http.post(post_url, data={**({"fcc_session_token": token} if token else {}),
+                                      "uprn": lookup.uprn},
                       headers={"X-Requested-With": "XMLHttpRequest", "Referer": page_url})
         try:
             result = r.json()
@@ -594,19 +596,26 @@ def west_devon(lookup: LookupInput, *, client: httpx.Client | None = None) -> li
 # Somerset moved its bin-day lookup to iTouchVision's portal in November 2026, so the library's
 # browser scraper (it drives the old somerset.gov.uk form) waits for a page that no longer
 # exists and times out. The portal's own page asks one endpoint, with the UPRN in an
-# AES-encrypted header. The key and IV are the portal's public ones, the same the library's
-# Newport and Buckinghamshire scrapers use; each council has its own client and council id.
+# AES-encrypted header. The key and IV are the portal's public ones (they ship in its web
+# page), shared by every council on it; each council has its own client and council id.
 ITOUCH_URL = "https://iweb.itouchvision.com/portal/itouchvision/kmbd/collectionDay"
-ITOUCH_KEY = bytes.fromhex("F57E76482EE3DC3336495DEDEEF3962671B054FE353E815145E29C5689F72FEC")
-ITOUCH_IV = bytes.fromhex("2CBF4FC35C69B82362D393A4F0B9971A")
+# (key, IV), current pair first. iTouchVision changed them around 13 Dec 2026 and every council
+# on the portal broke at once; the older pair is kept in case it's ever rolled back. When both
+# stop working the nightly council test says so: take the new pair from the portal's page.
+ITOUCH_KEYS = (
+    (bytes.fromhex("4D40685668637B6E4D48472D44705223392F6F7C6D29407D4774577C435E5456"),
+     bytes.fromhex("2C4E287B6E2B7571223B4D385D797E44")),
+    (bytes.fromhex("F57E76482EE3DC3336495DEDEEF3962671B054FE353E815145E29C5689F72FEC"),
+     bytes.fromhex("2CBF4FC35C69B82362D393A4F0B9971A")),
+)
 SOMERSET_IDS = {"P_CLIENT_ID": 129, "P_COUNCIL_ID": 34493}
 
 
-def itouch_crypt(data: bytes, encrypt: bool) -> bytes:
+def itouch_crypt(data: bytes, encrypt: bool, pair: tuple[bytes, bytes] = ITOUCH_KEYS[0]) -> bytes:
     from cryptography.hazmat.primitives import padding
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-    cipher = Cipher(algorithms.AES(ITOUCH_KEY), modes.CBC(ITOUCH_IV))
+    cipher = Cipher(algorithms.AES(pair[0]), modes.CBC(pair[1]))
     if encrypt:
         pad, enc = padding.PKCS7(128).padder(), cipher.encryptor()
         return enc.update(pad.update(data) + pad.finalize()) + enc.finalize()
@@ -621,19 +630,25 @@ def itouchvision(lookup: LookupInput, ids: dict, site: str, *, names: dict | Non
         raise MissingInput("uprn")
     payload = json.dumps({"P_UPRN": str(lookup.uprn), **ids, "P_LANG_CODE": "EN"}).encode()
     http = client or httpx.Client(headers={"User-Agent": UA}, timeout=30)
+    result = None
     try:
-        r = http.get(ITOUCH_URL, headers={
-            "P_PARAMETER": itouch_crypt(payload, encrypt=True).hex(),
-            "Origin": "https://iportal.itouchvision.com",
-            "Referer": "https://iportal.itouchvision.com/"})
+        for pair in ITOUCH_KEYS:
+            r = http.get(ITOUCH_URL, headers={
+                "P_PARAMETER": itouch_crypt(payload, True, pair).hex(),
+                "Origin": "https://iportal.itouchvision.com",
+                "Referer": "https://iportal.itouchvision.com/"})
+            try:
+                result = json.loads(itouch_crypt(bytes.fromhex(r.text.strip()), False, pair))
+                break
+            except ValueError:  # not hex, bad padding or not JSON: another key, or an error page
+                if not re.fullmatch(r"[0-9A-Fa-f]{32,}", r.text.strip()):
+                    break  # not an encrypted reply at all: the other key won't help
     except httpx.HTTPError as e:
         raise AdapterError(f"{site}: {e}") from e
     finally:
         if client is None:
             http.close()
-    try:
-        result = json.loads(itouch_crypt(bytes.fromhex(r.text.strip()), encrypt=False))
-    except ValueError:  # not hex, bad padding or not JSON: an error page, not our data
+    if not isinstance(result, dict):
         snippet = re.sub(r"\s+", " ", r.text[:120]).strip() or "an empty reply"
         raise AdapterError(f"{site}: HTTP {r.status_code}, unreadable reply ({snippet})")
     items = []

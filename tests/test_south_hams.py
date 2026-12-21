@@ -47,3 +47,14 @@ def test_blocked_counts_as_unreachable_so_the_proxy_can_try():
 def test_does_not_claim_to_be_chrome():
     # The council's firewall answers 403 to a server calling itself Chrome, 200 to this
     assert "Chrome" not in SOUTH_HAMS_UA and "Mozilla" not in SOUTH_HAMS_UA
+
+
+def test_works_without_a_session_token():
+    """South Hams dropped fcc_session_token from its page in Dec 2026: only the session counts."""
+    def handler(req):
+        if req.method == "GET":
+            return httpx.Response(200, text="<form></form>", headers={"Set-Cookie": "ci_session=abc; Path=/"})
+        assert b"fcc_session_token" not in req.content and "ci_session=abc" in req.headers["cookie"]
+        return httpx.Response(200, json={"binCollections": {"tile": [[TILE]]}})
+    c = httpx.Client(transport=httpx.MockTransport(handler))
+    assert len(south_hams(LookupInput(postcode="TQ9 5NE", uprn="123"), client=c)) == 2

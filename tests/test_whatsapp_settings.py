@@ -297,7 +297,7 @@ def meta(monkeypatch):
 
 
 def test_menu_goes_out_as_an_interactive_list(client, db, uid, meta):
-    say(client, "settings")
+    _hook(client, {"type": "text", "text": {"body": "settings"}})
     i = meta[-1]["interactive"]
     assert i["type"] == "list" and i["action"]["button"] == "Settings"
     assert [r["id"] for r in i["action"]["sections"][0]["rows"]] == [
@@ -314,12 +314,12 @@ def test_wrong_collection_day_in_the_menu_is_a_wrong_vote(client, db, uid):
 
 
 def test_time_and_bins_go_out_as_interactive_lists(client, db, uid, meta):
-    say(client, "menu:time")
+    _hook(client, {"type": "interactive", "interactive": {"list_reply": {"id": "menu:time"}}})
     i = meta[-1]["interactive"]
     assert i["type"] == "list" and i["action"]["button"] == "Pick a time"
     assert [s["title"] for s in i["action"]["sections"]] == ["Evening before"]
     assert i["action"]["sections"][0]["rows"][3] == {"id": "time:19:00", "title": "7pm", "description": "Current"}
-    say(client, "menu:bins")
+    _hook(client, {"type": "interactive", "interactive": {"list_reply": {"id": "menu:bins"}}})
     rows = meta[-1]["interactive"]["action"]["sections"][0]["rows"]
     assert len(rows) == 4 and all(r["id"].startswith("bin:") and len(r["title"]) <= 24 for r in rows)
 

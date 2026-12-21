@@ -135,6 +135,11 @@ class Settings(BaseSettings):
     timezone: str = "Europe/London"
 
 
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() in ("production", "prod")
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

@@ -411,9 +411,15 @@ def get_referral(user_id: str, db: Session = Depends(get_db)):
 # ---- inbound WhatsApp (webhook) ----------------------------------------------------
 
 
-@router.post("/inbound")
+@router.post("/inbound", include_in_schema=False)
 def inbound(body: S.InboundIn, db: Session = Depends(get_db)):
-    """Generic inbound. The Meta webhook maps into this shape in app/api/webhooks.py."""
+    """Pretend to be a resident texting us: for tests and local work with the stub provider
+    only. It takes a phone number on trust, so in production (or whenever real messages go out)
+    it doesn't exist: anyone who knew a resident's number could have paused or deleted their
+    account through it. Real messages arrive signed, at /webhooks/meta."""
+    s = get_settings()
+    if s.is_production or s.message_provider != "stub":
+        raise HTTPException(404, "Not Found")
     phone = _e164(body.phone)
     reply = handle_inbound(db, phone, body.text)
     from app.services.inbox import note_inbound

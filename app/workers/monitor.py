@@ -285,7 +285,7 @@ def approve_held_move(db: Session, ts: str, approver: str) -> str | None:
 def health_check(db: Session) -> dict:
     """
     Probe each council adapter with one real property we already serve. A council with
-    no users isn't probed: nothing to break yet, and it keeps us polite to their servers.
+    no users isn't probed here (the nightly test covers those), nor is one that blocks us.
     """
     councils = db.scalars(
         select(Council).where(Council.adapter.is_not(None),
@@ -298,7 +298,7 @@ def health_check(db: Session) -> dict:
             .where(Property.council_id == c.id, User.status == UserStatus.active)
             .order_by(Property.uprn.is_(None))  # prefer a home we can actually look up
         )
-        if not prop:
+        if not prop or c.gss_code in BLOCKED:
             out["skipped"] += 1
             continue
         was = c.status

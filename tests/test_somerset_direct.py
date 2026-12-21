@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from app.adapters.base import AdapterError, LookupInput, MissingInput, NoCollectionsForAddress
-from app.adapters.overrides import ITOUCH_URL, itouch_crypt, somerset_direct
+from app.adapters.overrides import ITOUCH_KEYS, ITOUCH_URL, itouch_crypt, somerset_direct
 from app.adapters.registry import candidates
 
 REAL_REPLY = {"collectionDay": [
@@ -17,7 +17,8 @@ REAL_REPLY = {"collectionDay": [
      "collectionDay": "11-11-2026"},
     {"id": 65, "binType": "Recycling Collection", "binColor": "#0078BB", "description": "",
      "collectionDay": "11-11-2026"}]}
-# What the portal's own page sent for UPRN 10090857778, captured from the browser
+# What the portal's own page sent for UPRN 10090857778, captured from the browser in Nov 2026
+# (encrypted with the key it used then, now the second pair)
 CAPTURED_HEADER = ("4e2e59840ac55505fd06ba509f871b87d186cd31d9fde634a9290dfb4d11ab6bff7bc96d4349e6"
                    "2a545487a876bfd4c2e7c0fe3e2754d4ce68c339bdda9963fe5f071441e16620b4d95d926ec48793"
                    "d7d606b70cc557465ec2ea80a55aefbbb6")
@@ -43,7 +44,7 @@ def test_reads_each_bins_next_collection():
 
 
 def test_matches_what_the_portal_page_sends():
-    assert json.loads(itouch_crypt(bytes.fromhex(CAPTURED_HEADER), False)) == {
+    assert json.loads(itouch_crypt(bytes.fromhex(CAPTURED_HEADER), False, ITOUCH_KEYS[1])) == {
         "P_UPRN": "10090857778", "P_CLIENT_ID": 129, "P_COUNCIL_ID": 34493, "P_LANG_CODE": "EN"}
 
 
@@ -68,3 +69,35 @@ def test_goes_before_the_browser_scraper():
     mods = [s.module for s in candidates("E06000066", "Somerset")]
     assert mods[:2] == ["BinBotSomersetDirect", "SomersetCouncil"]
     assert candidates("E06000066", "Somerset")[0].requires == frozenset({"uprn"})
+
+
+# The portal's reply for an address it has nothing for, captured on 13 Dec 2026 after
+# iTouchVision changed its key (from the library's own tests)
+REPLY_AFTER_KEY_CHANGE = "A18F875CCABA8811D74A781C40ADE0863BB4ABEC4DB3C3A2AA61A02A8A187F36"
+
+
+def test_reads_replies_since_the_december_key_change():
+    assert json.loads(itouch_crypt(bytes.fromhex(REPLY_AFTER_KEY_CHANGE), False)) == {"collectionDay": None}
+
+
+def test_falls_back_to_the_other_key_if_the_portal_changes_back():
+    asked = []
+
+    def handler(req):
+        asked.append(1)
+        return httpx.Response(200, text=itouch_crypt(json.dumps(REAL_REPLY).encode(), True, ITOUCH_KEYS[1]).hex())
+    c = httpx.Client(transport=httpx.MockTransport(handler))
+    assert len(somerset_direct(LookupInput(postcode="TA6 4AA", uprn="10090857778"), client=c)) == 3
+    assert len(asked) == 2
+
+
+def test_an_error_page_is_only_asked_for_once():
+    asked = []
+
+    def handler(req):
+        asked.append(1)
+        return httpx.Response(200, text="<html>Sorry</html>")
+    with pytest.raises(AdapterError, match="unreadable reply"):
+        somerset_direct(LookupInput(postcode="TA6 4AA", uprn="1"),
+                        client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert len(asked) == 1

@@ -10,7 +10,7 @@ cp .env.example .env          # defaults work; keys only unlock more (see below)
 docker compose up --build     # API on http://localhost:8000, worker alongside
 ```
 
-Open http://localhost:8000 for the sign-up flow, http://localhost:8000/docs for the API.
+Open http://localhost:8000 for the sign-up flow, http://localhost:8000/docs for the API (local only).
 
 **Branding:** the product name lives in one setting. Set `BRAND_NAME` in `.env`, then
 `docker compose up -d --force-recreate api worker` (no rebuild; it's read at startup).
@@ -108,7 +108,7 @@ POST /api/users/{id}/phone              WhatsApp number + consent
 POST /api/users/{id}/reminders          mode + time; turns reminders on
 GET  /api/users/{id}/schedule
 GET  /api/users/{id}/referral           code, link, level
-POST /api/inbound                       DONE / SNOOZE / WRONG / STOP (WhatsApp webhook: /webhooks/meta)
+POST /api/inbound                       pretend to be a resident (stub provider only, off in production; WhatsApp: /webhooks/meta)
 GET  /api/health                        adapter coverage
 ```
 

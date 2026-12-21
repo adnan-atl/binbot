@@ -25,7 +25,9 @@ for _name in ("httpx", "httpcore"):
 from app.core.errors import init_errors  # noqa: E402
 
 init_errors("api")
-app = FastAPI(title=get_settings().brand_name, version="0.1.0")
+# The interactive API docs are for local work: the public site doesn't list its endpoints.
+_docs = {} if not get_settings().is_production else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title=get_settings().brand_name, version="0.1.0", **_docs)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(api_router)
 app.include_router(webhook_router)
