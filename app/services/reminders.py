@@ -793,7 +793,7 @@ def welcome_share(user: User) -> str | None:
 
 
 def binjamin_card() -> dict:
-    """Binjamin's contact card, sent after the share nudge for people to forward. With wa_id set,
+    """Binjamin's contact card, for people to save (the end of the welcome) or forward. With wa_id set,
     WhatsApp shows it as the business account, with a Message button."""
     s = get_settings()
     d = re.sub(r"\D", "", s.meta_display_number)
@@ -801,6 +801,27 @@ def binjamin_card() -> dict:
             "org": {"company": f"{s.brand_name} by {s.parent_name}"},
             "phones": [{"phone": display_number(), "type": "WORK", "wa_id": d}],
             "urls": [{"url": s.public_base_url.rstrip("/"), "type": "WORK"}]}
+
+
+SAVE_ME = "Save me as a contact so you don't lose me \U0001F447"
+
+
+def _send_save_me(db: Session, phone: str, real: bool) -> None:
+    """The end of the welcome: his contact card, to save in a tap. Until Meta approves the name he
+    shows up as a bare number, which nobody finds again. Never at the welcome's expense."""
+    import time
+
+    if not re.sub(r"\D", "", get_settings().meta_display_number):
+        return
+    try:
+        with db.begin_nested():
+            for send in (lambda: send_message(db, phone, SAVE_ME, kind="welcome_save"),
+                         lambda: send_contact(db, phone, binjamin_card(), kind="save_card")):
+                if real:
+                    time.sleep(0.7)
+                send()
+    except Exception:
+        log.exception("contact card failed")
 
 
 def tomorrow_note(db: Session, user: User, now: datetime | None = None) -> str | None:
@@ -854,6 +875,7 @@ def send_welcome(db: Session, phone: str, user: User, via: str = "website") -> s
         if real:
             time.sleep(0.7)
         send_message(db, phone, note, kind="welcome_more")
+    _send_save_me(db, phone, real)
     from app.services import inbox as _inbox, xmas_lists
 
     xmas_lists.end_welcome(db, user, phone)  # over Christmas: their road's bin days to pass on

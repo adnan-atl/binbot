@@ -302,3 +302,22 @@ def test_welcome_names_their_home_and_council_the_way_people_say_them():
     assert home("Manor Farm, Little Somerford, SN15 5JW", "SN15 5JW") == "Manor Farm, Little Somerford"
     assert council_name(N(property=N(council=N(name="Wiltshire")))) == "Wiltshire Council"
     assert council_name(N(property=N(council=N(name="Westminster City Council")))) == "Westminster City Council"
+
+
+def test_the_welcome_ends_with_his_contact_card_to_save(client, db, live, midday):
+    uid, res = _turn_on(client)
+    _say(client, "+447700900123", f"Hi Binny, start my reminders {res['start_code']}")
+    db.expire_all()
+    out = db.scalars(select(Outbox).order_by(Outbox.created_at)).all()
+    assert [o.kind for o in out][-3:] == ["welcome_more", "welcome_save", "save_card"]
+    assert out[-2].body.startswith("Save me as a contact") and out[-1].body.startswith("[Contact card: Binny ")
+
+
+def test_a_failed_contact_card_never_costs_them_the_welcome(client, db, live, midday, monkeypatch):
+    from app.services import reminders
+
+    monkeypatch.setattr(reminders, "send_contact", lambda *a, **k: 1 / 0)
+    uid, res = _turn_on(client)
+    assert _say(client, "+447700900123", f"Hi Binny, start my reminders {res['start_code']}").startswith("Binny here!")
+    db.expire_all()
+    assert db.get(User, uid).status == UserStatus.active
