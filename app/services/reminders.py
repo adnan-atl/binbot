@@ -13,7 +13,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.adapters.manual import expand_rule
 from app.core.config import get_settings
 from app.models import (
     BINFLUENCER_AT,
@@ -64,12 +63,9 @@ def effective_collections(db: Session, user: User) -> dict[date, list[dict]]:
         bin_info = {"label": s.label, "category": s.category.value, "setting_id": s.id,
                     "colour": colour, "colours": colours}
         if s.override_rule:
-            dates = expand_rule(s.override_rule, today, horizon)
-            if s.bin_type_id and user.property:
-                from app.services.schedule import with_council_dates
+            from app.services.schedule import resident_dates
 
-                dates = with_council_dates(db, user.property.round_key, s.bin_type_id,
-                                           s.override_rule, dates, today)
+            dates = resident_dates(db, user.property, s, today, horizon)
         elif s.bin_type_id and user.property:
             dates = db.scalars(
                 select(CollectionEvent.date).where(
@@ -114,10 +110,7 @@ def rebuild_reminders(db: Session, user: User) -> int:
         send_at = send_at_for(user, d)
         if send_at < now_ or d in retrying:
             continue
-        db.add(Reminder(user_id=user.id, collection_date=d, send_at=send_at,
-                        bins=[{"label": b["label"], "category": b["category"], "colour": b.get("colour"),
-                               "colours": b.get("colours") or []}
-                              for b in bins]))
+        db.add(Reminder(user_id=user.id, collection_date=d, send_at=send_at, bins=_booked_as(bins)))
         n += 1
     db.flush()
     return n
@@ -131,32 +124,91 @@ def top_up_reminders(db: Session) -> int:
         return _top_up(db)
 
 
+SETTLED = timedelta(minutes=10)  # a reminder due sooner than this is left to the dispatcher
+
+
 def _top_up(db: Session) -> int:
-    """Hourly safety net: book any collection a resident has no reminder for yet. Calendars
-    grow after sign-up (a council publishing further ahead, a round's pattern projected
-    forward, a neighbour's calendar filling a gap) and not every path rebuilds reminders, so
-    without this someone's reminders could simply run out. Only adds: never deletes or moves
-    a booked reminder, so it can't race the dispatcher. Returns how many it booked."""
-    added = 0
-    for user in db.scalars(select(User).where(User.status == UserStatus.active,
-                                              User.phone_e164.is_not(None))):
-        have = set(db.scalars(select(Reminder.collection_date).where(Reminder.user_id == user.id)))
+    """Hourly safety net: what's booked has to match the calendar. Calendars change after sign-up
+    (a council publishing further ahead or moving a day, a pattern projected forward, a
+    neighbour's calendar filling a gap) and not every path rebuilds reminders. Books any
+    collection a resident has no reminder for, and puts right one that no longer says what the
+    calendar says. Never touches one that's due or being retried, so it can't race the
+    dispatcher. Returns how many it booked."""
+    added = put_right = 0
+    users = db.scalars(select(User).where(User.status == UserStatus.active,
+                                          User.phone_e164.is_not(None))).all()
+    for user in users:
+        rows = db.scalars(select(Reminder).where(Reminder.user_id == user.id)).all()
+        have = {r.collection_date for r in rows}
         now_ = datetime.now(ZoneInfo(user.timezone or "Europe/London"))
-        for d, bins in effective_collections(db, user).items():
+        calendar = effective_collections(db, user)
+        put_right += _put_right(db, user, rows, calendar, now_)
+        for d, bins in calendar.items():
             if d in have:
                 continue
             send_at = send_at_for(user, d)
             if send_at < now_:
                 continue
-            db.add(Reminder(user_id=user.id, collection_date=d, send_at=send_at,
-                            bins=[{"label": b["label"], "category": b["category"], "colour": b.get("colour"),
-                                   "colours": b.get("colours") or []}
-                                  for b in bins]))
+            db.add(Reminder(user_id=user.id, collection_date=d, send_at=send_at, bins=_booked_as(bins)))
             added += 1
     db.commit()
-    if added:
-        log.info("top_up_reminders: booked %d missing reminders", added)
+    if added or put_right:
+        log.info("top_up_reminders: booked %d missing reminders, put %d right", added, put_right)
     return added
+
+
+def _booked_as(bins: list[dict]) -> list[dict]:
+    """A day's bins as a Reminder keeps them."""
+    return [{"label": b["label"], "category": b["category"], "colour": b.get("colour"),
+             "colours": b.get("colours") or []} for b in bins]
+
+
+def _put_right(db: Session, user: User, rows: list[Reminder], calendar: dict[date, list[dict]],
+               now_: datetime) -> int:
+    """Booked reminders that don't say what the calendar does now. The 4:15 health check changes
+    a round's dates without rebuilding anyone's reminders, so in Dec 2026 a home in Brighton was
+    reminded on Sunday for Monday's early collection and again on Monday for the usual Tuesday,
+    and one in Camden had two bins missing from a reminder. Returns how many it changed."""
+    dates: dict[str, set[date]] = {}
+    for d, bins in calendar.items():
+        for b in bins:
+            dates.setdefault(b["label"], set()).add(d)
+    booked: dict[str, set[date]] = {}
+    for r in rows:
+        for b in r.bins:
+            booked.setdefault(b["label"], set()).add(r.collection_date)
+    on = set(db.scalars(select(UserBinSetting.label).where(UserBinSetting.user_id == user.id,
+                                                           UserBinSetting.enabled.is_(True))))
+    # Days a bin is booked for that the calendar doesn't give. Moved, if there's a new date within
+    # the week; not collected, if the calendar goes past it. If it just stops short, the booking
+    # stays: a council's page listing less than it did isn't the same as nobody coming.
+    stays: set[tuple[str, date]] = set()
+    for label in on & booked.keys():
+        known = dates.get(label, set())
+        new = sorted(known - booked[label])
+        for d in sorted(booked[label] - known):
+            if d < now_.date():
+                continue
+            to = next((c for c in new if abs((c - d).days) <= 6), None)
+            if to:
+                new.remove(to)
+            elif not any(c > d for c in known):
+                stays.add((label, d))
+    n = 0
+    for r in rows:
+        if (r.status != ReminderStatus.scheduled or r.attempts
+                or send_at_for(user, r.collection_date) <= now_ + SETTLED):
+            continue
+        bins = _booked_as(calendar.get(r.collection_date, []))
+        bins += [b for b in r.bins if (b["label"], r.collection_date) in stays]
+        if sorted(b["label"] for b in bins) == sorted(b["label"] for b in r.bins):
+            continue
+        if bins:
+            r.bins = bins
+        else:
+            db.delete(r)
+        n += 1
+    return n
 
 
 WATCH_AHEAD = timedelta(days=2)     # a collection this close must have a reminder booked

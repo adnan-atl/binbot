@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from app.adapters.base import RawCollection
 from app.adapters.manual import MAX_MOVE_DAYS, clean_moves, expand_rule
 from app.adapters.registry import BLOCKED
-from app.services.holidays import council_moves
+from app.services.holidays import council_moves, lookup_moves
 
 TABLE = json.loads((Path(__file__).parent.parent / "app/data/holiday_moves.json").read_text(encoding="utf-8"))
 COUNCILS = {g: v for g, v in TABLE.items() if g != "_note"}
@@ -45,6 +46,11 @@ def test_councils_that_run_late_into_january():
     assert _dates("E07000211", "general", "THU") == ["12-24", "01-02", "01-08"]  # Reigate and Banstead
 
 
+def test_scottish_borders_lookup_still_shows_new_years_day():
+    general = [RawCollection("General waste", d) for d in (date(2027, 1, 1), date(2027, 1, 15))]
+    assert [i.date for i in lookup_moves("S12000026", general)] == [date(2027, 1, 3), date(2027, 1, 15)]
+
+
 @pytest.mark.parametrize("gss", sorted(COUNCILS))
 def test_every_table_is_sound(gss):
     for kind in KINDS:
@@ -58,5 +64,6 @@ def test_every_table_is_sound(gss):
 
 
 def test_which_typed_in_councils_still_have_no_table():
-    # Halton, Canterbury and East Lindsey: nothing we could confirm on 22 Dec
-    assert set(BLOCKED) - set(COUNCILS) == {"E06000006", "E07000106", "E07000137"}
+    # Halton, Canterbury and East Lindsey: nothing we could confirm on 22 Dec. (Walsall's site checks
+    # browsers too, on the branch that's waiting for January.)
+    assert set(BLOCKED) - set(COUNCILS) <= {"E06000006", "E07000106", "E07000137", "E08000030"}

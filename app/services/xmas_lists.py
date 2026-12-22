@@ -255,6 +255,9 @@ CHECKED = {
     "E06000065",  # North Yorkshire
     "E09000009",  # Ealing: every round moves from Fri 25 Dec to Fri 15 Jan, and its lookup says so
     "E06000064",  # Westmorland and Furness
+    "E06000059",  # Dorset: a day late from Fri 25 Dec to Sat 9 Jan, and its lookup says so
+    "E06000043",  # Brighton and Hove: a day early to Christmas Eve, Fri 1 Jan on Sat 2 Jan
+    "S12000026",  # Scottish Borders: Fri 25 Dec on Sun 27, Fri 1 Jan on Sun 3 (holiday_moves.json)
 }
 
 

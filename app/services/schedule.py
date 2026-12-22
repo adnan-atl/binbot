@@ -9,8 +9,10 @@ import re
 import hashlib
 import json
 import logging
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import lru_cache
 from time import monotonic
 
 from sqlalchemy import func, select
@@ -18,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.base import (AdapterError, LookupInput, NoCollectionsForAddress, RawCollection,
                                unreachable)
+from app.adapters.manual import expand_rule
 from app.adapters.registry import BLOCKED, CUSTOM_FIRST, candidates, library_version, spec_for
 from app.adapters.ukbcd import UKBCDAdapter
 from app.core.config import get_settings
@@ -35,7 +38,7 @@ from app.models import (
     now,
 )
 from app.services import checks as checker
-from app.services.holidays import lookup_moves
+from app.services.holidays import council_moves, lookup_moves
 from app.services.profiles import profile_for
 from app.services import geo, sides
 from app.services.normalize import (PURPOSE, categorise, colour_of, colours_text, council_category, council_colour, council_purpose,
@@ -201,6 +204,108 @@ def representative_for(db: Session, round_key: str) -> Property | None:
 _DAY_NUM = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
 
 
+def usual_days(dates) -> set[int]:
+    """The weekday(s) a bin normally goes out on: the ones that come up again and again, so a
+    collection that moved doesn't count as another bin day. Too little to go on: all of them."""
+    n = Counter(d.weekday() for d in set(dates))
+    often = {day for day, times in n.items() if times > 1 and times * 2 > max(n.values())}
+    return often or set(n)
+
+
+def moved_dates(dates) -> dict[date, date]:
+    """{usual date: when it went out instead} for one bin, read off its own calendar: Hounslow's
+    Wednesday bins had Tue 22 Dec where Wed 23 should be. Paired in order, because over Christmas a
+    round can slip more than half way to its next one (Windsor: Thu 31 Dec went on Tue 5 Jan, Thu 7
+    on Mon 11). Nothing when the pattern isn't clear."""
+    ds = sorted(set(dates))
+    days = usual_days(ds)
+    off = [d for d in ds if d.weekday() not in days]
+    if not off:
+        return {}
+    by_day = [[d for d in ds if d.weekday() == day] for day in days]
+    if any(len(on) < 2 for on in by_day):
+        return {}
+    # How often: between one date and the next, to the nearest week; for a bin that goes out twice a
+    # week, between one Tuesday and the next.
+    runs = [ds] if len(days) == 1 else by_day
+    gaps = Counter(round((b - a).days / 7) * 7 for run in runs for a, b in zip(run, run[1:]))
+    gaps.pop(0, None)
+    step = min(gaps, key=lambda g: (-gaps[g], g), default=0)
+    if not 7 <= step <= 28:
+        return {}
+    expected: set[date] = set()
+    for on in by_day:
+        d = on[0]
+        while d - timedelta(days=step) >= ds[0] - timedelta(days=6):
+            d -= timedelta(days=step)
+        while d <= ds[-1] + timedelta(days=6):
+            expected.add(d)
+            d += timedelta(days=step)
+    missing = sorted(expected - set(ds))
+
+    @lru_cache(maxsize=None)
+    def best(i: int, j: int) -> tuple[int, tuple]:
+        if j == len(off):
+            return sum(7 for m in missing[i:] if ds[0] < m < ds[-1]), ()
+        if i == len(missing):
+            return 14 * (len(off) - j), ()
+        cost, pairs = best(i, j + 1)
+        options = [(cost + 14, pairs)]  # a date we can't explain
+        cost, pairs = best(i + 1, j)
+        options.append((cost + (7 if ds[0] < missing[i] < ds[-1] else 0), pairs))  # one that was skipped
+        if abs((off[j] - missing[i]).days) <= 6:
+            cost, pairs = best(i + 1, j + 1)
+            options.append((cost + abs((off[j] - missing[i]).days), ((missing[i], off[j]), *pairs)))
+        return min(options, key=lambda o: o[0])
+
+    return dict(best(0, 0)[1])
+
+
+def moves_shown(db: Session, round_key: str, category: str, today: date | None = None) -> dict[str, str]:
+    """What the council's own calendar for this home has moved, as {usual date: new date}. This
+    kind of bin's own moves first; otherwise only a date every bin agrees on (some councils move
+    each colour to a different day). Dates we projected ourselves aren't evidence."""
+    today = today or date.today()
+    by_bin: dict[tuple[str, str], set[date]] = {}
+    for bt_id, cat, d in db.execute(
+            select(BinType.id, BinType.category, CollectionEvent.date)
+            .join(BinType, BinType.id == CollectionEvent.bin_type_id)
+            .outerjoin(Snapshot, Snapshot.id == CollectionEvent.snapshot_id)
+            .where(CollectionEvent.round_key == round_key,
+                   CollectionEvent.date >= today - timedelta(days=70),
+                   (Snapshot.id.is_(None)) | (Snapshot.source != "projected"))):
+        by_bin.setdefault((bt_id, getattr(cat, "value", cat)), set()).add(d)
+    mine: dict[date, set[date]] = {}
+    theirs: dict[date, set[date]] = {}
+    for (_, cat), dates in by_bin.items():
+        for usual, new in moved_dates(dates).items():
+            (mine if cat == category else theirs).setdefault(usual, set()).add(new)
+    return {usual.isoformat(): new.isoformat()
+            for found in (theirs, mine) for usual, news in found.items() if len(news) == 1 for new in news}
+
+
+def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today: date | None = None,
+                   horizon: int = 60) -> list[date]:
+    """
+    The dates for a bin whose day the resident gave us (override_rule), moved the way Christmas
+    moves the rest of their bins: what the council published (holiday_moves.json), then what its
+    calendar shows for their home, then any date they moved themselves, which wins.
+    22 Dec 2026, Hounslow: the council's bins went a day early and two recycling boxes the
+    resident had added stayed on the Wednesday, so they were reminded twice.
+    """
+    today = today or date.today()
+    rule = s.override_rule or {}
+    if prop is None:
+        return expand_rule(rule, today, horizon)
+    cat = s.category.value
+    moves = {**council_moves(prop.council.gss_code if prop.council else None, cat),
+             **moves_shown(db, prop.round_key, cat, today), **(rule.get("moves") or {})}
+    dates = expand_rule({**rule, "moves": moves}, today, horizon)
+    if s.bin_type_id:
+        dates = with_council_dates(db, prop.round_key, s.bin_type_id, rule, dates, today)
+    return dates
+
+
 def follows_council_days(db: Session, round_key: str, bin_type_id: str, rule: dict,
                          today: date | None = None) -> bool:
     """Did the resident keep the council's day for this bin and only say how often it goes out?
@@ -208,9 +313,9 @@ def follows_council_days(db: Session, round_key: str, bin_type_id: str, rule: di
     picked a different day has told us the council is wrong for their home: their day stands."""
     today = today or date.today()
     mine = {_DAY_NUM[d] for d in rule.get("days", []) if d in _DAY_NUM}
-    council = {d.weekday() for d in db.scalars(select(CollectionEvent.date).where(
+    council = usual_days(db.scalars(select(CollectionEvent.date).where(
         CollectionEvent.round_key == round_key, CollectionEvent.bin_type_id == bin_type_id,
-        CollectionEvent.date >= today - timedelta(days=70)))}
+        CollectionEvent.date >= today - timedelta(days=70))).all())
     return bool(mine) and bool(council) and mine <= council
 
 
@@ -371,28 +476,35 @@ def project_round(db: Session, prop: Property, today: date | None = None) -> int
     by_bin: dict[str, set[date]] = {}
     for e in events:
         by_bin.setdefault(e.bin_type_id, set()).add(e.date)
-    planned: list[tuple[str, date]] = []
+    planned: list[tuple[str, date, date | None]] = []  # bin, date, the usual date if it moved
     prof = profile_for(prop.council.gss_code if prop.council else None, today)
     policy = {s.category: s.every_days for s in (prof.streams if prof else ()) if s.every_days}
     for bt_id, dates in by_bin.items():
         interval = _project_interval(db, prop, bt_id, dates, policy)
         if not interval:
             continue
-        d = max(dates) + timedelta(days=interval)
-        while d <= horizon:
-            if d >= today:
-                planned.append((bt_id, d))
-            d += timedelta(days=interval)
+        # If the last one had moved, count on from its usual day (Brighton, Dec 2026: Mon 21 Dec was
+        # a Tuesday bin brought forward, and every date after it came out a day early).
+        last = max(dates)
+        d = next((usual for usual, new in moved_dates(dates).items() if new == last), last)
+        bt = db.get(BinType, bt_id)
+        moves = council_moves(prop.council.gss_code if prop.council else None,
+                              bt.category.value if bt else "")
+        while (d := d + timedelta(days=interval)) <= horizon:
+            to = moves.get(d.isoformat(), d.isoformat())
+            to = date.fromisoformat(to) if to else None  # None: the council isn't collecting it
+            if to and to >= today and to not in dates:
+                planned.append((bt_id, to, d if to != d else None))
     if not planned:
         return 0
     snap = Snapshot(round_key=prop.round_key, council_id=prop.council_id, source="projected",
                     adapter_version=library_version(), content_hash="", raw={
-                        "bins": [{"bin_type_id": b, "collectionDate": d.isoformat()} for b, d in planned]})
+                        "bins": [{"bin_type_id": b, "collectionDate": d.isoformat()} for b, d, _ in planned]})
     db.add(snap)
     db.flush()
-    for bt_id, d in planned:
+    for bt_id, d, usual in planned:
         db.add(CollectionEvent(round_key=prop.round_key, bin_type_id=bt_id, date=d,
-                               snapshot_id=snap.id))
+                               snapshot_id=snap.id, moved_from=usual))
     db.add(ChangeLog(scope="round", scope_id=prop.round_key, kind="projected",
                      diff={"events": len(planned), "until": horizon.isoformat()}))
     db.flush()
