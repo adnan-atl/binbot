@@ -6,8 +6,9 @@ one small line at the bottom.
 
   1. Street: the welcome ends with the list (welcome_messages). It only goes out by itself when
      every date in it can be trusted (problems). If not, it waits in #binjamin-inbox for a ✅.
-  2. Family: "Off to family for Christmas? Send me their postcode". The postcode goes to
-     #binjamin-inbox with the list ready to send. Always a person's ✅: it could be any council.
+  2. Family: "Off to family for Christmas? Send me their postcode". He looks the road up and sends
+     the list back, by the same rule: only when every date can be trusted. If not, the postcode
+     and the list wait in #binjamin-inbox.
 
 A wrong list would mislead a whole street, so nothing here ever fills in or guesses a date.
 """
@@ -510,13 +511,36 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
             return _post_failed(db, user, pc, council, "Its calendar has no dates for the next two weeks.")
         roads = {r for r in (road(a.line) for a in hits) if r}
         name = roads.pop() if len(roads) == 1 else road(hits[0].line)
-        _post_draft(db, user, "family", f"{name or 'the road'}, {_district(pc)}", council,
-                    [FAMILY_INTRO, list_text(name, days, user, today)],
-                    problems(db, days, prop.council, prop.round_key, today))
+        msgs = [FAMILY_INTRO, list_text(name, days, user, today)]
+        why = problems(db, days, prop.council, prop.round_key, today)
+        where = f"{name or 'the road'}, {_district(pc)}"
+        if not why and _send_now(db, user, where, council, msgs):
+            return
+        _post_draft(db, user, "family", where, council, msgs, why)
     except Exception:
         log.exception("family list lookup failed")
         db.rollback()
         _post_failed(db, user, pc, council, "The lookup went wrong.")
+
+
+def _send_now(db: Session, user: User, where: str, council: str, messages: list[str]) -> bool:
+    """Every date checks out, so it goes straight away and the thread keeps a copy. False when
+    WhatsApp wouldn't take it: then it's put in Slack like any other."""
+    from app.services import inbox
+    from app.services.reminders import _send_all
+
+    if _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in messages]):
+        db.commit()
+        return False
+    db.add(ChangeLog(scope="user", scope_id=user.id, kind=DRAFT,
+                     diff={"what": "family", "messages": messages, "sent_by": "Binjamin"}))
+    db.commit()
+    thread = _thread(db, user)
+    if thread is not None:
+        quoted = "\n".join(f"> {line}" for m in messages for line in m.splitlines())
+        inbox._say(thread.channel, thread.thread_ts, f"Sent the bins for {where} · {council} "
+                   f":white_check_mark: (every date passed the checks)\n{quoted}")
+    return True
 
 
 def _district(postcode: str | None) -> str:

@@ -44,7 +44,8 @@ When tagged, draft one reply as Binjamin, using the context in the first post of
 ## Christmas bin lists (22 Dec to 3 Jan)
 
 New sign-ups end their welcome with their road's Christmas bins, ready to pass on, and an offer to do
-a relative's too. Two kinds of post land in the resident's thread as a result:
+a relative's too. Lists where every date checks out go by themselves, with a copy in the thread. Two
+kinds of post need someone:
 
 - **Ready to send: bins for …** is a finished list. Read the notes on it, check the dates against
   the council's Christmas page, then ✅ that post and it goes exactly as shown. To change anything,

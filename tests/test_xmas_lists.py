@@ -217,18 +217,29 @@ def family(client, db, slack, xmas, monkeypatch):
 
 
 @pytest.mark.parametrize("text", ["E8 4QA", "e84qa", "Mum is at E8 4QA please!", "When are the bins at E8 4QA?"])
-def test_a_postcode_gets_on_it_and_a_draft_in_slack(client, db, slack, family, text):
+def test_a_postcode_gets_their_list_straight_back_when_every_date_checks_out(client, db, slack, family, text):
     _round(db)
     assert say(client, text) == "On it. Give me a little while."
-    card, draft = slack.posts
-    assert card["text"].startswith("*Wants the bins for family*") and text in card["text"]
-    assert draft["text"].startswith("*Ready to send: bins for Mill Lane, E8 ")
-    assert "> *Mill Lane bins over Christmas*" in draft["text"] and "> Thu 24 Dec: \U0001F7E2 Green bin" in draft["text"]
-    react(draft["ts"])
     intro, bins = _sent(db, "xmas_list")[-2:]
     assert intro == "Here you go. One for whoever's on bin duty."
+    assert bins.startswith("*Mill Lane bins over Christmas*\nThu 24 Dec: \U0001F7E2 Green bin")
     code = db.get(User, family).referral_code
     assert bins.endswith(f"\U0001F3A9 Courtesy of Binny: http://localhost:8000/r/{code}")
+    card, copy = slack.posts  # nothing to tick, but the team can see it
+    assert card["text"].startswith("*Wants the bins for family*") and text in card["text"]
+    assert copy["text"].startswith("Sent the bins for Mill Lane, E8 ") and copy["thread_ts"] == card["ts"]
+
+
+def test_a_family_list_that_might_be_wrong_waits_for_a_tick(client, db, slack, family, monkeypatch):
+    _round(db)
+    _trust(monkeypatch, False)
+    assert say(client, "E8 4QA") == X.ON_IT
+    before = len(_sent(db, "xmas_list"))
+    draft = slack.posts[1]
+    assert draft["text"].startswith("*Ready to send: bins for Mill Lane, E8 ")
+    assert "> *Mill Lane bins over Christmas*" in draft["text"]
+    react(draft["ts"])
+    assert len(_sent(db, "xmas_list")) == before + 2
 
 
 def test_a_council_that_doesnt_answer_goes_to_a_person_with_what_they_need(client, db, slack, family, monkeypatch):
@@ -379,14 +390,16 @@ def test_the_list_goes_without_a_link_card(monkeypatch):
     assert "preview_url" not in seen[0] and seen[1]["preview_url"] is True
 
 
-def test_the_nightly_report_counts_them(client, db, slack, family):
+def test_the_nightly_report_counts_them(client, db, slack, family, monkeypatch):
     _round(db)
+    say(client, "E8 4QA")
+    _trust(monkeypatch, False)
     say(client, "E8 4QA")
     end = datetime.now(timezone.utc) + timedelta(minutes=1)
     db.expire_all()
     lines = X.report_lines(db, end)
     assert "got their road's list: *1*" in lines[1] and "waiting for a \u2705: *1*" in lines[1]
-    assert lines[2] == "\u2022 Family lists: 1 looked up, 0 sent"
+    assert lines[2] == "\u2022 Family lists: 2 looked up, 1 sent"
 
 
 def test_team_preview(client, db, slack, xmas, monkeypatch):
