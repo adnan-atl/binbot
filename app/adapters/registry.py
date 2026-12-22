@@ -353,6 +353,7 @@ BLOCKED: dict[str, str] = {
     "E06000004": "https://www.stockton.gov.uk/bin-collection-days",  # Stockton-on-Tees, 2026-11-12
     "E06000006": "https://webapp.halton.gov.uk/PublicWebForms/WasteServiceSearchv1.aspx#collections",  # Halton (reCAPTCHA), 2026-11
     "E06000060": "https://www.buckinghamshire.gov.uk/waste-and-recycling/find-out-when-its-your-bin-collection/",  # Buckinghamshire (its form now needs a reCAPTCHA token), 2026-12-21
+    "E06000037": "https://www.westberks.gov.uk/binday",  # West Berkshire (Cloudflare check since Nov 2026), 2026-12-22
 }
 
 

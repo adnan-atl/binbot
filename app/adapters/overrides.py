@@ -1450,6 +1450,41 @@ def _bh_once(lookup: LookupInput) -> list[RawCollection]:
         d.quit()
     return bh_parse(text)
 
+# ---- East Hampshire -------------------------------------------------------------------------
+# Its PDF calendar marks a collection moved for a bank holiday in orange, without saying which bin.
+# The council's Christmas page gives the day each one moved from, and the bins alternate every two
+# weeks, so the calendar's own later dates say which it is. From easthants.gov.uk, 22 Dec 2026.
+_EH_MOVED_FROM = {
+    date(2026, 12, 28): date(2026, 12, 25), date(2026, 12, 29): date(2026, 12, 28),
+    date(2026, 12, 30): date(2026, 12, 29), date(2026, 12, 31): date(2026, 12, 30),
+    date(2027, 1, 2): date(2026, 12, 31), date(2027, 1, 4): date(2027, 1, 1),
+    date(2027, 1, 5): date(2027, 1, 4), date(2027, 1, 6): date(2027, 1, 5),
+    date(2027, 1, 7): date(2027, 1, 6), date(2027, 1, 8): date(2027, 1, 7),
+    date(2027, 1, 9): date(2027, 1, 8),
+}
+
+
+def east_hampshire_names(items: list[RawCollection]) -> list[RawCollection]:
+    """Put the bin's name on moved collections. One we can't place keeps the calendar's wording."""
+    named = [c for c in items if "bank holiday change" not in c.label.lower()]
+    out = list(named)
+    for c in items:
+        if c in named:
+            continue
+        usual = _EH_MOVED_FROM.get(c.date)
+        fits = {n.label for n in named if usual and usual < n.date <= date(2027, 2, 28)
+                and (n.date - usual).days % 14 == 0}
+        out.append(RawCollection(label=fits.pop(), date=c.date) if len(fits) == 1 else c)
+    return sorted(set(out), key=lambda c: (c.date, c.label))
+
+
+def east_hampshire(lookup: LookupInput) -> list[RawCollection]:
+    from app.adapters.registry import load_specs
+    from app.adapters.ukbcd import UKBCDAdapter
+
+    return east_hampshire_names(UKBCDAdapter(load_specs()["E07000085"])._fetch(lookup))
+
+
 OVERRIDES = {
     "LondonBoroughHammersmithandFulham": hammersmith_and_fulham,
     "NewhamCouncil": newham,
@@ -1469,6 +1504,7 @@ OVERRIDES = {
     "BinBotGloucesterDirect": gloucester,  # registry.CUSTOM_FIRST: before the browser one
     "BinBotSomersetDirect": somerset_direct,  # registry.CUSTOM_FIRST: before the browser one
     "BinBotWalthamForestDirect": waltham_forest,  # registry.CUSTOM_FIRST: before the browser one
+    "EastHampshireDC": east_hampshire,  # names the bins on bank holiday changes
     "BrightonandHoveCityCouncil": brighton_and_hove,  # Enter on the button stopped working
 }
 
