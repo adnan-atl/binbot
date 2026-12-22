@@ -1,5 +1,5 @@
 {
-  "_note": "Calendars for councils we can't ask (they block automated lookups), copied by hand from the council's own calendar for one address on each postcode. Loaded with: docker exec binny-api-1 python -m app.tools.seed_rounds. The council's holiday changes (holiday_moves.json) are added on load. anchor = one real collection date.",
+  "_note": "Calendars for councils we can't ask (they block automated lookups), copied by hand from the council's own calendar for one address on each postcode. Loaded with: docker exec binny-api-1 python -m app.tools.seed_rounds. The council's holiday changes (app/data/christmas) are added on load. anchor = one real collection date.",
   "rounds": [
     {
       "postcode": "PO19 3DX",

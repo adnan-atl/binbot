@@ -226,10 +226,12 @@ class UKBCDAdapter:
             raise
 
     def _fetch_once(self, lookup: LookupInput) -> list[RawCollection]:
+        from app.adapters import dacorum
         from app.adapters.overrides import OVERRIDES
 
-        if self.spec.module in OVERRIDES:  # our own scraper (local fix, or a council the library lacks)
-            return OVERRIDES[self.spec.module](lookup)
+        ours = {**OVERRIDES, "DacorumBoroughCouncil": dacorum.fetch}
+        if self.spec.module in ours:  # our own scraper (local fix, or a council the library lacks)
+            return ours[self.spec.module](lookup)
         if self.spec.needs_browser:
             # Selenium runs a fixed number of browser sessions; queue for one instead of
             # failing with "could not start a new session" when sign-ups overlap.
