@@ -263,6 +263,13 @@ CUSTOM: dict[str, AdapterSpec] = {
         url="https://iportal.itouchvision.com/icollectionday/collection-day/",
         needs_uprn=True, needs_postcode=True, requires=frozenset({"uprn"}),
         note="iTouchVision portal, no browser: one encrypted request by UPRN."),
+    # Waltham Forest: the council's own lookup by UPRN (~4s); the library's browser run timed out
+    # (22 Dec 2026) and stays as the fallback.
+    "E09000031": AdapterSpec(
+        module="BinBotWalthamForestDirect", gss_code="E09000031", name="Waltham Forest",
+        url="https://portal.walthamforest.gov.uk/",
+        needs_uprn=True, needs_postcode=True, requires=frozenset({"uprn"}),
+        note="AchieveForms lookup, no browser: one request by UPRN."),
 }
 
 
@@ -322,7 +329,8 @@ def _alternates() -> dict[str, list[AdapterSpec]]:
 
 
 # Councils where our own scraper beats the library's, so it's tried first.
-CUSTOM_FIRST = {"E07000079", "E07000080", "E07000081", "E06000066"}  # Cotswold, Forest of Dean, Gloucester, Somerset: no browser
+# Cotswold, Forest of Dean, Gloucester, Somerset, Waltham Forest: no browser
+CUSTOM_FIRST = {"E07000079", "E07000080", "E07000081", "E06000066", "E09000031"}
 
 # Library entries tagged with another council's code: never a second chance for that council.
 # GosportBoroughCouncil's input.json entry carries Stroud's code (E07000082); it asks Gosport's

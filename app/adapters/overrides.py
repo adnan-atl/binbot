@@ -1041,6 +1041,54 @@ def gloucester(lookup: LookupInput, *, client: httpx.Client | None = None,
     return sorted(items, key=lambda c: (c.date, c.label))
 
 
+# ---- Waltham Forest --------------------------------------------------------------------------
+# The library drives a browser through the council's AchieveForms page and timed out after 68s on
+# a sign-up (22 Dec 2026). The form asks one public lookup by UPRN; so do we (~4s).
+WALTHAM = "https://portal.walthamforest.gov.uk"
+WALTHAM_LOOKUP = "5e208cda0d0a0"
+_WF_UPRN_FIELDS = ("AccountSiteUprn", "UPRNSearch", "calcUPRN", "customerUPRN", "inputUPRN")
+
+
+def waltham_forest_rows(rows: dict | list, today: date) -> list[RawCollection]:
+    """Each bin's next date. The council gives "Monday 4 January", no year, and " NaN " on old
+    rows of the same service: match weekday, day and month within the next 90 days."""
+    ahead = {f"{d:%A} {d.day} {d:%B}": d for d in (today + timedelta(days=i) for i in range(91))}
+    out = set()
+    for row in (rows.values() if isinstance(rows, dict) else rows or []):
+        d = ahead.get(str(row.get("NextCollectionDate") or "").strip())
+        label = re.sub(r"\s+Collection Service$", "", (row.get("ServiceName") or "").strip(), flags=re.I)
+        if d and label:
+            out.add(RawCollection(label=label, date=d))
+    return sorted(out, key=lambda c: (c.date, c.label))
+
+
+def waltham_forest(lookup: LookupInput, *, client: httpx.Client | None = None,
+                   today: date | None = None) -> list[RawCollection]:
+    if not lookup.uprn:
+        raise MissingInput("uprn")
+    http = client or httpx.Client(headers={"User-Agent": UA}, timeout=20, follow_redirects=True)
+    try:
+        auth = http.get(f"{WALTHAM}/authapi/isauthenticated",
+                        params={"uri": f"{WALTHAM}/AchieveForms/", "hostname": "portal.walthamforest.gov.uk",
+                                "withCredentials": "true"})
+        auth.raise_for_status()
+        uprn = str(lookup.uprn).lstrip("0")
+        r = http.post(f"{WALTHAM}/apibroker/runLookup",
+                      params={"id": WALTHAM_LOOKUP, "repeat_against": "", "noRetry": "false",
+                              "getOnlyTokens": "undefined", "log_id": "", "app_name": "AF-Renderer::Self",
+                              "_": str(int(datetime.now().timestamp() * 1000)), "sid": auth.json()["auth-session"]},
+                      json={"formValues": {"Property": {k: {"value": uprn} for k in _WF_UPRN_FIELDS}}},
+                      headers={"X-Requested-With": "XMLHttpRequest"})
+        r.raise_for_status()
+        rows = r.json()["integration"]["transformed"]["rows_data"]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        raise AdapterError(f"portal.walthamforest.gov.uk: {type(e).__name__}: {e}") from e
+    items = waltham_forest_rows(rows, today or date.today())
+    if not items:
+        raise NoCollectionsForAddress("walthamforest: no collections listed for this address")
+    return items
+
+
 # ---- Torbay ---------------------------------------------------------------------------------
 # The library drives a browser through torbay.gov.uk by absolute XPaths (cookie banner, a link
 # that opens a new tab, then the form) and times out when any of that moves. The form itself is
@@ -1420,6 +1468,7 @@ OVERRIDES = {
     "BinBotForestOfDeanDirect": forest_of_dean_direct,  # registry.CUSTOM_FIRST, same form
     "BinBotGloucesterDirect": gloucester,  # registry.CUSTOM_FIRST: before the browser one
     "BinBotSomersetDirect": somerset_direct,  # registry.CUSTOM_FIRST: before the browser one
+    "BinBotWalthamForestDirect": waltham_forest,  # registry.CUSTOM_FIRST: before the browser one
     "BrightonandHoveCityCouncil": brighton_and_hove,  # Enter on the button stopped working
 }
 
