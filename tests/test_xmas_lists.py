@@ -119,15 +119,25 @@ def test_nothing_extra_outside_the_window(client, db, slack, monkeypatch, day):
     ({"recycling": [_d(12, 23)]}, "Blue bin: only one date is published (Wed 23 Dec)"),
     ({"recycling": [_d(12, 23), _d(12, 30)]}, "Blue bin: the dates stop at Wed 30 Dec"),
 ])
-def test_a_list_that_might_be_wrong_waits_for_a_tick(client, db, slack, xmas, monkeypatch, dates, why):
+def test_a_list_that_isnt_confirmed_is_never_put_up_for_a_tick(client, db, slack, xmas, monkeypatch, dates, why):
     _trust(monkeypatch), _calendar(monkeypatch, dates)
     uid = _on(client)
+    u = db.get(User, uid)
+    assert why in " ".join(X.problems(db, X.own_days(db, u), u.property.council, None, TODAY, u))
     _later(db)
-    assert _sent(db, "xmas_list", "xmas_family") == []  # the family question waits for the tick
-    card, draft = slack.posts
-    assert card["text"].startswith("*New sign-up*") and draft["thread_ts"] == card["ts"]
-    assert why in draft["text"] and "Christmas bin dates>" in draft["text"]
-    assert _row(db).diff == {"list": "waiting"} and db.get(User, uid).share_nudged_at is None
+    assert slack.posts == [] and _sent(db, "xmas_list") == [] and len(_sent(db, "xmas_family")) == 1
+    assert _row(db).diff == {"list": "none"} and db.get(User, uid).share_nudged_at is None
+
+
+def test_a_new_council_with_no_moved_day_in_its_calendar_isnt_confirmed(client, db, slack, xmas, monkeypatch):
+    weekly = {"recycling": [_d(12, 23), _d(12, 30), _d(1, 6), _d(1, 13)]}
+    _trust(monkeypatch, False), _calendar(monkeypatch, weekly)
+    uid = _on(client)
+    _later(db)
+    assert slack.posts == [] and _sent(db, "xmas_list") == []
+    council = db.get(User, uid).property.council
+    monkeypatch.setattr(X, "CHECKED", {council.gss_code})  # until someone has read its Christmas page
+    assert X.confident(X.own_days(db, None), council, [f"{council.name}'s online calendar may not include its Christmas changes."])
 
 
 def test_a_council_we_havent_seen_christmas_changes_from_waits_too_and_a_tick_sends_it_once(
@@ -135,7 +145,7 @@ def test_a_council_we_havent_seen_christmas_changes_from_waits_too_and_a_tick_se
     _trust(monkeypatch, False), _calendar(monkeypatch)
     uid = _on(client)
     draft = slack.posts[1]
-    assert "may not include its Christmas changes" in draft["text"]
+    assert draft["text"].startswith("*Ready to send") and "Christmas changes are in it" in draft["text"]
     u = db.get(User, uid)
     u.last_inbound_at = datetime.now(timezone.utc)
     db.commit()
@@ -172,17 +182,15 @@ def test_stop_in_the_first_5_minutes_means_no_list(client, db, slack, xmas, monk
 
 
 def test_a_list_put_right_by_hand_brings_the_family_question_too(client, db, slack, xmas, monkeypatch):
-    _trust(monkeypatch), _calendar(monkeypatch, {"recycling": [_d(12, 25), _d(1, 8), _d(1, 22)]})
+    _trust(monkeypatch, False), _calendar(monkeypatch)
     uid = _on(client)
     draft = slack.posts[1]
     db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
     db.commit()
-    react(draft["ts"])  # Christmas Day is on it: not sent, and no family question either
     react(slack.human_reply(draft["thread_ts"], "Hello! Two minutes."))
     assert _sent(db, "xmas_list", "xmas_family") == []
     react(slack.human_reply(draft["thread_ts"], "*Elm Road bins over Christmas*\nTue 29 Dec: Blue bin"))
     assert len(_sent(db, "team_reply")) == 2 and len(_sent(db, "xmas_family")) == 1
-    db.expire_all()
     assert _row(db).diff["list"] == "sent"
 
 
@@ -296,6 +304,17 @@ def test_a_family_list_that_might_be_wrong_waits_for_a_tick(client, db, slack, f
     assert "> *Mill Lane bins over Christmas*" in draft["text"]
     react(draft["ts"])
     assert len(_sent(db, "xmas_list")) == before + 2
+
+
+def test_an_unconfirmed_family_list_cant_be_ticked(client, db, slack, family, monkeypatch):
+    _round(db)
+    _trust(monkeypatch, False)
+    monkeypatch.setattr(X, "shows_a_move", lambda days: False)
+    say(client, "E8 4QA")
+    before, draft = len(_sent(db, "xmas_list")), slack.posts[1]
+    assert draft["text"].startswith("*Not confirmed: bins for Mill Lane")
+    react(draft["ts"])
+    assert len(_sent(db, "xmas_list")) == before and "aren't confirmed" in slack.posts[-1]["text"]
 
 
 def test_a_list_with_christmas_day_on_it_cant_be_sent_even_with_a_tick(client, db, slack, family):

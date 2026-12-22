@@ -5,8 +5,9 @@ It isn't an ad for Binjamin: the neighbours get their dates without tapping anyt
 one small line at the bottom.
 
   1. Street: the list follows 5 minutes after sign-up (send_due, every minute in the worker). It
-     only goes out by itself when every date in it can be trusted (problems). If not, it waits in
-     #binjamin-inbox for a ✅; a ✅ in the first 5 minutes sends it when they're up.
+     only goes out by itself when every date in it can be trusted (problems). A council that's new
+     to us waits in #binjamin-inbox for a ✅, but only once its dates are confirmed (confident);
+     otherwise there's no list, just the family question. A ✅ in the first 5 minutes sends it when they're up.
   2. Family: "Off to family for Christmas? Send me their postcode". He looks the road up and sends
      the list back, by the same rule: only when every date can be trusted. If not, the postcode
      and the list wait in #binjamin-inbox.
@@ -226,6 +227,38 @@ def problems(db: Session, days: dict[date, list[dict]], council, round_key: str 
     return out
 
 
+# Checked by hand against the council's own Christmas 2026 page, 22 Dec 2026: what its calendar
+# shows is right, even for a round where no day moves.
+CHECKED = {
+    "E07000200",  # Babergh
+    "E06000050",  # Cheshire West and Chester
+    "E09000032",  # Wandsworth: only Fri 25 Dec and Fri 1 Jan move
+    "E09000023",  # Lewisham: Mon 28 Dec and Mon 4 Jan are normal
+    "E08000016", "E08000038",  # Barnsley (old and new code): blue bins paused 29 Dec to 8 Jan
+    "E06000065",  # North Yorkshire
+    "E06000064",  # Westmorland and Furness
+}
+
+
+def shows_a_move(days: dict[date, list[dict]]) -> bool:
+    """Does this calendar itself have a bin off its usual day around Christmas? Then the council
+    has already put its changes in."""
+    by_bin: dict[str, list[date]] = defaultdict(list)
+    for d, bins in sorted(days.items()):
+        for b in bins:
+            by_bin[b["label"]].append(d)
+    return any((b - a).days % 7 and a <= date(2027, 1, 16) and b >= date(2026, 12, 24)
+               for ds in by_bin.values() for a, b in zip(ds, ds[1:]))
+
+
+def confident(days: dict[date, list[dict]], council, why: list[str]) -> bool:
+    """Adnan's rule (22 Dec): he only gets something to tick when the dates are confirmed. The one
+    doubt allowed is not having seen this council's changes before, and this calendar settles it."""
+    if council is None or any("may not include its Christmas changes" not in w for w in why):
+        return False
+    return council.gss_code in CHECKED or shows_a_move(days)
+
+
 def _closed(council) -> tuple[date, ...]:
     """Days nobody's bins are collected. A calendar that shows one hasn't caught up with Christmas.
     Westminster really does collect on New Year's Day."""
@@ -304,7 +337,8 @@ def line_up(db: Session, user: User) -> bool:
         diff = {"list": "sent", "due": True, "queue": [street_intro(name, today, late=True),
                                                        list_text(name, days, user, today)]}
         user.share_nudged_at = datetime.now(timezone.utc)  # their one thing to pass on
-    elif in_window(days, today) and inbox.enabled() and _waiting_today(db) < STREET_DRAFTS_A_DAY:
+    elif in_window(days, today) and inbox.enabled() and confident(days, council, why) \
+            and _waiting_today(db) < STREET_DRAFTS_A_DAY:
         diff = {"list": "waiting"}
     db.add(ChangeLog(scope="user", scope_id=user.id, kind=GOT, diff=diff))
     analytics.track(user, "xmas_list_offered", list=diff["list"])
@@ -514,10 +548,9 @@ def _street_draft(user_id: str) -> None:
             return
         today, prop = _today(), user.property
         days, name = own_days(db, user), road(prop.address_line)
-        why = problems(db, days, prop.council, prop.round_key, today, user)
-        inbox._post(user.phone_e164, "Just signed up. Their road's Christmas list needs checking.", "xmas_list")
+        inbox._post(user.phone_e164, "Just signed up. Their road's Christmas list is ready to tick.", "xmas_list")
         _post_draft(db, user, "street", f"{name or 'their road'}, {_district(prop.postcode)}", prop.council.name,
-                    [street_intro(name, today, late=True), list_text(name, days, user, today)], why,
+                    [street_intro(name, today, late=True), list_text(name, days, user, today)], [],
                     wrong=_wrong(days, prop.council, today))
         if not db.scalar(select(ChangeLog.id).where(ChangeLog.kind == DRAFT, ChangeLog.scope_id == user.id).limit(1)):
             offer_family(db, user)  # Slack didn't take it, so there's no tick to wait for
@@ -584,7 +617,9 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
         where = f"{name or 'the road'}, {_district(pc)}"
         if not why and _send_now(db, user, where, council, msgs):
             return
-        _post_draft(db, user, "family", where, council, msgs, why, wrong=_wrong(days, prop.council, today))
+        sure = confident(days, prop.council, why)
+        _post_draft(db, user, "family", where, council, msgs, [] if sure else why,
+                    wrong=_wrong(days, prop.council, today), unsure=not sure)
     except Exception:
         log.exception("family list lookup failed")
         db.rollback()
@@ -635,24 +670,26 @@ def _wrong(days: dict[date, list[dict]], council, today: date) -> str:
 
 
 def _post_draft(db: Session, user: User, what: str, where: str, council: str, messages: list[str],
-                why: list[str], wrong: str = "") -> None:
+                why: list[str], wrong: str = "", unsure: bool = False) -> None:
     """The exact messages, in the resident's thread. A ✅ on this post sends them (approve), unless
-    a date in them is wrong: then it takes a corrected reply."""
+    a date in them is wrong or not confirmed: then it takes a corrected reply."""
     from app.services import inbox
 
     thread = _thread(db, user)
     if thread is None:
         return
-    title = "Needs correcting" if wrong else "Ready to send"
+    title = "Needs correcting" if wrong else "Not confirmed" if unsure else "Ready to send"
     lines = [f"*{title}: bins for {where} · {council}* {get_settings().slack_alert_mention}".rstrip()]
     if why:
         lines += [f"Check it against {_council_link(council)} first:"] + [f"• {w}" for w in why]
     else:
-        lines.append(f"Every date comes from {council}'s own calendar, which shows its Christmas changes.")
+        lines.append(f"Every date comes from {council}'s own calendar, and its Christmas changes are in it.")
     for m in messages:
         lines += [""] + [f"> {line}" for line in m.splitlines()]
     lines += ["", (f":no_entry: Ticking this one won't send it, because nobody collects on {wrong}. Copy the list "
                    "into a reply in this thread, put the dates right and :white_check_mark: that.") if wrong else
+              (":no_entry: Ticking this one won't send it: the dates aren't confirmed. Once they are, copy the "
+               "list into a reply in this thread and :white_check_mark: that.") if unsure else
               ":white_check_mark: this message to send it as it is. To change something, write the "
               "whole reply in this thread and tick that instead."]
     data = inbox._api("chat.postMessage", channel=thread.channel, thread_ts=thread.thread_ts,
@@ -661,7 +698,7 @@ def _post_draft(db: Session, user: User, what: str, where: str, council: str, me
         thread.last_at = datetime.now(timezone.utc)
         db.add(ChangeLog(scope="user", scope_id=user.id, kind=DRAFT, diff={
             "ts": data["ts"], "thread_id": thread.id, "thread_ts": thread.thread_ts, "what": what,
-            "messages": messages, "wrong": wrong}))
+            "messages": messages, "wrong": wrong, "unsure": unsure}))
         db.commit()
 
 
@@ -699,6 +736,9 @@ def approve(db: Session, ts: str, approver: str) -> tuple[str, str] | None:
     if d.get("wrong"):
         return d["thread_ts"], (f"Not sent: nobody collects on {d['wrong']}. Copy the list into a reply here, put "
                                 "the dates right and tick that.")
+    if d.get("unsure"):
+        return d["thread_ts"], ("Not sent: these dates aren't confirmed. Once they are, copy the list into a "
+                                "reply here and tick that.")
     user = db.get(User, row.scope_id)
     if user is None or not user.phone_e164:
         return d["thread_ts"], "Not sent: this person deleted their account."
