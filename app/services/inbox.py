@@ -166,7 +166,9 @@ def post(db: Session, phone: str, text: str, reason: str = "unrecognised") -> No
 
 _LABEL = {"unrecognised": "New message", "human": ":rotating_light: Wants a person",
           "wrong_day": "Wrong collection day", "signup": "Message during sign-up",
-          "family": "Wants the bins for family", "xmas_list": "New sign-up"}
+          "family": "Wants the bins for family", "xmas_list": "New sign-up",
+          "xmas_ask": ":rotating_light: Asked for their Christmas days, and ours look wrong",
+          "xmas_answered": "Asked for their Christmas days (Binjamin gave the ones we hold)"}
 
 
 def _post(phone: str, text: str, reason: str) -> None:

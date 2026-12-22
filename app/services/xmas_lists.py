@@ -26,7 +26,7 @@ from app.core.config import get_settings
 from app.core.db import session_factory
 from app.core.guard import allow
 from app.models import (BinType, ChangeLog, CollectionEvent, InboxReply, InboxThread, Outbox,
-                        Snapshot, User, UserBinSetting)
+                        Snapshot, User, UserBinSetting, UserStatus)
 from app.providers.messaging import send_reply
 from app.services import analytics, geo
 from app.services.normalize import bin_tag, describe_rule, is_daily
@@ -284,6 +284,88 @@ def preview(db: Session, user: User) -> list[tuple[str, str]]:
     name = road(user.property.address_line if user.property else None)
     out = [(LIST_KIND, street_intro(name, today)), (LIST_KIND, list_text(name, days, user, today))]
     return (out if in_window(days, today) else []) + [(FAMILY_KIND, family_line(today))]
+
+
+# ---- "what are the days during Christmas?" ---------------------------------------------------
+
+_HOLIDAY_RE = re.compile(r"\b(christmas|xmas|x-mas|new year'?s?|boxing day|bank holidays?|festive|(over|during) the holidays)\b", re.I)
+# "Merry Christmas!", "You too, have a lovely Christmas": a wish, not a question
+_WISH_RE = re.compile(r"\b(merry|happy|lovely|great|good|enjoy|wonderful|fab|fabulous|nice|brilliant|peaceful|best wishes)\b"
+                      r".{0,30}\b(christmas|xmas|new year|boxing day)\b", re.I)
+_SAME_TO_YOU_RE = re.compile(r"((thanks|thank you|cheers|aw+|ah+)\W+)?(and )?(you too|same to you|to you too|and you|"
+                             r"and to you|likewise)( (too|as well|binjamin|mate))?", re.I)
+# Christmas is mentioned, but dates aren't the answer: a tree, wrapping paper, a missed bin, going
+# away, a change to their settings. Those go on to the usual replies and the team.
+_NOT_DATES_RE = re.compile(r"\b(trees?|wrapping|cards?|recycl(e|able|ed)|decorations?|lights|tip|bulky|boxes|missed|"
+                           r"wasn'?t|weren'?t|didn'?t|not (been )?(collected|emptied)|wrong|change|turn|switch|stop|pause|"
+                           r"delete|away|abroad|remind me|address|moved house|moving)\b", re.I)
+
+
+def upcoming(db: Session, user: User) -> dict[date, list[dict]]:
+    """Their collections that are still to come, up to LAST_DAY (today's counts until 7am)."""
+    from app.services.reminders import _upcoming
+
+    return {d: b for d, b in _upcoming(db, user) if d <= LAST_DAY}
+
+
+def about_christmas(text: str) -> bool:
+    """Over Christmas these messages get a proper answer (holiday_reply), so the all-year "I'll
+    message you the new day" line stays out of it."""
+    return FROM <= _today() <= LAST_DAY and bool(_HOLIDAY_RE.search(text or ""))
+
+
+def holiday_reply(db: Session, user: User, text: str):
+    """Someone mentions Christmas: a wish gets one back, and a question gets their actual days.
+    None for anything else. When a date we hold looks wrong, we say so and the team answers."""
+    from app.services.reminders import Reply, _clock, _join, _when
+
+    today = _today()
+    if not FROM <= today <= LAST_DAY:
+        return None
+    t = " ".join((text or "").replace("\u2019", "'").split())
+    bare = " ".join(re.sub(r"[^\w\s']+", " ", t).split())
+    if _NOT_DATES_RE.search(t):
+        return None
+    asks = "?" in t or re.search(r"\b(when|what|what's|whats|which|how)\b", t, re.I)
+    if (_WISH_RE.search(t) and not asks) or _SAME_TO_YOU_RE.fullmatch(bare):
+        new_year = today >= NEW_YEAR or (re.search(r"new year", t, re.I) and not re.search(r"christmas|xmas", t, re.I))
+        return Reply("Happy new year! \U0001F389" if new_year else "Merry Christmas! \U0001F384")
+    if not _HOLIDAY_RE.search(t):
+        return None
+    days, council = upcoming(db, user), user.property.council if user.property else None
+    name = council.name if council else "your council"
+    # Westminster really does collect on New Year's Day; anywhere else it's a calendar that hasn't caught up
+    closed = {XMAS_DAY} | (set() if council and council.gss_code == "E09000033" else {NEW_YEAR})
+    if not days or closed & set(days):
+        return Reply(f"Let me double-check your Christmas days with {name}. I'll message you here.", team="xmas_ask")
+    word = "Christmas" if today <= XMAS_DAY else "holiday"
+    moved = dict(db.execute(select(CollectionEvent.date, CollectionEvent.moved_from).where(
+        CollectionEvent.round_key == user.property.round_key, CollectionEvent.moved_from.in_((XMAS_DAY, NEW_YEAR)))).all())
+    instead = {XMAS_DAY: " (instead of Christmas Day)", NEW_YEAR: " (instead of New Year's Day)"}
+    said = {d: _join([bin_tag(b) for b in bins]) for d, bins in days.items()}
+    same = len(set(said.values())) == 1 and len(said) > 1
+    lines = [f"{_day(d)}{instead.get(moved.get(d), '')}" + ("" if same else f": {bins}") for d, bins in said.items()]
+    out = [f"Here are your {word} bin days \U0001F384", "\n".join(lines)]
+    end = f"{next(iter(said.values()))} each time." if same else ""
+    if user.status == UserStatus.active:
+        nudge = f"at {_clock(user.reminder_time)} {_when(user)}"
+        if _partial(db, user):
+            end += f" {name} only publishes a date or two at a time, so I'll nudge you {nudge} for any later ones too."
+        else:
+            end += f" I'll nudge you {nudge} each one." if len(said) > 1 else f" I'll nudge you {nudge}."
+    if end:
+        out.append(end.strip())
+    sure = council is not None and council.gss_code in SHOWS_CHRISTMAS
+    return Reply("\n\n".join(out), team="" if sure else "xmas_answered")
+
+
+def _partial(db: Session, user: User) -> bool:
+    """A bin whose published dates may run out before LAST_DAY, so the list may be short."""
+    by_bin: dict[str, list[date]] = defaultdict(list)
+    for d, bins in sorted(own_days(db, user).items()):
+        for b in bins:
+            by_bin[b["label"]].append(d)
+    return any(len(ds) < 2 or ds[-1] + min(b - a for a, b in zip(ds, ds[1:])) <= LAST_DAY for ds in by_bin.values())
 
 
 # ---- a family postcode -------------------------------------------------------------------------

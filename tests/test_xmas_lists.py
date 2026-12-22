@@ -262,6 +262,92 @@ def test_people_who_werent_offered_it_get_the_usual_handling(client, db, slack, 
     assert X.handle(db, db.get(User, uid), PHONE, "E8 4QA") is None
 
 
+# ---- questions about Christmas -----------------------------------------------------------------
+
+@pytest.fixture
+def resident(client, db, slack, xmas, monkeypatch):
+    """Someone signed up for a while, on two bins with a calendar we trust."""
+    _trust(monkeypatch), _calendar(monkeypatch)
+    uid = _on(client)
+    monkeypatch.setattr(X, "upcoming", lambda db, u: {d: b for d, b in X.own_days(db, u).items() if d <= X.LAST_DAY})
+    slack.posts.clear()
+    return uid
+
+
+@pytest.mark.parametrize("text", ["what are the days during christmas", "What\u2019s happening over Christmas",
+                                  "When is my bin day over xmas?", "christmas?", "Is there a collection on boxing day?",
+                                  "Are the bins collected on New Year's Day"])
+def test_a_christmas_question_gets_their_actual_days(client, db, slack, resident, text):
+    assert say(client, text) == (
+        "Here are your Christmas bin days \U0001F384\n\nWed 23 Dec: \U0001F535 Blue bin\nThu 31 Dec: \u26AB Black bin\n"
+        "Thu 7 Jan: \U0001F535 Blue bin\n\nI'll nudge you at 7pm the evening before each one.")
+    assert slack.posts == []
+
+
+def test_moved_days_say_what_they_replace_and_the_same_bins_are_said_once(client, db, slack, resident, monkeypatch):
+    both = [{"label": "Recycling", "category": "recycling", "colour": "green"},
+            {"label": "Waste", "category": "general", "colour": "black"}]
+    days = [_d(12, 27), _d(12, 29), _d(1, 2), _d(1, 5), _d(1, 12), _d(1, 15)]
+    monkeypatch.setattr(X, "own_days", lambda db, u: {d: both for d in days})
+    rk = db.get(User, resident).property.round_key
+    bt = db.scalars(select(CollectionEvent)).first().bin_type_id
+    for a, b in ((_d(12, 25), _d(12, 27)), (_d(1, 1), _d(1, 2))):
+        db.add(CollectionEvent(round_key=rk, bin_type_id=bt, date=b, moved_from=a))
+    db.commit()
+    assert say(client, "what are the days during christmas") == (
+        "Here are your Christmas bin days \U0001F384\n\nSun 27 Dec (instead of Christmas Day)\nTue 29 Dec\n"
+        "Sat 2 Jan (instead of New Year's Day)\nTue 5 Jan\n\n\U0001F7E2 Recycling and \u26AB General waste each time. "
+        "I'll nudge you at 7pm the evening before each one.")
+
+
+@pytest.mark.parametrize("dates", [{"recycling": [_d(12, 25), _d(1, 8)]}, {"recycling": [_d(1, 1), _d(1, 15)]}, {}])
+def test_a_date_that_looks_wrong_is_never_given_out(client, db, slack, resident, monkeypatch, dates):
+    _calendar(monkeypatch, dates)
+    said = say(client, "when are the bins at christmas?")
+    assert said == "Let me double-check your Christmas days with Hackney. I'll message you here."
+    assert slack.posts[-1]["text"].startswith("*:rotating_light: Asked for their Christmas days, and ours look wrong*")
+
+
+def test_a_council_that_publishes_one_date_at_a_time_says_so(client, db, slack, resident, monkeypatch):
+    _calendar(monkeypatch, {"recycling": [_d(12, 23)], "general": [_d(12, 30)]})
+    assert "Hackney only publishes a date or two at a time, so I'll nudge you at 7pm" in say(client, "christmas bins?")
+
+
+def test_the_team_sees_answers_from_councils_we_havent_confirmed(client, db, slack, resident, monkeypatch):
+    _trust(monkeypatch, False)
+    assert say(client, "christmas bins?").startswith("Here are your Christmas bin days")
+    assert "Binjamin gave the ones we hold" in slack.posts[-1]["text"]
+
+
+@pytest.mark.parametrize("text", ["Merry Christmas!", "Happy Christmas to you too", "Thanks Binjamin, have a lovely Christmas",
+                                  "You too!", "Merry Christmas and a happy new year", "thanks, you too",
+                                  "Bins are out, thank you! Do have a great Christmas"])
+def test_a_wish_gets_one_back(client, db, slack, resident, text):
+    assert say(client, text) == "Merry Christmas! \U0001F384" and slack.posts == []
+
+
+def test_new_year_wishes(client, db, slack, resident, monkeypatch):
+    assert say(client, "Happy new year!") == "Happy new year! \U0001F389"
+    monkeypatch.setattr(X, "_today", lambda: date(2027, 1, 2))
+    assert say(client, "you too") == "Happy new year! \U0001F389"
+
+
+@pytest.mark.parametrize("text, start", [
+    ("Can I recycle Christmas wrapping paper?", "I don't know Hackney's rules"),
+    ("My bin was missed because of Christmas", "Sorry about that. I can't report missed"),
+    ("Bins weren't collected again. Happy Christmas.", "Sorry about that. I can't report missed"),
+    ("Where do I put my Christmas tree", "")])
+def test_other_christmas_messages_get_the_right_reply_or_a_person(client, db, slack, resident, text, start):
+    said = say(client, text)
+    assert said.startswith(start) and "for a bank holiday" not in said and "bin days" not in said
+    assert len(slack.posts) == 1
+
+
+def test_the_rest_of_the_year_is_unchanged(client, db, slack, resident, monkeypatch):
+    monkeypatch.setattr(X, "_today", lambda: date(2027, 3, 20))
+    assert say(client, "what happens at christmas?").startswith("When Hackney moves collections for a bank holiday")
+
+
 # ---- words -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("line, name", [

@@ -962,6 +962,7 @@ class Reply:
     sections: list = field(default_factory=list)
     share: bool = False  # follow it with the message to forward (share_message), then the card
     xmas_preview: tuple | None = None  # (arm, segment, day): XMAS PREVIEW for team numbers
+    team: str = ""  # answered, and the team should see it too (inbox.post's reason)
 
 
 SETTINGS_BUTTON = ("menu:settings", "Settings")
@@ -1417,7 +1418,10 @@ def _command(db: Session, user: User, text: str) -> Reply | None:
         if not _evening_ok(asked):
             return _evening_only(user)
         return _set_time(db, user, ReminderMode.night_before, asked)
-    return collection_answer(db, user, t) or _bin_phrase(db, user, t)
+    from app.services import xmas_lists
+
+    return (xmas_lists.holiday_reply(db, user, t) or collection_answer(db, user, t)
+            or _bin_phrase(db, user, t))
 
 
 # Asking for a different reminder time in their own words. Needs a word about the reminder
@@ -1533,8 +1537,13 @@ def topic_reply(user: User, text: str) -> tuple[str, bool] | None:
     s = get_settings()
     council = (user.property.council.name if user.property and user.property.council else
                "your council")
+    from app.services import xmas_lists
+
     low = text.strip().lower()
+    christmas = xmas_lists.about_christmas(low)
     for rx, reply, tell in _TOPICS:
+        if christmas and "christmas" in rx:
+            continue  # a tree, or wrapping paper: a line about moved days isn't an answer
         if re.search(rx, low):
             return reply.format(council=council, brand=s.brand_name, parent=s.parent_name), tell
     return None
@@ -1711,7 +1720,7 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
     if cmd not in ("STOP", "START", "DONE", "SNOOZE", "WRONG") or len(words) > 1:
         reply = _command(db, user, text)
     if reply is not None:
-        pass
+        to_inbox = reply.team or None
     elif cmd == "STOP":
         reply = _pause(db, user)
     elif cmd == "START":
