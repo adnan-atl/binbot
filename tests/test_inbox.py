@@ -127,6 +127,34 @@ def test_claude_draft_can_be_approved_but_our_own_posts_and_other_emojis_cannot(
     assert sent.body == "Collections move by a day over Christmas."
 
 
+def test_a_reply_claude_posts_reaches_them_without_the_sent_using_line_or_emoji_names(client, db, slack):
+    _on(client)
+    say(client, "what time is it collected?")
+    card = slack.posts[0]
+    react(slack.human_reply(card["ts"], "Between 10am and 12 noon.\n\nNothing on Christmas Day :christmas_tree:"
+                                        "\n*Sent using* <@U09K21UNBTJ|Claude>"))
+    db.expire_all()
+    [sent] = db.scalars(select(Outbox).where(Outbox.kind == "team_reply")).all()
+    assert sent.body == "Between 10am and 12 noon.\n\nNothing on Christmas Day \U0001F384"
+
+
+@pytest.mark.parametrize("slack_text, whatsapp", [
+    ("All set :+1: *Sent using* <@U09K21UNBTJ>", "All set \U0001F44D"),
+    ("Done _Sent using_ @Claude", "Done"),
+    ("Your bill was Sent using Royal Mail", "Your bill was Sent using Royal Mail"),  # only at the end
+    ("you were great :blush:\nHave a lovely Christmas!", "you were great \U0001F60A\nHave a lovely Christmas!"),
+    ("tonight:slightly_smiling_face:", "tonight\U0001F642"),
+    ("Thanks :+1::skin-tone-3:", "Thanks \U0001F44D\U0001F3FC"),
+    (":man-running::skin-tone-6: coming", "\U0001F3C3\U0001F3FF\u200D\u2642\uFE0F coming"),
+    ("Two :wave::wave:", "Two \U0001F44B\U0001F44B"),
+    ("Out by 7:30:00 or 10:100:2, bins: green: and blue", "Out by 7:30:00 or 10:100:2, bins: green: and blue"),
+    ("our own :alfred_logo: stays", "our own :alfred_logo: stays"),
+    ("see <https://example.org/a:100:b> :100:", "see https://example.org/a:100:b \U0001F4AF"),
+])
+def test_slack_text_becomes_whatsapp_text(slack_text, whatsapp):
+    assert inbox.to_whatsapp(slack_text) == whatsapp
+
+
 def test_after_24_hours_it_says_it_cannot_send(client, db, slack):
     uid = _on(client)
     say(client, "hello?")

@@ -21,6 +21,8 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from pathlib import Path
 
 import httpx
 from sqlalchemy import select
@@ -482,16 +484,44 @@ def context(db: Session, user: User | None, phone: str) -> str:
 
 # ---- Slack → residents ------------------------------------------------------------------------
 
+# What Slack adds under a message Claude posts for someone: "*Sent using* <@U123|Claude>". Not part
+# of the reply, so it never goes to the resident.
+_SENT_USING = re.compile(r"\s*[*_]*Sent using[*_]*\s*(<@[A-Z0-9]+(\|[^>]*)?>|@?Claude)?[*_]*\s*$")
+# :christmas_tree:, or :+1::skin-tone-3: (a name starting with a number needs a gap before it, so
+# a time or a score isn't read as one)
+_EMOJI = re.compile(r"(?:(?<![\w:])(?=:\d)|(?!:\d)):([a-z0-9_+'\-]+):(?::skin-tone-([2-6]):)?")
+
+
+@lru_cache(maxsize=1)
+def _emoji_table() -> dict[str, str]:
+    path = Path(__file__).resolve().parent.parent / "data" / "slack_emoji.json"
+    return {k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items() if k != "_note"}
+
+
+def _emoji(m: re.Match) -> str:
+    """Slack hands every emoji over as its name; WhatsApp would show the name as typed."""
+    char = _emoji_table().get(m.group(1))
+    if char is None:
+        return m.group(0)  # not an emoji after all, or one only our Slack has
+    if m.group(2):  # the skin tone goes straight after the first character
+        char = char[0] + chr(0x1F3FB + int(m.group(2)) - 2) + char[1:].removeprefix("\ufe0f")
+    return char
+
+
 def to_whatsapp(text: str) -> str:
-    """Slack's message format to WhatsApp's: links, mentions and escapes. *bold*, _italic_ and
-    ~strike~ mean the same in both."""
-    t = re.sub(r"<@[A-Z0-9]+(\|[^>]*)?>", "", text)  # @mentions (e.g. of Claude)
+    """Slack's message format to WhatsApp's: links, mentions, emoji names and escapes. *bold*,
+    _italic_ and ~strike~ mean the same in both."""
+    t = _SENT_USING.sub("", text)
+    t = re.sub(r"<@[A-Z0-9]+(\|[^>]*)?>", "", t)  # @mentions (e.g. of Claude)
     t = re.sub(r"<!(here|channel|everyone)[^>]*>", "", t)
     t = re.sub(r"<(https?://[^|>]+)\|([^>]+)>",
                lambda m: m.group(1) if m.group(2) in m.group(1) else f"{m.group(2)} ({m.group(1)})", t)
     t = re.sub(r"<(https?://[^>]+)>", r"\1", t)
     t = re.sub(r"<mailto:([^|>]+)(\|[^>]+)?>", r"\1", t)
     t = t.replace("**", "*")  # markdown bold, if pasted
+    # Not inside a link: https://example.org/a:100:b stays as it is
+    t = "".join(part if part.startswith("http") else _EMOJI.sub(_emoji, part)
+                for part in re.split(r"(https?://\S+)", t))
     return html.unescape(t).strip()
 
 
