@@ -485,8 +485,6 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 .e-remove,.e-done{border:0;background:none;font:inherit;font-size:15px;font-weight:600;cursor:pointer;padding:10px 4px;border-radius:8px}
 .e-remove{color:#B42318}
 .e-done{color:var(--ink)}
-/* Last step: headline where every step's sits, then Binji's selfie */
-.selfie{display:block;width:min(200px,55%);height:auto;margin:4px auto 0}
 /* "Binfluencer" with a green stroke underneath */
 .hl{font-style:normal;color:inherit;text-decoration:underline;text-decoration-color:var(--green,#45C654);text-decoration-thickness:.12em;text-underline-offset:.14em;text-decoration-skip-ink:none}
 .share-lede{text-wrap:pretty}
@@ -501,10 +499,7 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 .msg-tag::before{content:"\2713"}
 @keyframes tag-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.msg-tag{animation:none}}
-/* Last step: headline with a small selfie Binji, the message as a WhatsApp bubble, then share */
-.done-head{display:flow-root}  /* Binji floats right; the headline wraps around him, never squeezed into a column */
-.done-head .selfie{float:right;width:88px;margin:-6px -4px 4px 10px}
-@media (min-width:601px){.done-head .selfie{width:132px}}
+/* Last step: headline, the message as a WhatsApp bubble, then share */
 .wa-chat{background:#EFE7DD;border-radius:22px;padding:18px 14px 14px;touch-action:pan-y;user-select:none}
 .wa-bubble{position:relative;margin-left:auto;max-width:94%;background:#D9FDD3;color:#111B21;border-radius:14px 14px 4px 14px;padding:10px 12px 24px;font-size:16px;line-height:1.42;box-shadow:0 1px 1px rgba(11,20,26,.12);text-align:left}
 .wa-link{color:#027EB5;overflow-wrap:anywhere}
@@ -528,12 +523,7 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 .wa-copied::before{content:"\2713  "}
 .wa-copied.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
 @media (prefers-reduced-motion:reduce){.wa-copied{transition:none}}
-@media (max-width:360px){.done-head .h1{font-size:30px}.done-head .selfie{width:58px;margin-left:8px}}  /* small phones: headline keeps its lines */
-/* Wider screens: Binji sits beside the headline, centred on it; small phones keep the wrap-around */
-.done-head{display:flex;align-items:flex-end;gap:12px}  /* Binji beside the headline, his feet level with the green stroke */
-.done-head .h1{flex:1;min-width:0}
-.done-head .selfie{float:none;order:2;flex:none;margin:0 0 -2px}
-@media (min-width:401px){.done-head{gap:16px}}
+@media (max-width:360px){.done-head .h1{font-size:30px}}  /* small phones: headline keeps its lines */
 /* Add a bin: colour swatches */
 /* "What colour is it?" under a bin whose colour the council didn't give (we never guess it) */
 .cpick{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin-top:10px}
@@ -598,45 +588,18 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 .legal .h2{font-size:20px;margin:28px 0 10px}
 .legal .h1 + .updated + .h2{margin-top:0}
 @media (max-width:600px){.legal .updated{margin:-20px 0 24px}.legal p,.legal ul{font-size:15px}.legal .h2{font-size:18px}}
-.pc-head .h1{padding-right:96px}  /* room for Binji, who stands on the postcode box */
 .pc-wrap{position:relative}
 .pc-wrap .field{width:100%;box-sizing:border-box}
-.pc-binji{position:absolute;right:18px;bottom:calc(100% - 5px);width:84px;height:auto;pointer-events:none;z-index:1}
-@media (min-width:601px){.pc-head .h1{padding-right:130px}.pc-binji{width:112px;right:28px}}
-.p-head{display:flex;align-items:flex-end;gap:12px}  /* Binji at his noticeboard, beside the headline */
-.p-head .h1{flex:1;min-width:0}
-.p-binji{flex:none;width:150px;height:auto;margin:0 -6px -4px 0}
-@media (min-width:601px){.p-head{gap:24px}.p-binji{width:190px;margin:0 0 -6px}}
-/* The code stays in the middle; Binji stands to its left, smaller, scanning towards it. */
-/* Reminder time: Binji checking his watch. Computers: beside the headline. Phones: sitting on
-   the green 'Turn on reminders' button. */
-.t-head{display:flex;align-items:flex-end;gap:24px}
-.t-head .h1{flex:1;min-width:0}
-.t-binji{height:auto;pointer-events:none}
-.t-binji-web{flex:none;width:120px;margin-bottom:-4px}
 .times-wrap{position:relative}
-.t-binji-phone{display:none}
-@media (max-width:600px){
-  /* Phones: a small Binji in the space to the right of "When should", feet on that first line */
-  .t-head{position:relative}
-  .t-head .h1{font-size:clamp(24px,8.6vw,40px)}  /* "When should Binjamin" fits on one line */
-  .t-binji-web{position:absolute;right:calc((100% - 20px) / 3 - 26px);top:calc(50% + 18px);width:62px;margin:0}  /* centred over the gap between 5pm and 6pm */  /* beside "nudge you?", below the first line */
-  @media (max-width:380px){.t-binji-web{width:50px}}
-}
+.t-head{margin-bottom:-20px}  /* headline sits 24px above the times, like every other step */
+/* "What's your postcode?" stays on one line, down to the smallest phones (it is 9.75 times as wide as its font size) */
+.pc-head .h1{white-space:nowrap}
+@media (max-width:600px){.pc-head .h1{font-size:min(36px,calc((100vw - 32px) / 9.9))}}
+@media (max-width:600px){.t-head .h1{font-size:clamp(24px,8.6vw,40px)}}  /* "When should Binjamin" fits on one line */
 .share-foot{margin:28px 0 0;padding-top:20px;border-top:1px solid #E5E5EA;font-size:14px;line-height:1.5;color:#8A8A8E;text-align:center;text-wrap:balance}
 .share-foot a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 /* Computers: Binji in front of the phone, lower, hugging its top-right corner */
 @media (min-width:601px){.binji{top:calc(-0.83 * var(--bw));right:-28px}.binji-back{z-index:3}.binji-legs{display:none}}
-/* Bigger selfie Binji; align-items:flex-end keeps his feet on the same line as he grows */
-.done-head .selfie{width:118px}
-@media (min-width:601px){.done-head .selfie{width:168px}}
-@media (max-width:360px){.done-head .selfie{width:84px}}
-/* Computers: same idea as phones. Headline on two lines across the full width, Binji standing
-   on the pills over the gap between 5pm and 6pm */
-@media (min-width:601px){
-  .t-head{position:relative}
-  .t-binji-web{position:absolute;right:calc((100% - 20px) / 3 - 42px);bottom:-77px;width:84px;margin:0}
-}
 .br-web{display:none}  /* line break on computers only; phones wrap naturally */
 @media (min-width:601px){.br-web{display:inline}}
 .hi-desk{display:flex;flex-direction:column;align-items:center;gap:14px;margin-top:8px}
@@ -972,7 +935,7 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 <div id="pc-form" style="display:flex;flex-direction:column;gap:24px">
 <div style="display:flex;flex-direction:column;gap:8px">
 <label for="pc" class="lbl">Postcode</label>
-<div class="pc-wrap"><img class="pc-binji" src="/static/binji-think.webp" alt="" width="359" height="480"><input id="pc" class="field" type="text" autocomplete="postal-code" placeholder="e.g. E8 3PB" aria-describedby="pc-err"></div>
+<div class="pc-wrap"><input id="pc" class="field" type="text" autocomplete="postal-code" placeholder="e.g. E8 3PB" aria-describedby="pc-err"></div>
 <span id="pc-err" class="error" hidden>Enter a UK postcode, like E8 3PB.</span>
 </div>
 <span id="pc-nb" class="hint" hidden></span>
@@ -997,7 +960,7 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 <div data-bar></div>
 <main class="flow-main">
 <div class="col">
-<div class="p-head"><h1 class="h1">{{BRAND}}'s on it</h1><img class="p-binji" src="/static/binji-board.webp" alt="" width="640" height="517"></div>
+<div class="p-head"><h1 class="h1">{{BRAND}}'s on it</h1></div>
 <div id="psteps" aria-live="polite"></div>
 </div>
 </main>
@@ -1062,7 +1025,7 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 <div data-bar></div>
 <main class="flow-main">
 <div class="col" style="gap:44px">
-<div class="t-head"><h1 class="h1">When should {{BRAND}}<br>nudge you?</h1><img class="t-binji t-binji-web" src="/static/binji-watch.webp" alt="" width="382" height="560"></div>
+<div class="t-head"><h1 class="h1">When should {{BRAND}}<br>nudge you?</h1></div>
 <div class="t-sec" style="display:flex;flex-direction:column;gap:10px">
 <span class="lbl" id="time-l">The evening before, at</span>
 <div class="times-wrap"><div role="group" aria-labelledby="time-l" id="times" style="margin-top:4px"></div></div>
@@ -1103,8 +1066,7 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 <main class="flow-main">
 <div class="col">
 <div class="done-head">
-<img class="selfie" src="/static/binji-selfie.webp" alt="" width="640" height="630">
-<h1 class="h1 h1-flip"><span>You're all set</span><br>Now become<br>a <em class="hl">Binfluencer</em></h1>
+<h1 class="h1 h1-flip"><span>You're all set</span><br>Now become a&nbsp;<em class="hl">Binfluencer</em></h1>
 </div>
 <p class="lede share-lede">Share with your neighbours and become a local bin&nbsp;hero.</p>
 <div class="wa-chat" id="wa-chat" aria-label="The message you'll send">
