@@ -4,15 +4,18 @@ on: their road's bin days for the fortnight, as a message of its own to drop in 
 It isn't an ad for Binjamin: the neighbours get their dates without tapping anything, and he's
 one small line at the bottom.
 
-  1. Street: the list follows 5 minutes after sign-up (send_due, every minute in the worker). It
-     only goes out by itself when every date in it can be trusted (problems). A council that's new
-     to us waits in #binjamin-inbox for a ✅, but only once its dates are confirmed (confident);
-     one that only publishes the next date or two gets a list that says "so far" the same way.
-     Otherwise there's no list, just the family question. A ✅ in the first 5 minutes sends it
-     when they're up.
+  1. Street: the list follows 5 minutes after sign-up (send_due, every minute in the worker), then
+     the family question. It goes by itself when every date in it agrees with the council's own
+     Christmas page (agrees: Adnan's rule, 22 Dec). A council that only publishes the next date or
+     two gets a list that says "so far". When they don't agree, or nobody has read the page, the
+     list is held and becomes a job (jobs.py); the moment they agree it goes (release). Nobody has
+     to tick anything.
   2. Family: "Off to family for Christmas? Send me their postcode". He looks the road up and sends
-     the list back, by the same rule: only when every date can be trusted. If not, the postcode
-     and the list wait in #binjamin-inbox.
+     the list back, by the same rule. If it's still held after two hours, it's in #binjamin-inbox for
+     a person, because someone is waiting for an answer.
+
+With LISTS_BY_PAGE off it's the way it was until 22 Dec: what can't be trusted (problems) waits for a
+✅ in Slack, once its dates are confirmed (confident).
 
 A wrong list would mislead a whole street, so nothing here ever fills in or guesses a date.
 """
@@ -30,10 +33,10 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import session_factory
 from app.core.guard import allow
-from app.models import (BinType, ChangeLog, CollectionEvent, InboxReply, InboxThread, Outbox,
+from app.models import (BinType, ChangeLog, CollectionEvent, Council, InboxReply, InboxThread, Outbox,
                         Snapshot, User, UserBinSetting, UserStatus)
 from app.providers.messaging import send_reply
-from app.services import analytics, geo
+from app.services import analytics, geo, holidays, jobs, xmas_check
 from app.services.normalize import bin_tag, describe_rule, is_daily
 
 log = logging.getLogger(__name__)
@@ -45,7 +48,11 @@ XMAS_EVE, XMAS_DAY, NEW_YEAR = date(2026, 12, 24), date(2026, 12, 25), date(2027
 
 STREET_AFTER = timedelta(minutes=5)  # Adnan's rule: the street list comes 5 minutes after sign-up
 
-GOT = "xmas_welcome"  # ChangeLog kind, scope user: diff {"list": sent | waiting | none}
+GIVE_UP = timedelta(hours=1)  # this long before WhatsApp stops delivering, a held list won't make it
+ASK_ADNAN = timedelta(hours=2)  # a relative's postcode still held after this goes to a person
+
+GOT = "xmas_welcome"  # ChangeLog kind, scope user: diff {"list": sent | held | waiting | none}
+FAMILY_HELD = "xmas_family_held"  # ChangeLog kind, scope user: a relative's road that can't go yet
 DRAFT = "bin_list_draft"  # ChangeLog kind, scope user: a list waiting for a ✅ in Slack
 LIST_KIND, FAMILY_KIND = "xmas_list", "xmas_family"  # Outbox kinds
 
@@ -257,7 +264,7 @@ CHECKED = {
     "E06000064",  # Westmorland and Furness
     "E06000059",  # Dorset: a day late from Fri 25 Dec to Sat 9 Jan, and its lookup says so
     "E06000043",  # Brighton and Hove: a day early to Christmas Eve, Fri 1 Jan on Sat 2 Jan
-    "S12000026",  # Scottish Borders: Fri 25 Dec on Sun 27, Fri 1 Jan on Sun 3 (holiday_moves.json)
+    "S12000026",  # Scottish Borders: Fri 25 Dec on Sun 27, Fri 1 Jan on Sun 3 (app/data/christmas)
 }
 
 
@@ -344,6 +351,162 @@ def _closed(council) -> tuple[date, ...]:
     return (XMAS_DAY,) if council is not None and council.gss_code == "E09000033" else (XMAS_DAY, NEW_YEAR)
 
 
+# ---- does it agree with the council's own page? ------------------------------------------------
+
+def shows_its_moves(db: Session, council) -> bool:
+    """This council's lookup is known to have its Christmas changes in it."""
+    return council.gss_code in SHOWS_CHRISTMAS or council.gss_code in CHECKED or council_shows_moves(db, council.id)
+
+
+def agrees(db: Session, council, round_key: str | None, today: date, user: User | None = None,
+           read: dict | None = None) -> xmas_check.Verdict:
+    """Can this list go out with nobody looking? Only when the council's calendar for the home and
+    the council's own Christmas page, two readings that know nothing of each other, agree on every
+    date (Adnan's rule, 22 Dec 2026)."""
+    if council is None:
+        return xmas_check.Verdict(xmas_check.UNREAD)
+    read = jobs.read_pages(db) if read is None else read
+    bins = xmas_check.bins_of(db, user) if user is not None else xmas_check.bins_on(db, round_key)
+    v = xmas_check.check(bins, council.gss_code, today, read, shows_its_moves(db, council))
+    if v.sure:
+        ours = xmas_check.not_the_councils(db, round_key, today, user)
+        if ours:
+            return xmas_check.Verdict(xmas_check.UNSURE, [ours])
+        if not holidays.pages(council.gss_code, read)[0].official:
+            return xmas_check.Verdict(xmas_check.UNSURE, ["We've only read somebody's copy of its Christmas page, not its own."])
+    return v
+
+
+def _awake(now: datetime) -> bool:
+    """Someone who has just signed up is up. Anyone else hears from us between 8 and half past 9."""
+    t = now.astimezone(ZoneInfo("Europe/London"))
+    return (8, 0) <= (t.hour, t.minute) < (21, 30)
+
+
+def _last_chance(user: User, now: datetime) -> bool:
+    """WhatsApp delivers for a day after they last wrote. Is this about the last time we could?"""
+    from app.services import inbox
+
+    last = inbox._aware(user.last_inbound_at)
+    if last is None:
+        return True
+    ends, later = last + inbox.WINDOW - GIVE_UP, now + timedelta(minutes=15)
+    morning = (now.astimezone(ZoneInfo("Europe/London")) + timedelta(hours=11)).replace(hour=8, minute=15)
+    return ends <= later or not _awake(later) and ends <= morning
+
+
+def release(db: Session, now: datetime | None = None) -> dict:
+    """Every few minutes: whatever is held and now agrees with its council's page goes out, and what
+    doesn't is on the board as a job. If it never does, the family question goes without it."""
+    from app.services import inbox
+    from app.services.reminders import _send_all
+
+    now, today, read = now or datetime.now(timezone.utc), _today(), jobs.read_pages(db)
+    stats, unread, stuck = {"sent": 0, "held": 0, "gave_up": 0}, {}, {}
+
+    def waiting_for(council, v, person: str) -> None:
+        found, key, title = (unread, "page", "nobody has read its Christmas page") if v.state == xmas_check.UNREAD else \
+            (stuck, "list", "a Christmas list is waiting for its dates")
+        job = found.setdefault(f"{key}:{council.gss_code}", {"title": f"{council.name}: {title}", "lines": [], "who": [],
+                                                            "needs": "claude"})
+        if v.state != xmas_check.UNREAD:
+            job["lines"] = list(dict.fromkeys([*job["lines"], *v.why]))[:6]
+        job["who"].append(person)
+
+    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.detected_at >= now - timedelta(hours=25))).all():
+        if (row.diff or {}).get("list") != "held":
+            continue
+        user = db.get(User, row.scope_id)
+        if user is None or not user.phone_e164 or user.status != UserStatus.active or user.property is None:
+            row.diff = {**row.diff, "list": "none"}
+            db.commit()
+            continue
+        prop = user.property
+        v = agrees(db, prop.council, prop.round_key, today, user, read)
+        since = now - inbox._aware(row.detected_at)
+        up = _awake(now) or since < timedelta(minutes=30)
+        if v.sure and up and since >= STREET_AFTER and in_window(own_days(db, user), today):
+            row.diff = {**{k: x for k, x in row.diff.items() if k == "looked"}, "list": "sent", "how": "page"}
+            user.share_nudged_at = now  # their one thing to pass on
+            db.commit()  # before sending, so nothing can go twice
+            _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in _messages(db, user, today, v)])
+            _drafts_done(db, user, "Binjamin")  # a card still waiting for a tick has nothing left to send
+            if inbox.enabled():
+                offer_family(db, user)
+            stats["sent"] += 1
+        elif _last_chance(user, now) and up:
+            row.diff = {**row.diff, "list": "none"}
+            db.commit()
+            if inbox.enabled():
+                offer_family(db, user)
+            stats["gave_up"] += 1
+        else:
+            if not v.sure:
+                waiting_for(prop.council, v, jobs.who(user))
+            stats["held"] += 1
+        db.commit()
+    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == FAMILY_HELD, ChangeLog.detected_at >= now - timedelta(hours=25))).all():
+        d, user = row.diff, db.get(User, row.scope_id)
+        if d.get("done") or user is None:
+            continue
+        council = db.scalar(select(Council).where(Council.gss_code == d["gss"]))
+        v = agrees(db, council, d["round_key"], today, read=read)
+        msgs = [FAMILY_INTRO, list_text(d["road"], round_days(db, d["round_key"], today), user, today, partial=v.state == xmas_check.SO_FAR)]
+        if v.sure and _awake(now) and _send_now(db, user, d["where"], council.name, msgs):
+            row.diff = {**d, "done": "sent"}
+            stats["sent"] += 1
+        elif not v.sure and _awake(now) and now - inbox._aware(row.detected_at) > ASK_ADNAN:
+            _post_draft(db, user, "family", d["where"], council.name, msgs, v.why,
+                        wrong=_wrong(round_days(db, d["round_key"], today), council, today), unsure=True)
+            row.diff = {**d, "done": "asked"}
+        elif not v.sure:
+            waiting_for(council, v, f"{jobs.who(user)} (a relative's road)")
+        db.commit()
+    jobs.sync(db, "page", unread)
+    jobs.sync(db, "list", stuck)
+    return stats
+
+
+def second_look(db: Session, now: datetime | None = None) -> int:
+    """After a deploy: whoever joined in the last day and got no list, because we couldn't check it
+    then or it was waiting for a tick, is held like anyone else, so a page or a fix that came with
+    the deploy reaches them too."""
+    now, again = now or datetime.now(timezone.utc), 0
+    if not get_settings().lists_by_page:
+        return 0
+    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.detected_at >= now - timedelta(hours=23))).all():
+        user = db.get(User, row.scope_id)
+        if (row.diff or {}).get("list") not in ("none", "waiting") or row.diff.get("due") or row.diff.get("looked") or user is None \
+                or user.property is None or db.scalar(select(Outbox.id).where(
+                    Outbox.to_phone == user.phone_e164, Outbox.kind == LIST_KIND).limit(1)):
+            continue
+        if xmas_check.not_the_councils(db, user.property.round_key, _today(), user):
+            continue  # they typed their own days: nothing to check them against
+        row.diff = {**row.diff, "list": "held", "looked": now.isoformat()}
+        again += 1
+    db.commit()
+    return again
+
+
+def _messages(db: Session, user: User, today: date, v: xmas_check.Verdict) -> list[str]:
+    days, name = own_days(db, user), road(user.property.address_line)
+    so_far = v.state == xmas_check.SO_FAR
+    return [street_intro(name, today, late=True, so_far=days if so_far else None),
+            list_text(name, days, user, today, partial=so_far)]
+
+
+def today_line(db: Session, now: datetime) -> str:
+    """For the board: how many joined, and how many lists went without anyone."""
+    rows = [r.diff or {} for r in db.scalars(select(ChangeLog).where(
+        ChangeLog.kind == GOT, ChangeLog.detected_at > now - timedelta(hours=24)))]
+    if not rows:
+        return ""
+    alone = sum(1 for d in rows if d.get("list") == "sent" and d.get("how") in ("page", "calendar"))
+    ticked, held = sum(1 for d in rows if d.get("list") == "sent") - alone, sum(1 for d in rows if d.get("list") in ("held", "waiting"))
+    return (f"_{len(rows)} joined in the last 24 hours. Street lists: {alone} went by themselves"
+            + (f", {ticked} needed someone" if ticked else "") + (f", {held} waiting" if held else "") + "._")
+
+
 # ---- in the welcome ----------------------------------------------------------------------------
 
 def row_for(db: Session, user: User) -> ChangeLog | None:
@@ -381,12 +544,16 @@ def corrected(db: Session, user: User, text: str) -> None:
         return
     got.diff = {**got.diff, "list": "sent"}
     user.share_nudged_at = datetime.now(timezone.utc)
-    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == DRAFT, ChangeLog.scope_id == user.id)):
-        if row.diff.get("what") == "street" and not row.diff.get("sent_by"):
-            row.diff = {**row.diff, "sent_by": "corrected"}
+    _drafts_done(db, user, "corrected")
     db.commit()
     offer_family(db, user)
     db.commit()
+
+
+def _drafts_done(db: Session, user: User, by: str) -> None:
+    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == DRAFT, ChangeLog.scope_id == user.id)):
+        if row.diff.get("what") == "street" and not row.diff.get("sent_by"):
+            row.diff = {**row.diff, "sent_by": by}
 
 
 _LIST_RE = re.compile(r"\bbins (over (christmas|the holidays|new year)|on christmas eve)\b|^\W*next bins\b", re.I)
@@ -399,8 +566,9 @@ def _waiting_today(db: Session) -> int:
 
 
 def line_up(db: Session, user: User) -> bool:
-    """Queue the street list and the family question (send_due sends them). True when the list
-    needs a person first. Nothing the rest of the year, or when we don't have their bins yet."""
+    """Queue the street list and the family question (send_due sends them), or hold the list until
+    its dates agree with the council's page (release). True when it needs a person's ✅ first
+    (LISTS_BY_PAGE off). Nothing the rest of the year, or when we don't have their bins yet."""
     today = _today()
     if not FROM <= today <= TO or not user.bin_settings or user.property is None:
         return False
@@ -412,13 +580,22 @@ def line_up(db: Session, user: User) -> bool:
     name = road(user.property.address_line)
     why = problems(db, days, council, user.property.round_key, today, user)
     diff: dict = {"list": "none", "due": True, "queue": []}
-    if not why:
+    if get_settings().lists_by_page and in_window(days, today):
+        v = agrees(db, council, user.property.round_key, today, user)
+        if v.sure:
+            diff = {"list": "sent", "how": "page", "due": True, "queue": _messages(db, user, today, v)}
+        elif v.state == xmas_check.UNREAD and not why:  # its calendar is known to show its changes
+            diff = {"list": "sent", "how": "calendar", "due": True, "queue": _messages(db, user, today, xmas_check.Verdict(xmas_check.OK))}
+        elif not xmas_check.not_the_councils(db, user.property.round_key, today, user):
+            diff = {"list": "held", "why": v.why[:3]}  # release() sends it once they agree
+    elif not why:
         diff = {"list": "sent", "due": True, "queue": [street_intro(name, today, late=True),
                                                        list_text(name, days, user, today)]}
-        user.share_nudged_at = datetime.now(timezone.utc)  # their one thing to pass on
     elif in_window(days, today) and inbox.enabled() and confident(days, council, why, db) \
             and _waiting_today(db) < STREET_DRAFTS_A_DAY:
         diff = {"list": "waiting"}
+    if diff["list"] == "sent":
+        user.share_nudged_at = datetime.now(timezone.utc)  # their one thing to pass on
     db.add(ChangeLog(scope="user", scope_id=user.id, kind=GOT, diff=diff))
     analytics.track(user, "xmas_list_offered", list=diff["list"])
     return diff["list"] == "waiting"
@@ -693,9 +870,17 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
             return _post_failed(db, user, pc, council, "Its calendar has no dates for the next two weeks.")
         roads = {r for r in (road(a.line) for a in hits) if r}
         name = roads.pop() if len(roads) == 1 else road(hits[0].line)
+        where = f"{name or 'the road'}, {_district(pc)}"
+        if get_settings().lists_by_page:
+            v = agrees(db, prop.council, prop.round_key, today)
+            msgs = [FAMILY_INTRO, list_text(name, days, user, today, partial=v.state == xmas_check.SO_FAR)]
+            if not v.sure or not _send_now(db, user, where, council, msgs):
+                db.add(ChangeLog(scope="user", scope_id=user.id, kind=FAMILY_HELD, diff={
+                    "gss": prop.council.gss_code, "round_key": prop.round_key, "road": name, "where": where}))
+                db.commit()
+            return
         why = problems(db, days, prop.council, prop.round_key, today)
         msgs = [FAMILY_INTRO, list_text(name, days, user, today, partial=is_partial(why))]
-        where = f"{name or 'the road'}, {_district(pc)}"
         if not why and _send_now(db, user, where, council, msgs):
             return
         sure = confident(days, prop.council, why, db)
@@ -870,9 +1055,10 @@ def report_lines(db: Session, end: datetime) -> list[str]:
     opens = sum(1 for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == "ref_visit",
                                                               ChangeLog.detected_at < end)) if r.scope_id in ids)
     joined = sum(1 for r in db.scalars(select(Referral)) if r.referrer_id in ids)
-    waiting = sum(1 for d in drafts if not d.get("sent_by"))
+    waiting = sum(1 for d in drafts if not d.get("sent_by")) + state.count("held")
+    alone = sum(1 for r in rows if r.diff.get("list") == "sent" and r.diff.get("how") in ("page", "calendar"))
     return ["*🎁 Christmas lists for new sign-ups* _(from Tue 22 Dec)_",
             f"• Signed up: {len(rows)}  ·  got their road's list: *{state.count('sent')}*"
-            + (f"  ·  waiting for a ✅: *{waiting}*" if waiting else ""),
+            + (f" ({alone} with nobody looking)" if alone else "") + (f"  ·  waiting: *{waiting}*" if waiting else ""),
             f"• Family lists: {len(family)} looked up, {sum(1 for d in family if d.get('sent_by'))} sent",
             f"• Their links: {opens} opened, *{joined}* joined", ""]
