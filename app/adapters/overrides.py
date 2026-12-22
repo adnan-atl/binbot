@@ -1485,6 +1485,55 @@ def east_hampshire(lookup: LookupInput) -> list[RawCollection]:
     return east_hampshire_names(UKBCDAdapter(load_specs()["E07000085"])._fetch(lookup))
 
 
+# ---- Oxford ----------------------------------------------------------------------------------
+# The library reads the first of each bin's two dates and falls over when it's blank. Over Christmas
+# garden waste is ("Your next garden collections:    , Friday 15 January 2027"), which failed the
+# whole lookup (22 Dec 2026). Same form; both dates are read and blanks are skipped.
+OXFORD = "https://www.oxford.gov.uk/xfp/form/142"
+_OXFORD_Q = "q6ad4e3bf432c83230a0347a6eea6c805c672efeb"
+
+
+def oxford_rows(html: str) -> list[RawCollection]:
+    out = []
+    for p in BeautifulSoup(html, "html.parser").select("div.editor p"):
+        m = re.match(r"\s*Your next (\w+) collections:(.*)", p.get_text(" "), re.S)
+        if not m:
+            continue
+        for d in re.findall(r"\d{1,2} [A-Za-z]+ \d{4}", m.group(2)):
+            for fmt in ("%d %B %Y", "%d %b %Y"):
+                try:
+                    out.append(RawCollection(m.group(1), datetime.strptime(d, fmt).date()))
+                    break
+                except ValueError:
+                    continue
+    return out
+
+
+def oxford(lookup: LookupInput, *, client: httpx.Client | None = None) -> list[RawCollection]:
+    if not lookup.uprn:
+        raise MissingInput("uprn")
+    http = client or httpx.Client(headers={"User-Agent": UA}, timeout=20, follow_redirects=True)
+    try:
+        page = http.get(OXFORD)
+        page.raise_for_status()
+        token = BeautifulSoup(page.text, "html.parser").find("input", {"name": "__token"})
+        if token is None:
+            raise AdapterError("oxford.gov.uk: the form has no token (page changed)", retryable=False)
+        r = http.post(OXFORD, data={
+            "__token": token.get("value") or "", "page": "12", "locale": "en_GB",
+            f"{_OXFORD_Q}_0_0": lookup.postcode, f"{_OXFORD_Q}_1_0": lookup.uprn, "next": "Next"})
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise AdapterError(f"oxford.gov.uk: {e}") from e
+    finally:
+        if client is None:
+            http.close()
+    items = oxford_rows(r.text)
+    if not items:
+        raise NoCollectionsForAddress("oxford.gov.uk: no upcoming collections listed for this address")
+    return items
+
+
 OVERRIDES = {
     "LondonBoroughHammersmithandFulham": hammersmith_and_fulham,
     "NewhamCouncil": newham,
@@ -1504,6 +1553,7 @@ OVERRIDES = {
     "BinBotGloucesterDirect": gloucester,  # registry.CUSTOM_FIRST: before the browser one
     "BinBotSomersetDirect": somerset_direct,  # registry.CUSTOM_FIRST: before the browser one
     "BinBotWalthamForestDirect": waltham_forest,  # registry.CUSTOM_FIRST: before the browser one
+    "OxfordCityCouncil": oxford,
     "EastHampshireDC": east_hampshire,  # names the bins on bank holiday changes
     "BrightonandHoveCityCouncil": brighton_and_hove,  # Enter on the button stopped working
 }
