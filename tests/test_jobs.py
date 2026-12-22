@@ -1,0 +1,215 @@
+"""One job per problem, said once, on a board that's kept up to date (services/jobs.py)."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.models import ChangeLog, Council, Snapshot
+from app.services import jobs
+from tests.test_inbox import _on, react, say, slack  # noqa: F401
+
+NOON = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def edits(monkeypatch, slack):  # noqa: F811
+    from app.services import inbox
+
+    done, real = [], slack.api
+
+    def api(method, **body):
+        if method == "chat.update":
+            done.append(body)
+        return real(method, **body)
+
+    monkeypatch.setattr(inbox, "_api", api)
+    return done
+
+
+def test_the_same_problem_is_one_job_until_its_gone(db):
+    assert jobs.raise_job(db, "lookup:E1", "Fife: lookups are failing", ["Its site is down."], who=["KY1"])
+    assert not jobs.raise_job(db, "lookup:E1", "Fife: lookups are failing", ["Its site refuses our server."], who=["KY2", "KY1"])
+    [r] = jobs.open_jobs(db)
+    assert r.diff["times"] == 2 and r.diff["who"] == ["KY1", "KY2"] and r.diff["lines"] == ["Its site refuses our server."]
+    assert jobs.settle(db, "lookup:E1", "back") and jobs.open_jobs(db) == [] and not jobs.settle(db, "lookup:E1")
+    assert jobs.raise_job(db, "lookup:E1", "Fife: lookups are failing")  # it's back: a new one
+
+
+def test_the_board_is_one_message_a_day_edited_as_things_change(db, slack, edits):
+    jobs.show_board(db, NOON)
+    [post] = slack.posts
+    assert post["text"].splitlines()[2] == ":white_check_mark: *Nothing needs you.*" and "<@" not in post["text"]
+    jobs.show_board(db, NOON + timedelta(minutes=5))
+    assert edits == [] and len(slack.posts) == 1  # nothing's changed: only the time would
+    jobs.raise_job(db, "dates:E2", "Hounslow: its calendar and its Christmas page disagree",
+                   ["Garden is down for Wed 30 Dec. The page has no collection that day."], who=["\u20261065 \u00B7 Elm Road, TW3"])
+    jobs.show_board(db, NOON + timedelta(minutes=10))
+    assert [p for p in slack.posts if not p.get("thread_ts")] == [post] and edits[-1]["ts"] == post["ts"]
+    assert "*Claude is on* (1)" in edits[-1]["text"] and "1 person, since" in edits[-1]["text"]
+    jobs.settle(db, "dates:E2")
+    jobs.show_board(db, NOON + timedelta(minutes=15))
+    assert "Sorted in the last 24 hours*: Hounslow" in [e for e in edits if e["ts"] == post["ts"]][-1]["text"]
+    jobs.show_board(db, NOON + timedelta(hours=20))  # next morning
+    assert len([p for p in slack.posts if not p.get("thread_ts")]) == 2
+
+
+def test_only_what_needs_him_tags_him_and_only_once(db, slack, edits):
+    jobs.raise_job(db, "dates:1", "Which is right?", ["Two pages disagree."], who=["\u20261234 \u00B7 Elm Road, E8"], needs="adnan")
+    jobs.show_board(db, NOON)
+    jobs.show_board(db, NOON + timedelta(minutes=5))
+    tagged = [p for p in slack.posts if "<@U0C2FMB5RHD>" in p["text"]]
+    assert len(tagged) == 1 and tagged[0]["text"].splitlines()[-1] == "\u2022 \u20261234 \u00B7 Elm Road, E8"
+    assert ":raising_hand: *Needs you*" in slack.posts[0]["text"]
+
+
+def test_the_details_go_in_the_boards_thread_for_whoever_picks_them_up(db, slack, edits):
+    jobs.show_board(db, NOON)
+    assert len(slack.posts) == 1  # no jobs, no thread
+    jobs.raise_job(db, "lookup:E1", "Fife: lookups are failing", ["Last one: its site is down."], who=["KY1"], raw="FifeCouncil: HTTP 502")
+    jobs.show_board(db, NOON + timedelta(minutes=5))
+    [_, more] = slack.posts
+    assert more["thread_ts"] == slack.posts[0]["ts"] and "`lookup:E1` Fife" in more["text"] and "`FifeCouncil: HTTP 502`" in more["text"]
+    assert "FifeCouncil" not in edits[-1]["text"]  # the raw error is only down there
+    jobs.settle(db, "lookup:E1")
+    jobs.show_board(db, NOON + timedelta(minutes=10))
+    assert {"ts": more["ts"], "text": "Nothing open."}.items() <= next(e for e in edits if e["ts"] == more["ts"]).items()
+
+
+def test_neither_post_outgrows_what_slack_will_edit(db, slack, edits):
+    for i in range(60):
+        jobs.raise_job(db, f"dates:E{i}", f"Council {i}: its calendar and its Christmas page disagree", ["Garden is down for Wed 30 Dec."] * 3,
+                       who=[f"\u2026{n} \u00B7 A Very Long Road Name, SW{n}" for n in range(1000, 1010)])
+    jobs.show_board(db, NOON)
+    assert all(len(p["text"]) < 4000 for p in slack.posts) and "ops board" in slack.posts[1]["text"]
+
+
+# ---- answers -----------------------------------------------------------------------------------
+
+def _open(db):
+    db.expire_all()
+    return [(r.diff["title"], r.diff["needs"]) for r in jobs.open_jobs(db)]
+
+
+def test_a_message_is_claudes_until_theres_an_answer_then_adnans_until_its_ticked(client, db, slack, edits):
+    _on(client)
+    say(client, "do you do bulky waste?")
+    card = slack.posts[0]
+    assert _open(db) == [("Waiting for an answer", "claude")]
+    jobs.drafts(db), jobs.show_board(db, NOON)
+    board = slack.posts[1]["text"]
+    assert "Nothing needs you" in board and "*1 person waiting for an answer*: <https://slack.test/" in board and "bulky" not in board
+    draft = slack.human_reply(card["ts"], "Hackney collects them: hackney.gov.uk/bulky-waste")
+    jobs.drafts(db), jobs.show_board(db, NOON + timedelta(minutes=5)), jobs.show_board(db, NOON + timedelta(minutes=10))
+    assert _open(db) == [("Waiting for an answer", "adnan")] and "*1 reply to tick*" in edits[-1]["text"]
+    tags = [p["text"] for p in slack.posts if "ready to go" in p["text"]]
+    assert len(tags) == 1 and "<@U0C2FMB5RHD>" in tags[0] and card["ts"] in tags[0]
+    react(draft)
+    assert _open(db) == []
+    jobs.show_board(db)
+    assert "1 message answered" in slack.posts[-1]["text"] + edits[-1]["text"]
+
+
+def test_something_else_from_them_needs_a_new_answer(client, db, slack):
+    _on(client)
+    say(client, "do you do bulky waste?")
+    slack.human_reply(slack.posts[0]["ts"], "Hackney does.")
+    jobs.drafts(db)
+    say(client, "and what about garden waste?")
+    jobs.drafts(db)
+    assert _open(db) == [("Waiting for an answer", "claude")]
+
+
+@pytest.mark.parametrize("on", [0, 1])
+def test_an_ok_hand_says_theres_nothing_to_answer(client, db, slack, on):
+    _on(client)
+    say(client, "do you do bulky waste?"), say(client, "never mind, found it")
+    react(slack.posts[on]["ts"], reaction="ok_hand")
+    assert _open(db) == []
+
+
+def test_an_answer_nobody_gave_is_said(client, db, slack):
+    from app.models import User
+
+    uid = _on(client)
+    say(client, "do you do bulky waste?")
+    now = datetime.now(timezone.utc)
+    db.get(User, uid).last_inbound_at = now - timedelta(hours=25)
+    db.commit()
+    jobs.drafts(db)
+    assert _open(db) == [] and "*Never got an answer*" in jobs.board(db)
+
+
+def test_the_board_can_be_turned_off(db, slack, monkeypatch):
+    monkeypatch.setattr(get_settings(), "jobs_board", False)
+    jobs.show_board(db, NOON)
+    assert slack.posts == []
+
+
+def test_sync_opens_whats_wrong_now_and_closes_the_rest(db):
+    job = {"title": "A", "lines": [], "who": ["x", "y"], "needs": "claude"}
+    jobs.sync(db, "dates", {"dates:1": job, "dates:2": {**job, "title": "B"}})
+    jobs.raise_job(db, "lookup:1", "Another kind")
+    jobs.sync(db, "dates", {"dates:2": {**job, "title": "B", "who": ["y"]}})
+    assert {(r.scope_id, len(r.diff["who"])) for r in jobs.open_jobs(db)} == {("dates:2", 1), ("lookup:1", 0)}
+
+
+@pytest.mark.parametrize("raw, said", [
+    ("DacorumBoroughCouncil: TimeoutException: Message: \nStacktrace:\n#0 0x60fda7cd81a2", "its site didn't answer in time"),
+    ("403 Client Error: Forbidden for url: https://webforms.rochdale.gov.uk", "its site refuses our server"),
+    ("SSLError: certificate verify failed", "its site has a broken security certificate"),
+    ("Max retries exceeded: NameResolutionError", "its site is down"),
+    ("UPRN 100 not found", "it couldn't find that address"), (None, "it gave an answer we couldn't read"),
+])
+def test_a_raw_error_in_plain_words(raw, said):
+    assert jobs.plain(raw) == said
+
+
+def test_a_lookup_is_mended_once_its_answered_and_stopped_failing(client, db):
+    _on(client)
+    c = db.scalar(select(Council))
+    jobs.lookup_failed(db, c, "E8", "timed out")
+    [r] = jobs.open_jobs(db)
+    r.diff = {**r.diff, "last": (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()}
+    db.commit()
+    db.query(Snapshot).delete()
+    jobs.lookups_mended(db)
+    assert jobs.open_jobs(db)
+    db.add(Snapshot(round_key="x", council_id=c.id, content_hash="", raw={}))
+    db.commit()
+    jobs.lookups_mended(db)
+    assert jobs.open_jobs(db) == []
+
+
+def test_claude_is_woken_for_a_new_job_at_most_every_half_hour(db, monkeypatch):
+    calls = []
+
+    class Ok:
+        status_code = 200
+
+    monkeypatch.setattr(jobs.httpx, "post", lambda url, **kw: calls.append((url, kw)) or Ok())
+    monkeypatch.setattr(jobs, "_london", lambda at=None: NOON)
+    jobs.raise_job(db, "page:E1", "Fife: nobody has read its Christmas page")
+    assert calls == []  # off until it's set up
+    monkeypatch.setattr(get_settings(), "claude_fire_url", "https://api.anthropic.com/v1/claude_code/routines/trig_1/fire")
+    monkeypatch.setattr(get_settings(), "claude_fire_token", "t")
+    jobs.raise_job(db, "page:E2", "Moray: nobody has read its Christmas page", who=["\u20261234 \u00B7 Elm Road, IV30"])
+    jobs.raise_job(db, "page:E3", "Angus: nobody has read its Christmas page")
+    jobs.raise_job(db, "dates:1", "Which is right?", needs="adnan")
+    [(url, kw)] = calls
+    assert url.endswith("/fire") and kw["json"] == {"text": "New job on the board: page:E2: Moray: nobody has read its Christmas page"}
+    assert kw["headers"]["Authorization"] == "Bearer t"
+
+
+def test_deleting_an_account_takes_them_off_the_board(client, db):
+    from app.models import User
+    from app.services.retention import delete_account
+
+    uid = _on(client)
+    u = db.get(User, uid)
+    jobs.raise_job(db, "dates:E1", "Hackney", who=[jobs.who(u), "\u20269999 \u00B7 Mill Lane, E8"])
+    delete_account(db, u)
+    db.commit()
+    db.expire_all()
+    assert jobs.open_jobs(db)[0].diff["who"] == ["\u20269999 \u00B7 Mill Lane, E8"]
+    assert db.scalars(select(ChangeLog).where(ChangeLog.scope == "user", ChangeLog.scope_id == uid)).all() == []
