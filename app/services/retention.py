@@ -7,6 +7,7 @@
 - A sign-up that never got as far as turning reminders on is deleted after 30 days.
 - Sent messages are kept for 2 years (to answer "did I get a reminder?"), then deleted.
 - Messages the bot didn't understand: 90 days (reminders.purge_unrecognised).
+- Jobs on the team's board (a street and the last four digits): 60 days.
 
 Deleting an account removes the phone number, settings, reminders, the messages sent to it and
 any of its notes in the change log. What's left is the home's address and bin calendar, which
@@ -27,6 +28,7 @@ log = logging.getLogger(__name__)
 INACTIVE_DAYS = 730
 UNFINISHED_SIGNUP_DAYS = 30
 OUTBOX_KEEP_DAYS = 730
+JOBS_KEEP_DAYS = 60  # the board's jobs name a street and four digits (services/jobs.py)
 
 
 def purge_inactive(db: Session, now_utc: datetime | None = None) -> int:
@@ -41,6 +43,7 @@ def purge_inactive(db: Session, now_utc: datetime | None = None) -> int:
     for u in users:
         delete_account(db, u)
     gone = db.execute(delete(Outbox).where(Outbox.created_at < now_utc - timedelta(days=OUTBOX_KEEP_DAYS)))
+    db.execute(delete(ChangeLog).where(ChangeLog.scope == "job", ChangeLog.detected_at < now_utc - timedelta(days=JOBS_KEEP_DAYS)))
     db.commit()
     if users or gone.rowcount:
         log.info("retention: deleted %d accounts and %d old messages", len(users), gone.rowcount)
@@ -61,6 +64,11 @@ def delete_account(db: Session, user: User) -> None:
     for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == "wrong_day")):
         if (row.diff or {}).get("user_id") == uid:
             db.delete(row)
+    if user.phone_e164:
+        mine = f"…{user.phone_e164[-4:]} "
+        for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == "job")):
+            if any(w.startswith(mine) for w in row.diff.get("who", [])):
+                row.diff = {**row.diff, "who": [w for w in row.diff["who"] if not w.startswith(mine)]}
     db.execute(delete(Referral).where(Referral.referrer_id == uid))
     db.execute(update(Referral).where(Referral.referred_id == uid).values(referred_id=None))
     db.execute(update(User).where(User.referred_by_id == uid).values(referred_by_id=None))
