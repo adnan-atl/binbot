@@ -58,3 +58,16 @@ def test_whatsapp_summary_says_no_reminders_for_daily_bins():
     text = _bins_reply("1 High Street", bins).text
     assert "*Recycling Collection*: Every week on Tuesday and Friday. Next: Fri 6 Nov" in text
     assert "*Rubbish Collection*: Collected every day, so no reminders for this one" in text
+
+
+def test_a_bin_every_16_days_isnt_a_daily_one():
+    """Glasgow's flats, Dec 2026: the weekday changes every time, but it still needs a reminder."""
+    from datetime import date, timedelta
+
+    from app.services.normalize import describe_rule
+
+    dates = [date(2026, 12, 24) + timedelta(days=16 * i) for i in range(6)]
+    rule = describe_rule(dates)
+    assert not is_daily(rule["days"]) and rule["days"] == ["THU"] and rule["frequency"] == "irregular"
+    every_day = [date(2026, 12, 22) + timedelta(days=i) for i in range(14)]
+    assert is_daily(describe_rule(every_day)["days"])

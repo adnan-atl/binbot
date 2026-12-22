@@ -272,6 +272,10 @@ def describe_rule(dates: list[date]) -> dict:
     freq = Frequency.irregular
     if gaps:
         typical = Counter(gaps).most_common(1)[0][0]
+        if typical > 7 and len(kept) >= DAILY_MIN_DAYS:
+            # Every 16 days (Glasgow's flats) lands on a different weekday each time. Listing them
+            # all made it look like a daily bin, so it was never reminded about (Dec 2026).
+            kept = [_WEEKDAYS[ds[0].weekday()]]
         per_week = len(kept) if kept else 1
         if per_week > 1 and typical <= 7:
             freq = Frequency.weekly
