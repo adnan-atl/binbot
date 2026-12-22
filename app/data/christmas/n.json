@@ -1,0 +1,219 @@
+[
+{
+  "code": "W06000012",
+  "council": "Neath Port Talbot",
+  "checked": "2026-12-22, npt.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"}
+},
+{
+  "code": "E07000091",
+  "council": "New Forest",
+  "checked": "2026-12-22, newforest.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000175",
+  "council": "Newark and Sherwood",
+  "checked": "2026-12-22, newark-sherwooddc.gov.uk",
+  "timetable": "a_day_early"
+},
+{
+  "code": "E08000021",
+  "council": "Newcastle upon Tyne",
+  "checked": "2026-12-22, greatparkgazette.co.uk",
+  "secondary": true,
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000195",
+  "council": "Newcastle-under-Lyme",
+  "checked": "2026-12-22, newcastle-staffs.gov.uk",
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2026-12-29": "unknown", "2026-12-30": "unknown", "2026-12-31": "unknown", "2027-01-01": "unknown", "2027-01-04": "unknown", "2027-01-05": "unknown", "2027-01-06": "unknown", "2027-01-07": "unknown", "2027-01-08": "unknown"},
+  "categories": {
+    "garden": {"paused": ["2026-12-19", "2027-01-31"]}
+  }
+},
+{
+  "code": "E09000025",
+  "council": "Newham",
+  "checked": "2026-12-22, newham.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-11-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "W06000022",
+  "council": "Newport",
+  "checked": "2026-12-22, live.newport.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-12-12", "2027-02-21"]}
+  }
+},
+{
+  "code": "S12000021",
+  "council": "North Ayrshire",
+  "checked": "2026-12-22, north-ayrshire.gov.uk",
+  "areas": {
+    "Mainland and Cumbrae": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"}, "categories": {"garden": {"paused": ["2026-12-25", "2027-01-10"]}, "food": {"paused": ["2026-12-25", "2027-01-10"]}}},
+    "Arran": {"moves": {"2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2027-01-04": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07"}}
+  }
+},
+{
+  "code": "E07000043",
+  "council": "North Devon",
+  "checked": "2026-12-22, northdevon.gov.uk",
+  "secondary": true,
+  "moves": {"2026-12-25": "2026-12-23", "2026-12-28": "2026-12-29", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": null, "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": null, "2027-01-01": "2027-01-02"}},
+    "food": {"moves": {"2026-12-25": null, "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": null, "2027-01-01": "2027-01-02"}},
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000038",
+  "council": "North East Derbyshire",
+  "checked": "2026-12-22, ne-derbyshire.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-28": null, "2026-12-30": null, "2026-12-31": null, "2027-01-01": null},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-22"]}
+  }
+},
+{
+  "code": "E06000012",
+  "council": "North East Lincolnshire",
+  "checked": "2026-12-22, nelincs.gov.uk",
+  "calendar": true,
+  "moves": {"2026-12-24": "unknown", "2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2026-12-29": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-01-22"]}
+  }
+},
+{
+  "code": "E07000099",
+  "council": "North Hertfordshire",
+  "checked": "2026-12-22, north-herts.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-10"]}
+  }
+},
+{
+  "code": "E07000139",
+  "council": "North Kesteven",
+  "checked": "2026-12-22, n-kesteven.gov.uk",
+  "timetable": "a_day_early"
+},
+{
+  "code": "S12000050",
+  "council": "North Lanarkshire",
+  "checked": "2026-12-22, northlanarkshire.gov.uk",
+  "moves": {"2026-12-25": null, "2026-12-26": null, "2027-01-01": null, "2027-01-02": null},
+  "categories": {
+    "general": {"moves": {"2026-12-25": "2026-12-28", "2026-12-26": "2026-12-29", "2027-01-01": "2027-01-04", "2027-01-02": "2027-01-05"}},
+    "paper": {"moves": {"2026-12-25": "2026-12-23", "2026-12-26": "2026-12-24", "2027-01-01": "2026-12-30", "2027-01-02": "2026-12-31"}},
+    "glass": {"moves": {"2026-12-25": "2026-12-21", "2026-12-26": "2026-12-22", "2027-01-01": "2027-01-06", "2027-01-02": "2027-01-07"}},
+    "garden": {"paused": ["2026-12-21", "2027-01-09"], "moves": {}},
+    "food": {"paused": ["2026-12-21", "2027-01-09"], "moves": {}}
+  }
+},
+{
+  "code": "E07000147",
+  "council": "North Norfolk",
+  "checked": "2026-12-22, north-norfolk.gov.uk",
+  "calendar": true,
+  "timetable": "two_days_later"
+},
+{
+  "code": "E06000061",
+  "council": "North Northamptonshire",
+  "checked": "2026-12-22, northnorthants.gov.uk",
+  "areas": {
+    "Corby": {"timetable": "a_day_early", "categories": {"garden": {"paused": ["2026-12-19", "2027-01-03"]}}},
+    "East Northamptonshire": {"timetable": "a_day_early", "categories": {"garden": {"paused": ["2026-12-19", "2027-01-03"]}}},
+    "Kettering": {"timetable": "a_day_early", "categories": {"garden": {"paused": ["2026-12-19", "2027-01-03"]}}},
+    "Wellingborough": {"moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"}, "categories": {"garden": {"paused": ["2026-12-19", "2027-01-03"]}}}
+  }
+},
+{
+  "code": "E06000024",
+  "council": "North Somerset",
+  "checked": "2026-12-22, n-somerset.gov.uk",
+  "timetable": "fridays_to_the_weekend"
+},
+{
+  "code": "E08000022",
+  "council": "North Tyneside",
+  "checked": "2026-12-22, northtyneside.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": "2026-12-28", "2027-01-01": "2027-01-04"}},
+    "food": {"moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"}},
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000218",
+  "council": "North Warwickshire",
+  "checked": "2026-12-22, northwarks.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "general": {"paused": ["2026-12-28", "2027-01-01"]},
+    "recycling": {"moves": {"2026-12-25": "2026-12-28", "2026-12-28": null, "2026-12-29": null, "2026-12-30": null, "2026-12-31": null, "2027-01-01": null}}
+  }
+},
+{
+  "code": "E07000134",
+  "council": "North West Leicestershire",
+  "checked": "2026-12-22, nwleics.gov.uk",
+  "calendar": true,
+  "moves": {"2026-12-21": "unknown", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-29": "unknown", "2026-12-30": "unknown", "2026-12-31": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-17"]}
+  }
+},
+{
+  "code": "E06000065",
+  "council": "North Yorkshire",
+  "checked": "2026-12-22, northyorks.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07", "2027-01-07": "2027-01-08", "2027-01-08": "2027-01-09"},
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-02-28"]}
+  }
+},
+{
+  "code": "E06000057",
+  "council": "Northumberland",
+  "checked": "2026-12-22, northumberland.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000148",
+  "council": "Norwich",
+  "checked": "2026-12-22, norwich.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"], "moves": {}}
+  }
+},
+{
+  "code": "E07000219",
+  "council": "Nuneaton and Bedworth",
+  "checked": "2026-12-22, nuneatonandbedworth.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {}
+  }
+}
+]

@@ -1,0 +1,90 @@
+[
+{
+  "code": "E09000022",
+  "council": "Lambeth",
+  "checked": "2026-12-22, lambeth.gov.uk",
+  "timetable": "fridays_to_saturday",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000121",
+  "council": "Lancaster",
+  "checked": "2026-12-22, lancaster.gov.uk",
+  "timetable": "a_day_early"
+},
+{
+  "code": "E08000035",
+  "council": "Leeds",
+  "checked": "2026-12-22, news.leeds.gov.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {"paused": ["2026-11-29", "2027-02-28"]}
+  }
+},
+{
+  "code": "E06000016",
+  "council": "Leicester",
+  "checked": "2026-12-22, news.leicester.gov.uk",
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"},
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000063",
+  "council": "Lewes",
+  "checked": "2026-12-22, lewes-eastbourne.gov.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-15"]}
+  }
+},
+{
+  "code": "E09000023",
+  "council": "Lewisham",
+  "checked": "2026-12-22, lewisham.gov.uk",
+  "timetable": "a_day_early"
+},
+{
+  "code": "E07000194",
+  "council": "Lichfield",
+  "checked": "2026-12-22, lichfielddc.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-01-24"]}
+  }
+},
+{
+  "code": "N09000007",
+  "council": "Lisburn and Castlereagh",
+  "checked": "2026-12-22, lisburncastlereagh.gov.uk",
+  "moves": {"2026-12-25": "2026-12-22", "2026-12-28": "2026-12-24", "2027-01-01": "2026-12-30"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": "2026-12-23", "2026-12-28": "2026-12-29", "2027-01-01": "2026-12-31"}},
+    "glass": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-02"}},
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]},
+    "food": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+},
+{
+  "code": "E08000012",
+  "council": "Liverpool",
+  "checked": "2026-12-22, liverpoolexpress.co.uk",
+  "calendar": true,
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-02-21"]}
+  }
+},
+{
+  "code": "E06000032",
+  "council": "Luton",
+  "checked": "2026-12-22, luton.gov.uk",
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"},
+  "categories": {
+    "garden": {"paused": ["2026-12-05", "2027-02-01"]}
+  }
+}
+]
