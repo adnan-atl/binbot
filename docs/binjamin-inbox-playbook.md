@@ -15,10 +15,16 @@ whether reminders are on, their reminder time and their bins.
    "Not sent". It'll go through if they message again.
 4. If they write back within 24 hours of a team reply, their message comes here instead of
    getting Binjamin's usual menu.
+5. React 👌 on anything in the thread when there's nothing to answer ("thanks!"). That takes it off the
+   board.
+
+Who's waiting, and which replies are ready to tick, is on the board: one post a day at the top of the
+morning, kept up to date (`docs/running-it.md`).
 
 ## Claude: drafting a reply
 
-When tagged, draft one reply as Binjamin, using the context in the first post of the thread.
+Claude writes the answers and a person ticks them. One reply that covers everything they asked, using the
+context in the first post of the thread (`.claude/skills/resident-reply`).
 
 - Voice: friendly, short, plain British English. One or two sentences is usually right. At most
   one emoji, and only if it fits.
@@ -26,8 +32,9 @@ When tagged, draft one reply as Binjamin, using the context in the first post of
   night before".
 - Only state collection dates that are in the thread's context. Never guess a date or day.
 - Bins collected daily don't get reminders (that's on purpose).
-- If you don't know (council-specific rules, prices, bookings), say so and point them to their
-  council's website by name. Don't invent links.
+- If you don't know (council-specific rules, prices, bookings), look it up on their council's own site
+  and give them that page. Never a bare "check your council's website", and never a link you haven't
+  opened.
 - Offer what Binjamin can do from WhatsApp: "settings" (time and bins), "pause"/STOP, START,
   DELETE (removes their account), and "Wrong collection day" in Settings.
 
@@ -43,9 +50,9 @@ When tagged, draft one reply as Binjamin, using the context in the first post of
 
 ## Christmas bin lists (22 Dec to 3 Jan)
 
-New sign-ups end their welcome with their road's Christmas bins, ready to pass on, and an offer to do
-a relative's too. Lists where every date checks out go by themselves, with a copy in the thread. Three
-kinds of post need someone:
+New sign-ups get their road's Christmas bins to pass on, then an offer to do a relative's too. A list goes
+by itself when every date matches the council's own Christmas page; if not, it waits until it does. A
+relative's road that's still waiting after two hours is posted here, because someone wants an answer:
 
 - **Ready to send: bins for …** is a finished list. Read the notes on it, check the dates against
   the council's Christmas page, then ✅ that post and it goes exactly as shown. To change anything,
