@@ -792,8 +792,11 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
    keeps its own layer all the time. */
 .phone-wrap .binji-xmas,.phone-wrap .binji-say,.phone-wrap .phone-frame,.phone-wrap .pscreen{will-change:transform}
 @media (min-width:601px){.phone-wrap .binji-xmas:not([hidden]) ~ .binji-say{left:344px}}
-@media (max-width:600px){.phone-wrap .binji-xmas{left:180px;top:-160px;width:124px;height:176px}.phone-wrap .binji-xmas:not([hidden]) ~ .binji-say{right:196px}}
-@media (max-width:380px){.phone-wrap .binji-xmas{left:184px;top:-132px;width:104px;height:148px}.xmas-in{gap:8px}.xmas-t{font-size:15px}.xmas a{font-size:13px}}
+/* Tablets and small windows: the text runs right above him, so he's the phone size there too */
+@media (min-width:601px) and (max-width:1180px){.phone-wrap .binji-xmas{left:184px;top:-132px;width:104px;height:148px}.phone-wrap .binji-xmas:not([hidden]) ~ .binji-say{left:312px;top:-84px}}
+/* Phones: small enough that his lid stays under "Works with 300+ UK councils", which ends right above him */
+@media (max-width:600px){.phone-wrap .binji-xmas{left:184px;top:-132px;width:104px;height:148px}.phone-wrap .binji-xmas:not([hidden]) ~ .binji-say{right:196px}}
+@media (max-width:380px){.xmas-in{gap:8px}.xmas-t{font-size:15px}.xmas a{font-size:13px}}
 </style>
 </head>
 <body>
