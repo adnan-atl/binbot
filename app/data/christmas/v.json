@@ -1,0 +1,11 @@
+[
+{
+  "code": "E07000180",
+  "council": "Vale of White Horse",
+  "checked": "2026-12-22, whitehorsedc.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-10"]}
+  }
+}
+]

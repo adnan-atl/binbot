@@ -1,0 +1,175 @@
+[
+{
+  "code": "E08000008",
+  "council": "Tameside",
+  "checked": "2026-12-22, tameside.gov.uk",
+  "moves": {"2026-12-25": "2026-12-30", "2026-12-28": "2027-01-04", "2027-01-01": "2027-01-06"},
+  "categories": {
+    "general": {"moves": {"2026-12-25": "2026-12-29", "2026-12-28": "2026-12-31", "2027-01-01": "2027-01-05"}},
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]},
+    "food": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "E07000199",
+  "council": "Tamworth Borough",
+  "checked": "2026-12-22, lichfielddc.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-01-24"]}
+  }
+},
+{
+  "code": "E07000215",
+  "council": "Tandridge",
+  "checked": "2026-12-22, tandridge.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07", "2027-01-07": "2027-01-08", "2027-01-08": "2027-01-09"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000045",
+  "council": "Teignbridge",
+  "checked": "2026-12-22, binday.org.uk",
+  "secondary": true,
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-09"]}
+  }
+},
+{
+  "code": "E06000020",
+  "council": "Telford and Wrekin",
+  "checked": "2026-12-22, telford.gov.uk",
+  "timetable": "a_day_early"
+},
+{
+  "code": "E07000076",
+  "council": "Tendring",
+  "checked": "2026-12-22, tendringdc.gov.uk",
+  "timetable": "two_days_later"
+},
+{
+  "code": "E07000093",
+  "council": "Test Valley",
+  "checked": "2026-12-22, testvalley.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000083",
+  "council": "Tewkesbury",
+  "checked": "2026-12-22, tewkesbury.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-10"]}
+  }
+},
+{
+  "code": "E07000114",
+  "council": "Thanet",
+  "checked": "2026-12-22, thanet.gov.uk",
+  "moves": {"2026-12-25": "2026-12-19", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-17"]}
+  }
+},
+{
+  "code": "W06000014",
+  "council": "The Vale of Glamorgan",
+  "checked": "2026-12-22, valeofglamorgan.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-12-24", "2027-01-04"]}
+  }
+},
+{
+  "code": "E07000102",
+  "council": "Three Rivers",
+  "checked": "2026-12-22, threerivers.gov.uk",
+  "lookup": ["garden"],
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": null, "2027-01-01": null},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-15"], "moves": {}}
+  }
+},
+{
+  "code": "E06000034",
+  "council": "Thurrock",
+  "checked": "2026-12-22, thurrock.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000115",
+  "council": "Tonbridge and Malling",
+  "checked": "2026-12-22, tonbridgebean.co.uk",
+  "secondary": true,
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E06000027",
+  "council": "Torbay",
+  "checked": "2026-12-22, torbay.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-04", "2027-01-01": "2027-01-05", "2027-01-04": "2027-01-06", "2027-01-05": "2027-01-07", "2027-01-06": "2027-01-08", "2027-01-07": "2027-01-09", "2027-01-08": "2027-01-11", "2027-01-11": "2027-01-12", "2027-01-12": "2027-01-13", "2027-01-13": "2027-01-14", "2027-01-14": "2027-01-15", "2027-01-15": "2027-01-16"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-17"]}
+  }
+},
+{
+  "code": "W06000020",
+  "council": "Torfaen",
+  "checked": "2026-12-22, torfaen.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-12-05", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000046",
+  "council": "Torridge",
+  "checked": "2026-12-22, northdevongazette.co.uk",
+  "secondary": true,
+  "moves": {"2026-12-25": "2026-12-23", "2026-12-28": "2026-12-29", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": null, "2026-12-28": "unknown", "2027-01-01": "2027-01-02"}},
+    "garden": {"paused": ["2026-12-21", "2027-01-17"]}
+  }
+},
+{
+  "code": "E09000030",
+  "council": "Tower Hamlets",
+  "checked": "2026-12-22, towerhamlets.gov.uk",
+  "moves": {"2026-12-21": "2026-12-20", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-02"}
+},
+{
+  "code": "E08000009",
+  "council": "Trafford",
+  "checked": "2026-12-22, trafford.gov.uk",
+  "moves": {},
+  "categories": {
+    "general": {"moves": {"2026-12-25": "2026-12-29", "2027-01-01": "2027-01-03"}},
+    "recycling": {"moves": {"2026-12-25": "2026-12-30", "2027-01-01": "2027-01-03"}},
+    "paper": {"moves": {"2026-12-25": "2026-12-30", "2027-01-01": "2027-01-03"}},
+    "garden": {"moves": {"2026-12-25": "2026-12-28"}, "skip": ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"]},
+    "food": {"moves": {"2026-12-25": "2026-12-28"}, "skip": ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000116",
+  "council": "Tunbridge Wells",
+  "checked": "2026-12-22, tunbridgewells.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {}
+  }
+}
+]
