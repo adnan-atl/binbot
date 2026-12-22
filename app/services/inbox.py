@@ -627,6 +627,7 @@ def _approve(channel: str, ts: str, approver: str) -> None:
         thread.last_at = _now()
         db.commit()
         _say(channel, thread_ts, f"Sent on WhatsApp :white_check_mark: (approved by <@{approver}>)")
+        xmas_lists.corrected(db, user, text)  # a Christmas list put right by hand
     except Exception:
         log.exception("inbox approve failed")
         db.rollback()

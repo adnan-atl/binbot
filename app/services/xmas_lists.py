@@ -251,6 +251,35 @@ def end_welcome(db: Session, user: User, phone: str) -> None:
         log.exception("Christmas list failed")
 
 
+def offer_family(db: Session, user: User) -> None:
+    """The family question, once, after a list that waited for a person."""
+    from app.services.reminders import _send_all
+
+    if _today() > TO or db.scalar(select(Outbox.id).where(Outbox.to_phone == user.phone_e164,
+                                                          Outbox.kind == FAMILY_KIND).limit(1)):
+        return
+    _send_all(db, user.phone_e164, [(FAMILY_KIND, family_line(_today()))])
+
+
+def corrected(db: Session, user: User, text: str) -> None:
+    """Someone put a waiting street list right by hand and ticked that: the draft is done with, and
+    the family question follows. Any other reply to the resident changes nothing."""
+    got = row_for(db, user)
+    if got is None or (got.diff or {}).get("list") != "waiting" or not _LIST_RE.search(text or ""):
+        return
+    got.diff = {**got.diff, "list": "sent"}
+    user.share_nudged_at = datetime.now(timezone.utc)
+    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == DRAFT, ChangeLog.scope_id == user.id)):
+        if row.diff.get("what") == "street" and not row.diff.get("sent_by"):
+            row.diff = {**row.diff, "sent_by": "corrected"}
+    db.commit()
+    offer_family(db, user)
+    db.commit()
+
+
+_LIST_RE = re.compile(r"\bbins over (christmas|the holidays|new year)\b", re.I)
+
+
 def _waiting_today(db: Session) -> int:
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     rows = db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.detected_at >= since))
@@ -275,7 +304,9 @@ def welcome_messages(db: Session, user: User) -> tuple[list[tuple[str, str]], bo
         user.share_nudged_at = datetime.now(timezone.utc)  # their one thing to pass on
     elif in_window(days, today) and inbox.enabled() and _waiting_today(db) < STREET_DRAFTS_A_DAY:
         state = "waiting"
-    if inbox.enabled():  # a postcode needs someone there to answer it
+    # Always the last thing they read: a list waiting for a ✅ takes the question with it (approve,
+    # corrected). A postcode also needs someone there to answer it.
+    if inbox.enabled() and state != "waiting":
         msgs.append((FAMILY_KIND, family_line(today)))
     if row_for(db, user) is None:
         db.add(ChangeLog(scope="user", scope_id=user.id, kind=GOT, diff={"list": state}))
@@ -457,6 +488,9 @@ def _street_draft(user_id: str) -> None:
         _post_draft(db, user, "street", f"{name or 'their road'}, {_district(prop.postcode)}", prop.council.name,
                     [street_intro(name, today, late=True), list_text(name, days, user, today)], why,
                     wrong=_wrong(days, prop.council, today))
+        if not db.scalar(select(ChangeLog.id).where(ChangeLog.kind == DRAFT, ChangeLog.scope_id == user.id).limit(1)):
+            offer_family(db, user)  # Slack didn't take it, so there's no tick to wait for
+            db.commit()
     except Exception:
         log.exception("street list draft failed")
         db.rollback()
@@ -653,6 +687,8 @@ def approve(db: Session, ts: str, approver: str) -> tuple[str, str] | None:
         got = row_for(db, user)
         if got is not None:
             got.diff = {**got.diff, "list": "sent"}
+        db.commit()
+        offer_family(db, user)
     db.commit()
     return d["thread_ts"], f"Sent on WhatsApp :white_check_mark: (approved by <@{approver}>)"
 

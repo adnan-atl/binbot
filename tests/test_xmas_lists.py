@@ -107,7 +107,7 @@ def test_nothing_extra_outside_the_window(client, db, slack, monkeypatch, day):
 def test_a_list_that_might_be_wrong_waits_for_a_tick(client, db, slack, xmas, monkeypatch, dates, why):
     _trust(monkeypatch), _calendar(monkeypatch, dates)
     uid = _on(client)
-    assert _sent(db, "xmas_list") == [] and len(_sent(db, "xmas_family")) == 1
+    assert _sent(db, "xmas_list", "xmas_family") == []  # the family question waits for the tick
     card, draft = slack.posts
     assert card["text"].startswith("*New sign-up*") and draft["thread_ts"] == card["ts"]
     assert why in draft["text"] and "Christmas bin dates>" in draft["text"]
@@ -130,6 +130,23 @@ def test_a_council_we_havent_seen_christmas_changes_from_waits_too_and_a_tick_se
     assert "> " + bins.splitlines()[1] in draft["text"]  # what they ticked is what went
     assert slack.posts[-1]["text"].startswith("Sent on WhatsApp") and slack.posts[-1]["thread_ts"] == draft["thread_ts"]
     assert _row(db).diff["list"] == "sent" and db.scalar(select(InboxReply)).approved_by == "UADNAN"
+    order = db.scalars(select(Outbox).order_by(Outbox.created_at)).all()
+    assert [o.kind for o in order][-3:] == ["xmas_list", "xmas_list", "xmas_family"]  # list, then family, once
+
+
+def test_a_list_put_right_by_hand_brings_the_family_question_too(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch), _calendar(monkeypatch, {"recycling": [_d(12, 25), _d(1, 8), _d(1, 22)]})
+    uid = _on(client)
+    draft = slack.posts[1]
+    db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
+    db.commit()
+    react(draft["ts"])  # Christmas Day is on it: not sent, and no family question either
+    react(slack.human_reply(draft["thread_ts"], "Hello! Two minutes."))
+    assert _sent(db, "xmas_list", "xmas_family") == []
+    react(slack.human_reply(draft["thread_ts"], "*Elm Road bins over Christmas*\nTue 29 Dec: Blue bin"))
+    assert len(_sent(db, "team_reply")) == 2 and len(_sent(db, "xmas_family")) == 1
+    db.expire_all()
+    assert _row(db).diff["list"] == "sent"
 
 
 def test_a_busy_day_doesnt_bury_slack_in_street_lists(client, db, slack, xmas, monkeypatch):
