@@ -39,3 +39,27 @@ def test_saved_through_the_site_and_shown_back(client):
     assert r.status_code == 200, r.text
     food = next(b for b in r.json() if b["label"] == "Food waste")
     assert food["moves"] == {"2026-12-25": "2026-12-28"} and food["manual"] is True
+
+
+def _barnet(*days):
+    from app.adapters.base import RawCollection
+    from app.services.holidays import lookup_moves
+
+    return [i.date for i in lookup_moves("E09000003", [RawCollection("General Waste", d) for d in days])]
+
+
+def test_barnets_lookup_leaves_christmas_out_so_its_notice_is_applied():
+    thu, fri = date(2026, 12, 24), date(2026, 12, 25)
+    assert _barnet(thu, date(2026, 12, 31)) == [date(2026, 12, 23), date(2026, 12, 31)]
+    assert _barnet(fri, date(2027, 1, 1)) == [date(2026, 12, 24), date(2027, 1, 2)]
+    # once the council has put its changes in, nothing moves twice
+    assert _barnet(date(2026, 12, 23), date(2026, 12, 31)) == [date(2026, 12, 23), date(2026, 12, 31)]
+    assert _barnet(date(2026, 12, 24), date(2027, 1, 2)) == [date(2026, 12, 24), date(2027, 1, 2)]
+
+
+def test_other_councils_lookups_are_left_alone():
+    from app.adapters.base import RawCollection
+    from app.services.holidays import lookup_moves
+
+    items = [RawCollection("Bin", date(2026, 12, 25)), RawCollection("Bin", date(2027, 1, 1))]
+    assert lookup_moves("E07000225", items) == items and lookup_moves(None, items) == items

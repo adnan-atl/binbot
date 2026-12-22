@@ -7,7 +7,7 @@ one small line at the bottom.
   1. Street: the list follows 5 minutes after sign-up (send_due, every minute in the worker). It
      only goes out by itself when every date in it can be trusted (problems). A council that's new
      to us waits in #binjamin-inbox for a ✅, but only once its dates are confirmed (confident);
-     otherwise there's no list, just the family question. A ✅ in the first 5 minutes sends it when they're up.
+     one that only publishes the next date or two gets "next bins" the same way; otherwise there's no list, just the family question. A ✅ in the first 5 minutes sends it when they're up.
   2. Family: "Off to family for Christmas? Send me their postcode". He looks the road up and sends
      the list back, by the same rule: only when every date can be trusted. If not, the postcode
      and the list wait in #binjamin-inbox.
@@ -105,9 +105,10 @@ def _day(d: date) -> str:
 
 # ---- the words ---------------------------------------------------------------------------------
 
-def street_intro(road_name: str | None, today: date, late: bool = False) -> str:
-    """late: a person had to check it first, so it isn't part of the welcome any more."""
-    word = "Christmas" if today <= XMAS_DAY else "holiday"
+def street_intro(road_name: str | None, today: date, late: bool = False, partial: bool = False) -> str:
+    """late: a person had to check it first, so it isn't part of the welcome any more. partial: the
+    council only publishes the next date or two, so it isn't the whole of Christmas."""
+    word = "next" if partial else "Christmas" if today <= XMAS_DAY else "holiday"
     whose = "the whole road's" if road_name else "the neighbours'"
     start = "I've written down" if late else "While I was there I wrote down"
     return f"{start} {whose} {word} bins. Pop them in the street chat, someone always asks."
@@ -119,12 +120,15 @@ def family_line(today: date) -> str:
     return "Got family somewhere else? Send me their postcode and I'll do their bins too."
 
 
-def list_text(road_name: str | None, days: dict[date, list[dict]], user: User, today: date) -> str:
+def list_text(road_name: str | None, days: dict[date, list[dict]], user: User, today: date,
+              partial: bool = False) -> str:
     """The message people pass on: the dates, and one small line saying where they came from."""
     from app.services.reminders import _join, share_link
 
     when = "over Christmas" if today <= XMAS_DAY else "over the holidays"
     title = f"{road_name} bins {when}" if road_name else f"Bins {when}"
+    if partial:
+        title = f"Next bins on {road_name}" if road_name else "Next bins"
     lines = [f"*{title}*"]
     lines += [f"{_day(d)}: {_join([bin_tag(b) for b in bins])}" for d, bins in in_window(days, today).items()]
     return "\n".join(lines) + f"\n\n\U0001F3A9 Courtesy of {get_settings().brand_name}: {share_link(user)}"
@@ -212,7 +216,9 @@ def problems(db: Session, days: dict[date, list[dict]], council, round_key: str 
         for b in bins:
             by_bin[b["label"]].append(d)
     for label, ds in by_bin.items():
-        if len(ds) < 2:
+        if ds[-1] <= today:
+            out.append(f"{label}: nothing after today is published yet, so it would be left out.")
+        elif len(ds) < 2:
             out.append(f"{label}: only one date is published ({_day(ds[0])}), so later ones may be missing.")
         elif ds[-1] + min(b - a for a, b in zip(ds, ds[1:])) <= LAST_DAY:
             out.append(f"{label}: the dates stop at {_day(ds[-1])}, so later ones may be missing.")
@@ -240,6 +246,30 @@ CHECKED = {
 }
 
 
+# What the council's own Christmas 2026 notice says moves, for councils whose calendar we haven't
+# seen a moved day in. A calendar that still has one of these usual days isn't confirmed.
+NOTICES = {
+    "E07000077": {date(2026, 12, 24), XMAS_DAY, NEW_YEAR},  # Uttlesford (each a day early; 1 -> 2 Jan)
+    "E07000139": {date(2026, 12, 23), date(2026, 12, 24), XMAS_DAY, NEW_YEAR},  # North Kesteven, the same
+    "E06000047": {XMAS_DAY, NEW_YEAR},  # County Durham: Mon 28 Dec and Mon 4 Jan instead
+}
+
+
+def fits_notice(days: dict[date, list[dict]], moved: set[date]) -> bool:
+    """None of the days that move are still in the calendar. Thu 24 Dec can also be a Friday round
+    brought forward: that's only clear when the bin's other dates are on a different weekday."""
+    by_bin: dict[str, list[date]] = defaultdict(list)
+    for d, bins in days.items():
+        for b in bins:
+            by_bin[b["label"]].append(d)
+    for ds in by_bin.values():
+        for d in moved & set(ds):
+            others = [x for x in ds if x != d]
+            if d in (XMAS_DAY, NEW_YEAR) or not others or any(x.weekday() == d.weekday() for x in others):
+                return False
+    return True
+
+
 def shows_a_move(days: dict[date, list[dict]]) -> bool:
     """Does this calendar itself have a bin off its usual day around Christmas? Then the council
     has already put its changes in."""
@@ -252,11 +282,24 @@ def shows_a_move(days: dict[date, list[dict]]) -> bool:
 
 
 def confident(days: dict[date, list[dict]], council, why: list[str]) -> bool:
-    """Adnan's rule (22 Dec): he only gets something to tick when the dates are confirmed. The one
-    doubt allowed is not having seen this council's changes before, and this calendar settles it."""
-    if council is None or any("may not include its Christmas changes" not in w for w in why):
+    """Adnan's rule (22 Dec): he only gets something to tick when the dates are confirmed. Two doubts
+    are allowed: not having seen this council's changes before, when this calendar or the council's
+    notice settles it, and a council that only publishes the next date or two (is_partial): the
+    dates it gives are right, and the list says "next bins"."""
+    if council is None or any(_UNSEEN not in w and not is_partial([w]) for w in why):
         return False
-    return council.gss_code in CHECKED or shows_a_move(days)
+    gss = council.gss_code
+    if gss in NOTICES:
+        return fits_notice(days, NOTICES[gss])
+    return gss in CHECKED or gss in SHOWS_CHRISTMAS or shows_a_move(days)
+
+
+_UNSEEN = "may not include its Christmas changes"
+
+
+def is_partial(why: list[str]) -> bool:
+    """The council hasn't published every date up to LAST_DAY, so the list is only the next bins."""
+    return any("so later ones may be missing" in w for w in why)
 
 
 def _closed(council) -> tuple[date, ...]:
@@ -310,7 +353,7 @@ def corrected(db: Session, user: User, text: str) -> None:
     db.commit()
 
 
-_LIST_RE = re.compile(r"\bbins over (christmas|the holidays|new year)\b", re.I)
+_LIST_RE = re.compile(r"\bbins over (christmas|the holidays|new year)\b|^\W*next bins\b", re.I)
 
 
 def _waiting_today(db: Session) -> int:
@@ -549,9 +592,11 @@ def _street_draft(user_id: str) -> None:
         today, prop = _today(), user.property
         days, name = own_days(db, user), road(prop.address_line)
         inbox._post(user.phone_e164, "Just signed up. Their road's Christmas list is ready to tick.", "xmas_list")
+        partial = is_partial(problems(db, days, prop.council, prop.round_key, today, user))
         _post_draft(db, user, "street", f"{name or 'their road'}, {_district(prop.postcode)}", prop.council.name,
-                    [street_intro(name, today, late=True), list_text(name, days, user, today)], [],
-                    wrong=_wrong(days, prop.council, today))
+                    [street_intro(name, today, late=True, partial=partial),
+                     list_text(name, days, user, today, partial=partial)], [],
+                    wrong=_wrong(days, prop.council, today), partial=partial)
         if not db.scalar(select(ChangeLog.id).where(ChangeLog.kind == DRAFT, ChangeLog.scope_id == user.id).limit(1)):
             offer_family(db, user)  # Slack didn't take it, so there's no tick to wait for
             db.commit()
@@ -612,14 +657,14 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
             return _post_failed(db, user, pc, council, "Its calendar has no dates for the next two weeks.")
         roads = {r for r in (road(a.line) for a in hits) if r}
         name = roads.pop() if len(roads) == 1 else road(hits[0].line)
-        msgs = [FAMILY_INTRO, list_text(name, days, user, today)]
         why = problems(db, days, prop.council, prop.round_key, today)
+        msgs = [FAMILY_INTRO, list_text(name, days, user, today, partial=is_partial(why))]
         where = f"{name or 'the road'}, {_district(pc)}"
         if not why and _send_now(db, user, where, council, msgs):
             return
         sure = confident(days, prop.council, why)
         _post_draft(db, user, "family", where, council, msgs, [] if sure else why,
-                    wrong=_wrong(days, prop.council, today), unsure=not sure)
+                    wrong=_wrong(days, prop.council, today), unsure=not sure, partial=is_partial(why))
     except Exception:
         log.exception("family list lookup failed")
         db.rollback()
@@ -670,7 +715,7 @@ def _wrong(days: dict[date, list[dict]], council, today: date) -> str:
 
 
 def _post_draft(db: Session, user: User, what: str, where: str, council: str, messages: list[str],
-                why: list[str], wrong: str = "", unsure: bool = False) -> None:
+                why: list[str], wrong: str = "", unsure: bool = False, partial: bool = False) -> None:
     """The exact messages, in the resident's thread. A ✅ on this post sends them (approve), unless
     a date in them is wrong or not confirmed: then it takes a corrected reply."""
     from app.services import inbox
@@ -682,6 +727,8 @@ def _post_draft(db: Session, user: User, what: str, where: str, council: str, me
     lines = [f"*{title}: bins for {where} · {council}* {get_settings().slack_alert_mention}".rstrip()]
     if why:
         lines += [f"Check it against {_council_link(council)} first:"] + [f"• {w}" for w in why]
+    elif partial:
+        lines.append(f"{council} only publishes the next date or two, so this is just their next bins. The dates are confirmed.")
     else:
         lines.append(f"Every date comes from {council}'s own calendar, and its Christmas changes are in it.")
     for m in messages:

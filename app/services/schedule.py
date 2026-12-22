@@ -35,6 +35,7 @@ from app.models import (
     now,
 )
 from app.services import checks as checker
+from app.services.holidays import lookup_moves
 from app.services.profiles import profile_for
 from app.services import geo, sides
 from app.services.normalize import (PURPOSE, categorise, colour_of, colours_text, council_category, council_colour, council_purpose,
@@ -279,11 +280,11 @@ def fetch_collections(council: Council, prop: Property) -> list[RawCollection]:
                        parent_uprn=getattr(prop, "parent_uprn", None),
                        address_line=getattr(prop, "address_line", None))
     if getattr(council, "gss_code", None) in CUSTOM_FIRST and len(adapters) > 1:
-        return _hedged(adapters[0], adapters[1], full)
+        return lookup_moves(council.gss_code, _hedged(adapters[0], adapters[1], full))
     first: AdapterError | None = None
     for adapter in adapters:
         try:
-            return _fetch_one(adapter, full)
+            return lookup_moves(getattr(council, "gss_code", None), _fetch_one(adapter, full))
         except AdapterError as e:
             first = first or e
             log.info("fetch: %s failed for %s: %s", adapter.name, prop.postcode, e)

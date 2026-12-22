@@ -116,8 +116,7 @@ def test_nothing_extra_outside_the_window(client, db, slack, monkeypatch, day):
 @pytest.mark.parametrize("dates, why", [
     ({"recycling": [_d(12, 25), _d(1, 8), _d(1, 22)]}, "a collection on Fri 25 Dec"),
     ({"recycling": [_d(1, 1), _d(1, 15), _d(1, 29)]}, "a collection on Fri 1 Jan"),
-    ({"recycling": [_d(12, 23)]}, "Blue bin: only one date is published (Wed 23 Dec)"),
-    ({"recycling": [_d(12, 23), _d(12, 30)]}, "Blue bin: the dates stop at Wed 30 Dec"),
+    ({"recycling": [TODAY], "general": [_d(12, 29)]}, "Blue bin: nothing after today is published yet"),
 ])
 def test_a_list_that_isnt_confirmed_is_never_put_up_for_a_tick(client, db, slack, xmas, monkeypatch, dates, why):
     _trust(monkeypatch), _calendar(monkeypatch, dates)
@@ -127,6 +126,43 @@ def test_a_list_that_isnt_confirmed_is_never_put_up_for_a_tick(client, db, slack
     _later(db)
     assert slack.posts == [] and _sent(db, "xmas_list") == [] and len(_sent(db, "xmas_family")) == 1
     assert _row(db).diff == {"list": "none"} and db.get(User, uid).share_nudged_at is None
+
+
+@pytest.mark.parametrize("dates, last", [
+    ({"recycling": [_d(12, 23)], "general": [_d(12, 30)]}, "Wed 30 Dec: \u26AB Black bin"),
+    ({"recycling": [_d(12, 23), _d(12, 30)]}, "Wed 30 Dec: \U0001F535 Blue bin"),
+])
+def test_a_council_that_only_publishes_the_next_date_gets_a_next_bins_card(
+        client, db, slack, xmas, monkeypatch, dates, last):
+    _trust(monkeypatch), _calendar(monkeypatch, dates)
+    uid = _on(client)
+    draft = slack.posts[1]
+    assert draft["text"].startswith("*Ready to send") and "just their next bins" in draft["text"]
+    db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
+    db.commit()
+    _aged(db)
+    react(draft["ts"])
+    intro, bins = _sent(db, "xmas_list")
+    assert intro.startswith("I've written down the whole road's next bins.")
+    assert bins.splitlines()[0] == "*Next bins on Elm Road*" and last in bins and "Christmas" not in bins
+    assert len(_sent(db, "xmas_family")) == 1
+
+
+def test_one_date_from_a_council_we_dont_know_still_isnt_put_up(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch, False), _calendar(monkeypatch, {"recycling": [_d(12, 23)]})
+    _on(client), _later(db)
+    assert slack.posts == [] and _sent(db, "xmas_list") == []
+
+
+def test_a_calendar_is_held_against_the_councils_notice():
+    def days(*ds):
+        return {d: [{"label": "Bin"}] for d in ds}
+
+    moved = X.NOTICES["E07000077"]
+    assert X.fits_notice(days(_d(12, 29), _d(1, 5)), moved)
+    assert not X.fits_notice(days(_d(12, 24), _d(12, 31)), moved)  # still the usual Thursday
+    assert not X.fits_notice(days(_d(12, 24)), moved)  # can't tell
+    assert X.fits_notice(days(_d(12, 24), _d(1, 2), _d(1, 8)), moved)  # Friday's round, brought forward
 
 
 def test_a_new_council_with_no_moved_day_in_its_calendar_isnt_confirmed(client, db, slack, xmas, monkeypatch):
