@@ -354,6 +354,7 @@ BLOCKED: dict[str, str] = {
     "E06000006": "https://webapp.halton.gov.uk/PublicWebForms/WasteServiceSearchv1.aspx#collections",  # Halton (reCAPTCHA), 2026-11
     "E06000060": "https://www.buckinghamshire.gov.uk/waste-and-recycling/find-out-when-its-your-bin-collection/",  # Buckinghamshire (its form now needs a reCAPTCHA token), 2026-12-21
     "E06000037": "https://www.westberks.gov.uk/binday",  # West Berkshire (Cloudflare check since Nov 2026), 2026-12-22
+    "E09000010": "https://www.enfield.gov.uk/services/rubbish-and-recycling/find-my-collection-day",  # Enfield (Cloudflare check; the library got in by posing as an ordinary browser), 2026-12-22
 }
 
 
