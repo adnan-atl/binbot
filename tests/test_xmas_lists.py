@@ -242,6 +242,23 @@ def test_a_family_list_that_might_be_wrong_waits_for_a_tick(client, db, slack, f
     assert len(_sent(db, "xmas_list")) == before + 2
 
 
+def test_a_list_with_christmas_day_on_it_cant_be_sent_even_with_a_tick(client, db, slack, family):
+    """22 Dec 2026: a tick sent a Chelsea list with collections on 25 Dec and 1 Jan. There are none."""
+    p = _round(db)
+    e = db.scalars(select(CollectionEvent).where(CollectionEvent.round_key == p.round_key)).all()
+    for ev, d in zip(e, (_d(12, 25), _d(1, 1), _d(1, 15))):
+        ev.date = d
+    db.commit()
+    assert say(client, "E8 4QA") == X.ON_IT
+    before, draft = len(_sent(db, "xmas_list")), slack.posts[1]
+    assert draft["text"].startswith("*Needs correcting: bins for Mill Lane")
+    react(draft["ts"])
+    assert len(_sent(db, "xmas_list")) == before
+    assert slack.posts[-1]["text"].startswith("Not sent: nobody collects on Fri 25 Dec and Fri 1 Jan.")
+    react(slack.human_reply(draft["thread_ts"], "*Mill Lane bins over Christmas*\nSat 2 Jan: Green bin"))
+    assert _sent(db, "team_reply") == ["*Mill Lane bins over Christmas*\nSat 2 Jan: Green bin"]
+
+
 def test_a_council_that_doesnt_answer_goes_to_a_person_with_what_they_need(client, db, slack, family, monkeypatch):
     from app.adapters.base import AdapterError
 

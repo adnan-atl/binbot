@@ -44,12 +44,14 @@ When tagged, draft one reply as Binjamin, using the context in the first post of
 ## Christmas bin lists (22 Dec to 3 Jan)
 
 New sign-ups end their welcome with their road's Christmas bins, ready to pass on, and an offer to do
-a relative's too. Lists where every date checks out go by themselves, with a copy in the thread. Two
+a relative's too. Lists where every date checks out go by themselves, with a copy in the thread. Three
 kinds of post need someone:
 
 - **Ready to send: bins for …** is a finished list. Read the notes on it, check the dates against
   the council's Christmas page, then ✅ that post and it goes exactly as shown. To change anything,
   write the whole reply in the thread and ✅ that instead.
+- **Needs correcting: bins for …** has a collection on Christmas Day or New Year's Day, which is
+  wrong. A tick won't send it: copy the list into a reply, put the dates right and ✅ that.
 - **No list yet for …** means the council couldn't be read. Look the dates up, write the reply in
   the thread (the last line to use is in the post) and ✅ it.
 

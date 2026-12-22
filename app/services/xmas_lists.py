@@ -202,9 +202,7 @@ def problems(db: Session, days: dict[date, list[dict]], council, round_key: str 
     name = council.name if council else "The council"
     if council is None or council.gss_code not in SHOWS_CHRISTMAS:
         out.append(f"{name}'s online calendar may not include its Christmas changes.")
-    for d in (XMAS_DAY, NEW_YEAR):
-        if d in shown:
-            out.append(f"It has a collection on {_day(d)}, which is probably wrong.")
+    out += [f"It has a collection on {_day(d)}, which is probably wrong." for d in _closed(council) if d in shown]
     by_bin: dict[str, list[date]] = defaultdict(list)
     for d, bins in sorted(days.items()):
         for b in bins:
@@ -223,6 +221,12 @@ def problems(db: Session, days: dict[date, list[dict]], council, round_key: str 
                                       CollectionEvent.date <= LAST_DAY, Snapshot.source == "projected")):
         out.append("Some dates are worked out from the usual pattern, not published by the council.")
     return out
+
+
+def _closed(council) -> tuple[date, ...]:
+    """Days nobody's bins are collected. A calendar that shows one hasn't caught up with Christmas.
+    Westminster really does collect on New Year's Day."""
+    return (XMAS_DAY,) if council is not None and council.gss_code == "E09000033" else (XMAS_DAY, NEW_YEAR)
 
 
 # ---- in the welcome ----------------------------------------------------------------------------
@@ -335,9 +339,7 @@ def holiday_reply(db: Session, user: User, text: str):
         return None
     days, council = upcoming(db, user), user.property.council if user.property else None
     name = council.name if council else "your council"
-    # Westminster really does collect on New Year's Day; anywhere else it's a calendar that hasn't caught up
-    closed = {XMAS_DAY} | (set() if council and council.gss_code == "E09000033" else {NEW_YEAR})
-    if not days or closed & set(days):
+    if not days or set(_closed(council)) & set(days):
         return Reply(f"Let me double-check your Christmas days with {name}. I'll message you here.", team="xmas_ask")
     word = "Christmas" if today <= XMAS_DAY else "holiday"
     moved = dict(db.execute(select(CollectionEvent.date, CollectionEvent.moved_from).where(
@@ -453,7 +455,8 @@ def _street_draft(user_id: str) -> None:
         why = problems(db, days, prop.council, prop.round_key, today, user)
         inbox._post(user.phone_e164, "Just signed up. Their road's Christmas list needs checking.", "xmas_list")
         _post_draft(db, user, "street", f"{name or 'their road'}, {_district(prop.postcode)}", prop.council.name,
-                    [street_intro(name, today, late=True), list_text(name, days, user, today)], why)
+                    [street_intro(name, today, late=True), list_text(name, days, user, today)], why,
+                    wrong=_wrong(days, prop.council, today))
     except Exception:
         log.exception("street list draft failed")
         db.rollback()
@@ -516,7 +519,7 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
         where = f"{name or 'the road'}, {_district(pc)}"
         if not why and _send_now(db, user, where, council, msgs):
             return
-        _post_draft(db, user, "family", where, council, msgs, why)
+        _post_draft(db, user, "family", where, council, msgs, why, wrong=_wrong(days, prop.council, today))
     except Exception:
         log.exception("family list lookup failed")
         db.rollback()
@@ -557,30 +560,43 @@ def _council_link(council: str) -> str:
     return f"<https://www.google.com/search?q={q}|{council}'s Christmas bin dates>"
 
 
+def _wrong(days: dict[date, list[dict]], council, today: date) -> str:
+    """'Fri 25 Dec and Fri 1 Jan' when the list has a day nobody collects on."""
+    from app.services.reminders import _join
+
+    shown = in_window(days, today)
+    days_off = [_day(d) for d in _closed(council) if d in shown]
+    return _join(days_off) if days_off else ""
+
+
 def _post_draft(db: Session, user: User, what: str, where: str, council: str, messages: list[str],
-                why: list[str]) -> None:
-    """The exact messages, in the resident's thread. A ✅ on this post sends them (approve)."""
+                why: list[str], wrong: str = "") -> None:
+    """The exact messages, in the resident's thread. A ✅ on this post sends them (approve), unless
+    a date in them is wrong: then it takes a corrected reply."""
     from app.services import inbox
 
     thread = _thread(db, user)
     if thread is None:
         return
-    lines = [f"*Ready to send: bins for {where} · {council}* {get_settings().slack_alert_mention}".rstrip()]
+    title = "Needs correcting" if wrong else "Ready to send"
+    lines = [f"*{title}: bins for {where} · {council}* {get_settings().slack_alert_mention}".rstrip()]
     if why:
         lines += [f"Check it against {_council_link(council)} first:"] + [f"• {w}" for w in why]
     else:
         lines.append(f"Every date comes from {council}'s own calendar, which shows its Christmas changes.")
     for m in messages:
         lines += [""] + [f"> {line}" for line in m.splitlines()]
-    lines += ["", ":white_check_mark: this message to send it as it is. To change something, write the "
-                  "whole reply in this thread and tick that instead."]
+    lines += ["", (f":no_entry: Ticking this one won't send it, because nobody collects on {wrong}. Copy the list "
+                   "into a reply in this thread, put the dates right and :white_check_mark: that.") if wrong else
+              ":white_check_mark: this message to send it as it is. To change something, write the "
+              "whole reply in this thread and tick that instead."]
     data = inbox._api("chat.postMessage", channel=thread.channel, thread_ts=thread.thread_ts,
                       text="\n".join(lines), unfurl_links=False, unfurl_media=False)
     if data.get("ok"):
         thread.last_at = datetime.now(timezone.utc)
         db.add(ChangeLog(scope="user", scope_id=user.id, kind=DRAFT, diff={
             "ts": data["ts"], "thread_id": thread.id, "thread_ts": thread.thread_ts, "what": what,
-            "messages": messages}))
+            "messages": messages, "wrong": wrong}))
         db.commit()
 
 
@@ -615,6 +631,9 @@ def approve(db: Session, ts: str, approver: str) -> tuple[str, str] | None:
     d = row.diff
     if d.get("sent_by"):
         return d["thread_ts"], ""  # a second ✅
+    if d.get("wrong"):
+        return d["thread_ts"], (f"Not sent: nobody collects on {d['wrong']}. Copy the list into a reply here, put "
+                                "the dates right and tick that.")
     user = db.get(User, row.scope_id)
     if user is None or not user.phone_e164:
         return d["thread_ts"], "Not sent: this person deleted their account."
