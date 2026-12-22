@@ -62,16 +62,31 @@ def _row(db):
     return db.scalar(select(ChangeLog).where(ChangeLog.kind == X.GOT))
 
 
+def _later(db, minutes=6):
+    """The worker's next look, this long after they signed up."""
+    db.expire_all()
+    return X.send_due(db, datetime.now(timezone.utc) + timedelta(minutes=minutes))
+
+
+def _aged(db, minutes=6):
+    """They signed up a while ago, so a tick sends straight away."""
+    for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == X.GOT)):
+        r.detected_at = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    db.commit()
+
+
 # ---- the welcome -------------------------------------------------------------------------------
 
-def test_the_welcome_ends_with_the_roads_bins_then_the_family_line(client, db, slack, xmas, monkeypatch):
+def test_the_roads_bins_come_5_minutes_after_sign_up_then_the_family_line(client, db, slack, xmas, monkeypatch):
     _trust(monkeypatch), _calendar(monkeypatch)
     uid = _on(client)
     code = db.get(User, uid).referral_code
+    assert _later(db, 4) == 0 and _sent(db, "xmas_list", "xmas_family") == []
+    assert _later(db) == 1 and _later(db) == 0  # once
     kinds = [o.kind for o in db.scalars(select(Outbox).order_by(Outbox.created_at))]
     assert kinds[0] == "welcome" and kinds[-3:] == ["xmas_list", "xmas_list", "xmas_family"]
     intro, bins = _sent(db, "xmas_list")
-    assert intro == ("While I was there I wrote down the whole road's Christmas bins. Pop them in the street "
+    assert intro == ("I've written down the whole road's Christmas bins. Pop them in the street "
                      "chat, someone always asks.")
     assert bins.splitlines() == [
         "*Elm Road bins over Christmas*", "Wed 23 Dec: \U0001F535 Blue bin", "Thu 31 Dec: \u26AB Black bin",
@@ -85,7 +100,7 @@ def test_the_welcome_ends_with_the_roads_bins_then_the_family_line(client, db, s
 def test_after_christmas_day_it_says_holidays(client, db, slack, xmas, monkeypatch):
     _trust(monkeypatch), _calendar(monkeypatch)
     monkeypatch.setattr(X, "_today", lambda: date(2026, 12, 28))
-    _on(client)
+    _on(client), _later(db)
     intro, bins = _sent(db, "xmas_list")
     assert "holiday bins" in intro and bins.startswith("*Elm Road bins over the holidays*\nThu 31 Dec")
     assert _sent(db, "xmas_family")[0].startswith("Got family somewhere else?")
@@ -107,6 +122,7 @@ def test_nothing_extra_outside_the_window(client, db, slack, monkeypatch, day):
 def test_a_list_that_might_be_wrong_waits_for_a_tick(client, db, slack, xmas, monkeypatch, dates, why):
     _trust(monkeypatch), _calendar(monkeypatch, dates)
     uid = _on(client)
+    _later(db)
     assert _sent(db, "xmas_list", "xmas_family") == []  # the family question waits for the tick
     card, draft = slack.posts
     assert card["text"].startswith("*New sign-up*") and draft["thread_ts"] == card["ts"]
@@ -123,6 +139,7 @@ def test_a_council_we_havent_seen_christmas_changes_from_waits_too_and_a_tick_se
     u = db.get(User, uid)
     u.last_inbound_at = datetime.now(timezone.utc)
     db.commit()
+    _aged(db)
     react(draft["ts"]), react(draft["ts"])
     intro, bins = _sent(db, "xmas_list")
     assert intro.startswith("I've written down the whole road's Christmas bins.")
@@ -132,6 +149,26 @@ def test_a_council_we_havent_seen_christmas_changes_from_waits_too_and_a_tick_se
     assert _row(db).diff["list"] == "sent" and db.scalar(select(InboxReply)).approved_by == "UADNAN"
     order = db.scalars(select(Outbox).order_by(Outbox.created_at)).all()
     assert [o.kind for o in order][-3:] == ["xmas_list", "xmas_list", "xmas_family"]  # list, then family, once
+
+
+def test_a_tick_in_the_first_5_minutes_waits_for_them(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch, False), _calendar(monkeypatch)
+    uid = _on(client)
+    db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
+    db.commit()
+    react(slack.posts[1]["ts"]), react(slack.posts[1]["ts"])
+    assert _sent(db, "xmas_list") == [] and "5 minutes after they signed up" in slack.posts[-1]["text"]
+    assert _later(db) == 1
+    kinds = [o.kind for o in db.scalars(select(Outbox).order_by(Outbox.created_at))]
+    assert kinds[-3:] == ["xmas_list", "xmas_list", "xmas_family"]
+
+
+def test_stop_in_the_first_5_minutes_means_no_list(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch), _calendar(monkeypatch)
+    _on(client)
+    say(client, "STOP")
+    _later(db)
+    assert _sent(db, "xmas_list", "xmas_family") == []
 
 
 def test_a_list_put_right_by_hand_brings_the_family_question_too(client, db, slack, xmas, monkeypatch):
@@ -155,6 +192,7 @@ def test_a_busy_day_doesnt_bury_slack_in_street_lists(client, db, slack, xmas, m
         db.add(ChangeLog(scope="user", scope_id=f"u{i}", kind=X.GOT, diff={"list": "waiting"}))
     db.commit()
     uid = _on(client)
+    _later(db)
     assert slack.posts == [] and len(_sent(db, "xmas_family")) == 1
     db.expire_all()
     assert X.row_for(db, db.get(User, uid)).diff == {"list": "none"}
@@ -191,7 +229,7 @@ def test_a_failure_never_costs_them_the_welcome(client, db, slack, xmas, monkeyp
 
 def test_no_slack_no_family_line(client, db, xmas, monkeypatch):
     _trust(monkeypatch), _calendar(monkeypatch)
-    _on(client)
+    _on(client), _later(db)
     assert len(_sent(db, "xmas_list")) == 2 and _sent(db, "xmas_family") == []
 
 
@@ -226,6 +264,7 @@ def _round(db, postcode="E8 4QA"):
 def family(client, db, slack, xmas, monkeypatch):
     _trust(monkeypatch), _calendar(monkeypatch)
     uid = _on(client)
+    _later(db)
     monkeypatch.setattr(geo, "lookup_addresses", lambda pc, paid_ok=True: [
         geo.AddressHit("99", f"3, MILL LANE, LONDON, {pc}", "3"), geo.AddressHit("98", f"5, MILL LANE, LONDON, {pc}", "5")])
     db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)

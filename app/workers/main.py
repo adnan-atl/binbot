@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import daily_report, signup
+from app.services import daily_report, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -62,6 +62,8 @@ def main():
     # Sunday evening: people are messaging and planning the week (services/reminders.share_nudges)
     sched.add_job(_with_db(share_nudges), "cron", day_of_week="sun", hour=19, minute=30, id="share")
     sched.add_job(_with_db(signup_nudges), "interval", minutes=3, id="signup-nudge")
+    # Over Christmas: the street's bin list, 5 minutes after sign-up, then the family question
+    sched.add_job(_with_db(xmas_lists.send_due), "interval", minutes=1, id="xmas-lists")
     sched.add_job(_with_db(send_fallbacks), "interval", seconds=15, id="fallbacks")
     log.info("worker up")
     sched.start()

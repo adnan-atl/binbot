@@ -4,8 +4,9 @@ on: their road's bin days for the fortnight, as a message of its own to drop in 
 It isn't an ad for Binjamin: the neighbours get their dates without tapping anything, and he's
 one small line at the bottom.
 
-  1. Street: the welcome ends with the list (welcome_messages). It only goes out by itself when
-     every date in it can be trusted (problems). If not, it waits in #binjamin-inbox for a ✅.
+  1. Street: the list follows 5 minutes after sign-up (send_due, every minute in the worker). It
+     only goes out by itself when every date in it can be trusted (problems). If not, it waits in
+     #binjamin-inbox for a ✅; a ✅ in the first 5 minutes sends it when they're up.
   2. Family: "Off to family for Christmas? Send me their postcode". He looks the road up and sends
      the list back, by the same rule: only when every date can be trusted. If not, the postcode
      and the list wait in #binjamin-inbox.
@@ -38,6 +39,8 @@ FROM, TO = date(2026, 12, 22), date(2026, 12, 31)  # sign-ups on these days get 
 ANSWER_UNTIL = date(2027, 1, 3)  # a family postcode still gets an answer until here
 LAST_DAY = date(2027, 1, 9)  # the list runs to here: New Year moves ripple into that week
 XMAS_DAY, NEW_YEAR = date(2026, 12, 25), date(2027, 1, 1)
+
+STREET_AFTER = timedelta(minutes=5)  # Adnan's rule: the street list comes 5 minutes after sign-up
 
 GOT = "xmas_welcome"  # ChangeLog kind, scope user: diff {"list": sent | waiting | none}
 DRAFT = "bin_list_draft"  # ChangeLog kind, scope user: a list waiting for a ✅ in Slack
@@ -237,14 +240,11 @@ def row_for(db: Session, user: User) -> ChangeLog | None:
 
 
 def end_welcome(db: Session, user: User, phone: str) -> None:
-    """Send what goes at the end of the welcome. Never at the welcome's expense: if anything here
-    fails, they've still had the rest and their reminders are on."""
-    from app.services.reminders import _send_all
-
+    """Line up what follows the welcome. Never at the welcome's expense: if anything here fails,
+    they've still had the rest and their reminders are on."""
     try:
         with db.begin_nested():
-            msgs, waiting = welcome_messages(db, user)
-        _send_all(db, phone, msgs)
+            waiting = line_up(db, user)
         if waiting:
             _in_background(_street_draft, user.id)
     except Exception:
@@ -286,32 +286,63 @@ def _waiting_today(db: Session) -> int:
     return sum(1 for r in rows if (r.diff or {}).get("list") == "waiting")
 
 
-def welcome_messages(db: Session, user: User) -> tuple[list[tuple[str, str]], bool]:
-    """((kind, text) to add to the end of the welcome 22-31 Dec, whether a list is waiting for a
-    person). Empty the rest of the year, and when we don't have their own bins yet."""
+def line_up(db: Session, user: User) -> bool:
+    """Queue the street list and the family question (send_due sends them). True when the list
+    needs a person first. Nothing the rest of the year, or when we don't have their bins yet."""
     today = _today()
     if not FROM <= today <= TO or not user.bin_settings or user.property is None:
-        return [], False
+        return False
+    if row_for(db, user) is not None:
+        return False  # they've had theirs: signing up again doesn't bring another
     from app.services import inbox
 
     days, council = own_days(db, user), user.property.council
     name = road(user.property.address_line)
     why = problems(db, days, council, user.property.round_key, today, user)
-    msgs, state = [], "none"
+    diff: dict = {"list": "none", "due": True, "queue": []}
     if not why:
-        msgs = [(LIST_KIND, street_intro(name, today)), (LIST_KIND, list_text(name, days, user, today))]
-        state = "sent"
+        diff = {"list": "sent", "due": True, "queue": [street_intro(name, today, late=True),
+                                                       list_text(name, days, user, today)]}
         user.share_nudged_at = datetime.now(timezone.utc)  # their one thing to pass on
     elif in_window(days, today) and inbox.enabled() and _waiting_today(db) < STREET_DRAFTS_A_DAY:
-        state = "waiting"
-    # Always the last thing they read: a list waiting for a ✅ takes the question with it (approve,
-    # corrected). A postcode also needs someone there to answer it.
-    if inbox.enabled() and state != "waiting":
-        msgs.append((FAMILY_KIND, family_line(today)))
-    if row_for(db, user) is None:
-        db.add(ChangeLog(scope="user", scope_id=user.id, kind=GOT, diff={"list": state}))
-    analytics.track(user, "xmas_list_offered", list=state)
-    return msgs, state == "waiting"
+        diff = {"list": "waiting"}
+    db.add(ChangeLog(scope="user", scope_id=user.id, kind=GOT, diff=diff))
+    analytics.track(user, "xmas_list_offered", list=diff["list"])
+    return diff["list"] == "waiting"
+
+
+def _due_at(row: ChangeLog) -> datetime:
+    at = row.detected_at
+    return (at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at) + STREET_AFTER
+
+
+def send_due(db: Session, now: datetime | None = None) -> int:
+    """Every minute: the street list, then the family question, to whoever signed up 5 minutes ago."""
+    from app.services import inbox
+    from app.services.reminders import _send_all
+
+    now, sent = now or datetime.now(timezone.utc), 0
+    rows = db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT,
+                                              ChangeLog.detected_at >= now - timedelta(hours=23))).all()
+    for row in rows:
+        if not (row.diff or {}).get("due") or _due_at(row) > now:
+            continue
+        queue = row.diff.get("queue") or []
+        row.diff = {k: v for k, v in row.diff.items() if k not in ("due", "queue")}
+        db.commit()  # before sending, so nothing can go twice
+        user = db.get(User, row.scope_id)
+        if user is None or not user.phone_e164 or user.status != UserStatus.active:
+            continue  # deleted, or said STOP in the meantime
+        try:
+            _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in queue])
+            if inbox.enabled():  # a postcode needs someone there to answer it
+                offer_family(db, user)
+            db.commit()
+            sent += 1
+        except Exception:
+            log.exception("Christmas list failed")
+            db.rollback()
+    return sent
 
 
 def preview(db: Session, user: User) -> list[tuple[str, str]]:
@@ -677,6 +708,13 @@ def approve(db: Session, ts: str, approver: str) -> tuple[str, str] | None:
                                 "WhatsApp won't deliver a free reply.")
     row.diff = {**d, "sent_by": approver or "?"}
     db.add(InboxReply(thread_id=d["thread_id"], slack_ts=ts, approved_by=approver or "?"))
+    got = row_for(db, user) if d.get("what") == "street" else None
+    if got is not None and _due_at(got) > datetime.now(timezone.utc):  # ticked in the first 5 minutes
+        got.diff = {"list": "sent", "due": True, "queue": d["messages"]}
+        user.share_nudged_at = datetime.now(timezone.utc)
+        db.commit()
+        at = _due_at(got).astimezone(ZoneInfo("Europe/London"))
+        return d["thread_ts"], f"Approved by <@{approver}> :white_check_mark: It goes at {at:%H:%M}, 5 minutes after they signed up."
     db.commit()  # before sending, so a second ✅ can't send it twice
     errors = _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in d["messages"]])
     if errors:
