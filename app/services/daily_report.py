@@ -640,6 +640,8 @@ def build(db: Session, day: date) -> str:
     lines.append("")
 
     lines += _xmas_lines(db, start, end)
+    from app.services import xmas_lists
+    lines += xmas_lists.report_lines(db, end)
 
     # Engagement
     lines.append("*💬 Engagement*")

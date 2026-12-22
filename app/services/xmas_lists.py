@@ -1,0 +1,556 @@
+"""
+Christmas bin lists (Dec 2026). Someone who signs up over Christmas gets something worth passing
+on: their road's bin days for the fortnight, as a message of its own to drop in the street chat.
+It isn't an ad for Binjamin: the neighbours get their dates without tapping anything, and he's
+one small line at the bottom.
+
+  1. Street: the welcome ends with the list (welcome_messages). It only goes out by itself when
+     every date in it can be trusted (problems). If not, it waits in #binjamin-inbox for a ✅.
+  2. Family: "Off to family for Christmas? Send me their postcode". The postcode goes to
+     #binjamin-inbox with the list ready to send. Always a person's ✅: it could be any council.
+
+A wrong list would mislead a whole street, so nothing here ever fills in or guesses a date.
+"""
+import logging
+import re
+import threading
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.db import session_factory
+from app.core.guard import allow
+from app.models import (BinType, ChangeLog, CollectionEvent, InboxReply, InboxThread, Outbox,
+                        Snapshot, User, UserBinSetting)
+from app.providers.messaging import send_reply
+from app.services import analytics, geo
+from app.services.normalize import bin_tag, describe_rule, is_daily
+
+log = logging.getLogger(__name__)
+
+FROM, TO = date(2026, 12, 22), date(2026, 12, 31)  # sign-ups on these days get it
+ANSWER_UNTIL = date(2027, 1, 3)  # a family postcode still gets an answer until here
+LAST_DAY = date(2027, 1, 9)  # the list runs to here: New Year moves ripple into that week
+XMAS_DAY, NEW_YEAR = date(2026, 12, 25), date(2027, 1, 1)
+
+GOT = "xmas_welcome"  # ChangeLog kind, scope user: diff {"list": sent | waiting | none}
+DRAFT = "bin_list_draft"  # ChangeLog kind, scope user: a list waiting for a ✅ in Slack
+LIST_KIND, FAMILY_KIND = "xmas_list", "xmas_family"  # Outbox kinds
+
+# Councils whose own online calendar already shows this Christmas's moved days (seen in our stored
+# calendars on 22 Dec 2026: collections off their usual weekday between 22 Dec and 16 Jan). Any
+# other council's list waits for a person, even if it looks fine: its calendar may just not
+# mention Christmas.
+SHOWS_CHRISTMAS = {
+    "E06000054",  # Wiltshire
+    "E09000006",  # Bromley
+    "E07000223",  # Adur
+    "E07000224",  # Arun
+    "E09000003",  # Barnet
+    "E07000067",  # Braintree
+    "E09000005",  # Brent
+    "E08000002",  # Bury
+    "E06000056",  # Central Bedfordshire
+    "E06000052",  # Cornwall
+    "E09000008",  # Croydon
+    "E08000017",  # Doncaster
+    "E07000041",  # Exeter
+    "E09000012",  # Hackney
+    "E07000089",  # Hart
+    "E07000062",  # Hastings
+    "E07000227",  # Horsham
+    "E09000018",  # Hounslow
+    "E09000024",  # Merton
+    "E07000091",  # New Forest
+    "E07000099",  # North Hertfordshire
+    "E07000148",  # Norwich
+    "E07000211",  # Reigate and Banstead
+    "E06000045",  # Southampton
+    "E07000240",  # St Albans
+    "E07000214",  # Surrey Heath
+    "E07000102",  # Three Rivers
+    "E07000116",  # Tunbridge Wells
+    "E07000216",  # Waverley
+    "E06000040",  # Windsor and Maidenhead
+}
+
+# Street lists put in Slack for a person to check, at most this many a day. A busy day (the waitlist
+# email goes to a couple of thousand people) would bury the family postcodes, where someone is
+# waiting for an answer. Past this, a list that can't go by itself just isn't sent.
+STREET_DRAFTS_A_DAY = 10
+
+ON_IT = "On it. Give me a little while."
+ASK_POSTCODE = "Lovely. What's their postcode?"
+BAD_POSTCODE = "That doesn't look like a UK postcode. Try again, like E8 1AA."
+FAMILY_INTRO = "Here you go. One for whoever's on bin duty."
+
+
+def _today() -> date:
+    return datetime.now(ZoneInfo("Europe/London")).date()
+
+
+def _day(d: date) -> str:
+    return d.strftime("%a %-d %b")
+
+
+# ---- the words ---------------------------------------------------------------------------------
+
+def street_intro(road_name: str | None, today: date, late: bool = False) -> str:
+    """late: a person had to check it first, so it isn't part of the welcome any more."""
+    word = "Christmas" if today <= XMAS_DAY else "holiday"
+    whose = "the whole road's" if road_name else "the neighbours'"
+    start = "I've written down" if late else "While I was there I wrote down"
+    return f"{start} {whose} {word} bins. Pop them in the street chat, someone always asks."
+
+
+def family_line(today: date) -> str:
+    if today <= XMAS_DAY:
+        return "Off to family for Christmas? Send me their postcode and I'll do their bins too."
+    return "Got family somewhere else? Send me their postcode and I'll do their bins too."
+
+
+def list_text(road_name: str | None, days: dict[date, list[dict]], user: User, today: date) -> str:
+    """The message people pass on: the dates, and one small line saying where they came from."""
+    from app.services.reminders import _join, share_link
+
+    when = "over Christmas" if today <= XMAS_DAY else "over the holidays"
+    title = f"{road_name} bins {when}" if road_name else f"Bins {when}"
+    lines = [f"*{title}*"]
+    lines += [f"{_day(d)}: {_join([bin_tag(b) for b in bins])}" for d, bins in in_window(days, today).items()]
+    return "\n".join(lines) + f"\n\n\U0001F3A9 Courtesy of {get_settings().brand_name}: {share_link(user)}"
+
+
+_ROAD = (r"road|street|lane|avenue|drive|close|crescent|way|terrace|gardens?|grove|hill|place|square|"
+         r"rise|row|walk|mews|park|green|view|parade|broadway|embankment|esplanade|causeway|circus|"
+         r"wharf|quay|path|vale|mount|common|end|fields?|meadows?|croft|garth|gate|yard|court")
+_ROAD_RE = re.compile(rf"^(?!.*\b(house|flats?|apartments?|building|farm|cottages?|lodge)$).*\b({_ROAD})$", re.I)
+_UNIT_RE = re.compile(r"^(flat|apartment|apt|unit|maisonette|studio|room)\b\s*[\w/-]*\s*", re.I)
+_NUMBER_RE = re.compile(r"^\d+[A-Za-z]?(\s*[-/]\s*\d+[A-Za-z]?)?\s+")
+
+
+def road(line: str | None) -> str | None:
+    """'Elm Road' from an address: never the house number, name or flat. None when it doesn't
+    clearly name a road ('Manor Farm, Chippenham')."""
+    parts = [p.strip() for p in (line or "").split(",") if p.strip()]
+    found, after_number = [], None
+    for i, part in enumerate(parts):
+        bare = _UNIT_RE.sub("", part).strip()
+        numbered = bool(_NUMBER_RE.match(bare)) or (
+            i > 0 and re.fullmatch(r"\d+[A-Za-z]?", parts[i - 1]) is not None)
+        name = _NUMBER_RE.sub("", bare).strip()
+        if not re.search(r"[A-Za-z]{3,}", name) or re.search(r"\d", name):
+            continue  # a number on its own, or the postcode
+        if _ROAD_RE.match(name):
+            found.append(name)
+        elif numbered and after_number is None:  # "12, The Shambles"
+            after_number = name
+    # "Kings Court, 12 High Street": the building comes first, the road after it
+    streets = [n for n in found if not re.search(r"\b(court|gate|wharf|quay|yard|view|park)$", n, re.I)]
+    name = (streets or found or [after_number])[0]
+    if name and (name.isupper() or name.islower()):
+        name = re.sub(r"[A-Za-z][A-Za-z']*", lambda m: m.group(0).capitalize(), name)
+    return name or None
+
+
+# ---- the dates ---------------------------------------------------------------------------------
+
+def in_window(days: dict[date, list[dict]], today: date) -> dict[date, list[dict]]:
+    """From tomorrow (today's bins have gone out) to LAST_DAY."""
+    return {d: b for d, b in sorted(days.items()) if today < d <= LAST_DAY}
+
+
+def own_days(db: Session, user: User) -> dict[date, list[dict]]:
+    """The resident's own bins, as they confirmed them a moment ago."""
+    from app.services.reminders import effective_collections
+
+    return effective_collections(db, user)
+
+
+def round_days(db: Session, round_key: str, today: date) -> dict[date, list[dict]]:
+    """Everything a round's calendar holds, for a home nobody has signed up from."""
+    from app.services.schedule import known_colour
+
+    dates: dict[str, set[date]] = defaultdict(set)
+    for e in db.scalars(select(CollectionEvent).where(CollectionEvent.round_key == round_key,
+                                                      CollectionEvent.date >= today)):
+        dates[e.bin_type_id].add(e.date)
+    out: dict[date, list[dict]] = defaultdict(list)
+    for bt_id, ds in dates.items():
+        if is_daily(describe_rule(sorted(ds))["days"]):
+            continue  # nobody needs a list of every day
+        bt = db.get(BinType, bt_id)
+        for d in ds:
+            out[d].append({"label": bt.council_label, "category": bt.category.value,
+                           "colour": known_colour(db, bt, round_key)})
+    return dict(sorted(out.items()))
+
+
+def problems(db: Session, days: dict[date, list[dict]], council, round_key: str | None,
+             today: date, user: User | None = None) -> list[str]:
+    """Why this list can't go out without a person looking at it, in words for Slack. Empty: every
+    date comes from a council whose calendar shows its Christmas changes, and none are missing."""
+    shown = in_window(days, today)
+    if not shown:
+        return ["There are no dates for the next two weeks."]
+    out = []
+    name = council.name if council else "The council"
+    if council is None or council.gss_code not in SHOWS_CHRISTMAS:
+        out.append(f"{name}'s online calendar may not include its Christmas changes.")
+    for d in (XMAS_DAY, NEW_YEAR):
+        if d in shown:
+            out.append(f"It has a collection on {_day(d)}, which is probably wrong.")
+    by_bin: dict[str, list[date]] = defaultdict(list)
+    for d, bins in sorted(days.items()):
+        for b in bins:
+            by_bin[b["label"]].append(d)
+    for label, ds in by_bin.items():
+        if len(ds) < 2:
+            out.append(f"{label}: only one date is published ({_day(ds[0])}), so later ones may be missing.")
+        elif ds[-1] + min(b - a for a, b in zip(ds, ds[1:])) <= LAST_DAY:
+            out.append(f"{label}: the dates stop at {_day(ds[-1])}, so later ones may be missing.")
+    if user is not None and db.scalar(select(UserBinSetting.id).where(
+            UserBinSetting.user_id == user.id, UserBinSetting.enabled.is_(True),
+            UserBinSetting.override_rule.is_not(None))):
+        out.append("They typed in or changed some of the days themselves.")
+    if round_key and db.scalar(select(CollectionEvent.id).join(Snapshot, Snapshot.id == CollectionEvent.snapshot_id)
+                               .where(CollectionEvent.round_key == round_key, CollectionEvent.date > today,
+                                      CollectionEvent.date <= LAST_DAY, Snapshot.source == "projected")):
+        out.append("Some dates are worked out from the usual pattern, not published by the council.")
+    return out
+
+
+# ---- in the welcome ----------------------------------------------------------------------------
+
+def row_for(db: Session, user: User) -> ChangeLog | None:
+    return db.scalar(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.scope == "user",
+                                             ChangeLog.scope_id == user.id))
+
+
+def end_welcome(db: Session, user: User, phone: str) -> None:
+    """Send what goes at the end of the welcome. Never at the welcome's expense: if anything here
+    fails, they've still had the rest and their reminders are on."""
+    from app.services.reminders import _send_all
+
+    try:
+        with db.begin_nested():
+            msgs, waiting = welcome_messages(db, user)
+        _send_all(db, phone, msgs)
+        if waiting:
+            _in_background(_street_draft, user.id)
+    except Exception:
+        log.exception("Christmas list failed")
+
+
+def _waiting_today(db: Session) -> int:
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    rows = db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.detected_at >= since))
+    return sum(1 for r in rows if (r.diff or {}).get("list") == "waiting")
+
+
+def welcome_messages(db: Session, user: User) -> tuple[list[tuple[str, str]], bool]:
+    """((kind, text) to add to the end of the welcome 22-31 Dec, whether a list is waiting for a
+    person). Empty the rest of the year, and when we don't have their own bins yet."""
+    today = _today()
+    if not FROM <= today <= TO or not user.bin_settings or user.property is None:
+        return [], False
+    from app.services import inbox
+
+    days, council = own_days(db, user), user.property.council
+    name = road(user.property.address_line)
+    why = problems(db, days, council, user.property.round_key, today, user)
+    msgs, state = [], "none"
+    if not why:
+        msgs = [(LIST_KIND, street_intro(name, today)), (LIST_KIND, list_text(name, days, user, today))]
+        state = "sent"
+        user.share_nudged_at = datetime.now(timezone.utc)  # their one thing to pass on
+    elif in_window(days, today) and inbox.enabled() and _waiting_today(db) < STREET_DRAFTS_A_DAY:
+        state = "waiting"
+    if inbox.enabled():  # a postcode needs someone there to answer it
+        msgs.append((FAMILY_KIND, family_line(today)))
+    if row_for(db, user) is None:
+        db.add(ChangeLog(scope="user", scope_id=user.id, kind=GOT, diff={"list": state}))
+    analytics.track(user, "xmas_list_offered", list=state)
+    return msgs, state == "waiting"
+
+
+def preview(db: Session, user: User) -> list[tuple[str, str]]:
+    """XMAS PREVIEW LIST, team numbers only: the same messages for their own home, checked or not."""
+    today, days = _today(), own_days(db, user)
+    name = road(user.property.address_line if user.property else None)
+    out = [(LIST_KIND, street_intro(name, today)), (LIST_KIND, list_text(name, days, user, today))]
+    return (out if in_window(days, today) else []) + [(FAMILY_KIND, family_line(today))]
+
+
+# ---- a family postcode -------------------------------------------------------------------------
+
+# A whole postcode anywhere in the message. The last two letters are never C I K M O V, so
+# "w10 4pm" isn't one.
+_PC_RE = re.compile(r"\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[ABD-HJLNP-UW-Z]{2})\b", re.I)
+_THEIRS_RE = re.compile(r"\b(mov(e|ed|ing)|new (address|home|house|flat|place)|my (new )?(address|postcode))\b", re.I)
+_YES_RE = re.compile(r"((yes|yeah|yep|yup|sure|go on)( please| then)?|please do|"
+                     r"(that would|that'd|would) be (great|lovely|good))", re.I)
+
+
+def _offered(db: Session, user: User) -> bool:
+    if _today() > ANSWER_UNTIL:
+        return False
+    team = {p.strip() for p in get_settings().xmas_preview_phones.split(",") if p.strip()}
+    return user.phone_e164 in team or row_for(db, user) is not None
+
+
+def handle(db: Session, user: User, phone: str, text: str) -> str | None:
+    """Their answer to the family line: a postcode, or a yes. None when it's anything else (their
+    own postcode, or a house move, which is a different question)."""
+    from app.services import inbox
+
+    t = re.sub(r"[\s.!]+$", "", (text or "").strip())
+    found = list(dict.fromkeys(" ".join(m.upper().split()) for m in _PC_RE.findall(t)))
+    if not (found or _YES_RE.fullmatch(t)) or not inbox.enabled() or not _offered(db, user):
+        return None
+    if not found:
+        last = db.scalar(select(Outbox).where(Outbox.to_phone == phone).order_by(Outbox.created_at.desc()))
+        if last is None or last.kind != FAMILY_KIND:
+            return None  # yes to something else
+        send_reply(db, phone, ASK_POSTCODE, kind="reply")
+        db.commit()
+        return ASK_POSTCODE
+    own = (user.property.postcode if user.property else "") or ""
+    wanted = [pc for pc in map(geo.normalise_postcode, found) if pc != own]
+    if not wanted or _THEIRS_RE.search(t):
+        return None
+    good = []
+    for pc in wanted[:3]:
+        try:
+            geo.lookup_postcode(pc)
+        except geo.BadPostcode:
+            continue
+        except Exception:  # the postcode service is down: a person can still look it up
+            log.warning("family postcode lookup failed", exc_info=True)
+        good.append(pc)
+    if not good:
+        send_reply(db, phone, BAD_POSTCODE, kind="reply")
+        db.commit()
+        return BAD_POSTCODE
+    send_reply(db, phone, ON_IT, kind="reply")
+    db.commit()
+    analytics.track(user, "family_postcode_sent", postcodes=len(good))
+    _in_background(_family_drafts, user.id, text, good)
+    return ON_IT
+
+
+# ---- drafts in Slack ---------------------------------------------------------------------------
+
+def _in_background(fn, *args) -> None:
+    if get_settings().demo_mode:
+        fn(*args)
+    else:
+        threading.Thread(target=fn, args=args, daemon=True).start()
+
+
+def _street_draft(user_id: str) -> None:
+    """Their road's list, for someone to check. The welcome has already gone out without it."""
+    from app.services import inbox
+
+    if not get_settings().demo_mode:
+        import time
+
+        time.sleep(10)  # after the welcome is saved
+    db = session_factory()()
+    try:
+        user = db.get(User, user_id)
+        if user is None or not user.phone_e164:
+            return
+        today, prop = _today(), user.property
+        days, name = own_days(db, user), road(prop.address_line)
+        why = problems(db, days, prop.council, prop.round_key, today, user)
+        inbox._post(user.phone_e164, "Just signed up. Their road's Christmas list needs checking.", "xmas_list")
+        _post_draft(db, user, "street", f"{name or 'their road'}, {_district(prop.postcode)}", prop.council.name,
+                    [street_intro(name, today, late=True), list_text(name, days, user, today)], why)
+    except Exception:
+        log.exception("street list draft failed")
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _family_drafts(user_id: str, text: str, postcodes: list[str]) -> None:
+    """Post what they asked for, then a ready-to-send list for each postcode, looked up from the
+    council there and then."""
+    from app.services import inbox
+
+    db = session_factory()()
+    try:
+        user = db.get(User, user_id)
+        if user is None or not user.phone_e164:
+            return
+        inbox._post(user.phone_e164, text, "family")
+        for pc in postcodes:
+            if allow("family-list", user_id, 5, 86400):
+                _family_draft(db, user, pc)
+            else:
+                _post_failed(db, user, pc, "", "They've sent more than five today, so I stopped looking them up.")
+    except Exception:
+        log.exception("family list draft failed")
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _family_draft(db: Session, user: User, pc: str) -> None:
+    from app.adapters.registry import BLOCKED
+    from app.models import CouncilStatus
+    from app.services.prefetch import SOURCE as PREFETCH
+    from app.services.schedule import refresh_round, resolve_property, round_has_calendar
+
+    today, council = _today(), ""
+    try:
+        council = geo.lookup_postcode(pc).district
+        hits = [a for a in geo.lookup_addresses(pc) if a.uprn or a.house_number]
+        if not hits:
+            return _post_failed(db, user, pc, council, "There's no address list for that postcode.")
+        prop = resolve_property(db, pc, hits[0].uprn, hits[0].house_number, hits[0].line)
+        db.commit()
+        council = prop.council.name
+        if not round_has_calendar(db, prop.round_key):
+            if prop.council.status == CouncilStatus.unsupported or prop.council.gss_code in BLOCKED:
+                return _post_failed(db, user, pc, council, "That council can't be looked up automatically.")
+            res = refresh_round(db, prop, source=PREFETCH)  # nobody lives there yet: not re-checked weekly
+            db.commit()
+            if res.error:
+                return _post_failed(db, user, pc, council, "Its calendar didn't answer.")
+        days = round_days(db, prop.round_key, today)
+        if not in_window(days, today):
+            return _post_failed(db, user, pc, council, "Its calendar has no dates for the next two weeks.")
+        roads = {r for r in (road(a.line) for a in hits) if r}
+        name = roads.pop() if len(roads) == 1 else road(hits[0].line)
+        _post_draft(db, user, "family", f"{name or 'the road'}, {_district(pc)}", council,
+                    [FAMILY_INTRO, list_text(name, days, user, today)],
+                    problems(db, days, prop.council, prop.round_key, today))
+    except Exception:
+        log.exception("family list lookup failed")
+        db.rollback()
+        _post_failed(db, user, pc, council, "The lookup went wrong.")
+
+
+def _district(postcode: str | None) -> str:
+    return (postcode or "").split(" ")[0]
+
+
+def _thread(db: Session, user: User) -> InboxThread | None:
+    return db.scalar(select(InboxThread).where(InboxThread.phone_e164 == user.phone_e164)
+                     .order_by(InboxThread.last_at.desc()))
+
+
+def _council_link(council: str) -> str:
+    q = quote_plus(f"{council} council Christmas bin collections 2026")
+    return f"<https://www.google.com/search?q={q}|{council}'s Christmas bin dates>"
+
+
+def _post_draft(db: Session, user: User, what: str, where: str, council: str, messages: list[str],
+                why: list[str]) -> None:
+    """The exact messages, in the resident's thread. A ✅ on this post sends them (approve)."""
+    from app.services import inbox
+
+    thread = _thread(db, user)
+    if thread is None:
+        return
+    lines = [f"*Ready to send: bins for {where} · {council}* {get_settings().slack_alert_mention}".rstrip()]
+    if why:
+        lines += [f"Check it against {_council_link(council)} first:"] + [f"• {w}" for w in why]
+    else:
+        lines.append(f"Every date comes from {council}'s own calendar, which shows its Christmas changes.")
+    for m in messages:
+        lines += [""] + [f"> {line}" for line in m.splitlines()]
+    lines += ["", ":white_check_mark: this message to send it as it is. To change something, write the "
+                  "whole reply in this thread and tick that instead."]
+    data = inbox._api("chat.postMessage", channel=thread.channel, thread_ts=thread.thread_ts,
+                      text="\n".join(lines), unfurl_links=False, unfurl_media=False)
+    if data.get("ok"):
+        thread.last_at = datetime.now(timezone.utc)
+        db.add(ChangeLog(scope="user", scope_id=user.id, kind=DRAFT, diff={
+            "ts": data["ts"], "thread_id": thread.id, "thread_ts": thread.thread_ts, "what": what,
+            "messages": messages}))
+        db.commit()
+
+
+def _post_failed(db: Session, user: User, pc: str, council: str, reason: str) -> None:
+    from app.services import inbox
+    from app.services.reminders import share_link
+
+    thread = _thread(db, user)
+    if thread is None:
+        return
+    where = " · ".join(x for x in (_district(pc), council) if x)
+    lines = [f"*No list yet for {where}* {get_settings().slack_alert_mention}".rstrip(), reason,
+             (f"Look the dates up on {_council_link(council)}" if council else "Look the dates up")
+             + ", write the reply in this thread and :white_check_mark: it.",
+             f"The bottom line to use: \U0001F3A9 Courtesy of {get_settings().brand_name}: {share_link(user)}"]
+    inbox._api("chat.postMessage", channel=thread.channel, thread_ts=thread.thread_ts,
+               text="\n".join(lines), unfurl_links=False, unfurl_media=False)
+
+
+def approve(db: Session, ts: str, approver: str) -> tuple[str, str] | None:
+    """A ✅ on a draft: send exactly what it shows. Returns (thread, what to say there), or None
+    when that message isn't a draft."""
+    from app.services import inbox
+    from app.services.reminders import _send_all
+
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    row = next((r for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == DRAFT,
+                                                              ChangeLog.detected_at >= since))
+                if (r.diff or {}).get("ts") == ts), None)
+    if row is None:
+        return None
+    d = row.diff
+    if d.get("sent_by"):
+        return d["thread_ts"], ""  # a second ✅
+    user = db.get(User, row.scope_id)
+    if user is None or not user.phone_e164:
+        return d["thread_ts"], "Not sent: this person deleted their account."
+    last_in = inbox._aware(user.last_inbound_at)
+    if last_in is None or inbox._now() - last_in > inbox.WINDOW:
+        return d["thread_ts"], ("Not sent: it's been more than 24 hours since they last messaged, so "
+                                "WhatsApp won't deliver a free reply.")
+    row.diff = {**d, "sent_by": approver or "?"}
+    db.add(InboxReply(thread_id=d["thread_id"], slack_ts=ts, approved_by=approver or "?"))
+    db.commit()  # before sending, so a second ✅ can't send it twice
+    errors = _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in d["messages"]])
+    if errors:
+        db.commit()
+        return d["thread_ts"], f"Couldn't send: {errors[0][:200]}"
+    if d.get("what") == "street":
+        user.share_nudged_at = datetime.now(timezone.utc)
+        got = row_for(db, user)
+        if got is not None:
+            got.diff = {**got.diff, "list": "sent"}
+    db.commit()
+    return d["thread_ts"], f"Sent on WhatsApp :white_check_mark: (approved by <@{approver}>)"
+
+
+# ---- the nightly report ------------------------------------------------------------------------
+
+def report_lines(db: Session, end: datetime) -> list[str]:
+    """One short section for the daily report, once anyone has had a list."""
+    from app.models import Referral
+
+    rows = list(db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.detected_at < end)))
+    if not rows:
+        return []
+    ids = {r.scope_id for r in rows}
+    state = [r.diff.get("list") for r in rows]
+    drafts = [r.diff for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == DRAFT, ChangeLog.detected_at < end))]
+    family = [d for d in drafts if d.get("what") == "family"]
+    opens = sum(1 for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == "ref_visit",
+                                                              ChangeLog.detected_at < end)) if r.scope_id in ids)
+    joined = sum(1 for r in db.scalars(select(Referral)) if r.referrer_id in ids)
+    waiting = sum(1 for d in drafts if not d.get("sent_by"))
+    return ["*🎁 Christmas lists for new sign-ups* _(from Tue 22 Dec)_",
+            f"• Signed up: {len(rows)}  ·  got their road's list: *{state.count('sent')}*"
+            + (f"  ·  waiting for a ✅: *{waiting}*" if waiting else ""),
+            f"• Family lists: {len(family)} looked up, {sum(1 for d in family if d.get('sent_by'))} sent",
+            f"• Their links: {opens} opened, *{joined}* joined", ""]

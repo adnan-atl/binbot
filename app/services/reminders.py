@@ -458,17 +458,29 @@ def xmas_messages(db: Session, user: User, arm: str, segment: str, today: date) 
     return out + [("xmas_signoff", xmas_signoff(today))]
 
 
-def _send_all(db: Session, phone: str, msgs: list[tuple[str, str]]) -> None:
+def _send_all(db: Session, phone: str, msgs: list[tuple[str, str]]) -> list[str]:
+    """Send each in turn. Returns the errors, if any. The Christmas list goes without a link card:
+    it's the dates people pass on, not a picture of Binjamin (services/xmas_lists.py)."""
     import time as _time
 
+    errors = []
     for kind, text in msgs:
         if get_provider().name == "meta":
             _time.sleep(0.7)  # keep them in order
-        send_message(db, phone, text, kind=kind)
+        row = send_message(db, phone, text, kind=kind, **({"preview": False} if kind == "xmas_list" else {}))
+        if row.error:
+            errors.append(row.error)
+    return errors
 
 
 def xmas_after_done(db: Session, user: User, phone: str, today: date) -> None:
-    """After the 'Nice one' reply: prompt and post (prompt arm, once), then the sign-off."""
+    """After the 'Nice one' reply: prompt and post (prompt arm, once), then the sign-off. Someone
+    who signed up over Christmas had their road's list in the welcome, so they're not in the test."""
+    from app.services import xmas_lists
+
+    if xmas_lists.row_for(db, user) is not None:
+        _send_all(db, phone, [("xmas_signoff", xmas_signoff(today))])
+        return
     row = _xmas_arm(db, user)
     d = dict(row.diff or {})
     arm = d.get("arm", "control")
@@ -483,12 +495,14 @@ def xmas_after_done(db: Session, user: User, phone: str, today: date) -> None:
 
 
 def xmas_preview(user: User, rest: str) -> "Reply | None":
-    """XMAS PREVIEW [STREET|FAMILY|CONTROL] [AFTER], team numbers only: the same messages, now,
+    """XMAS PREVIEW [STREET|FAMILY|CONTROL|LIST] [AFTER], team numbers only: the same messages, now,
     without touching the test (no ChangeLog row, nothing counted)."""
     allowed = {p.strip() for p in get_settings().xmas_preview_phones.split(",") if p.strip()}
     if not user.phone_e164 or user.phone_e164 not in allowed:
         return None
     words = rest.split()
+    if "LIST" in words:  # what someone signing up over Christmas gets, for this home
+        return Reply("New sign-ups get this at the end of the welcome:", xmas_preview=("list", "", None))
     arm = "control" if "CONTROL" in words else "prompt"
     segment = "family" if "FAMILY" in words else "street"
     day = date(2026, 12, 28) if "AFTER" in words else date(2026, 12, 20)
@@ -832,8 +846,10 @@ def send_welcome(db: Session, phone: str, user: User, via: str = "website") -> s
         if real:
             time.sleep(0.7)
         send_message(db, phone, note, kind="welcome_more")
+    from app.services import inbox as _inbox, xmas_lists
+
+    xmas_lists.end_welcome(db, user, phone)  # over Christmas: their road's bin days to pass on
     db.flush()
-    from app.services import inbox as _inbox
 
     _inbox.announce_signup(db, user, via)  # every sign-up gets one welcome: the Slack tracker
     analytics.track(user, "reminders_switched_on", via=via, mode=user.reminder_mode.value,
@@ -1674,6 +1690,11 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
         return erase
     if OPT_OUT_RE.fullmatch(text.strip()):
         text = "STOP"  # every way of saying stop works, as WhatsApp expects
+    from app.services import xmas_lists
+
+    family = xmas_lists.handle(db, user, phone, text)  # "Send me their postcode"
+    if family is not None:
+        return family
     words = text.strip().upper().split()
     cmd = words[0] if words else ""
     last = db.scalar(
@@ -1775,7 +1796,8 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
                list_button=reply.list_button, sections=reply.sections)
     if reply.xmas_preview:
         arm, segment, day = reply.xmas_preview
-        _send_all(db, phone, [(k, t) for k, t in xmas_messages(db, user, arm, segment, day)])
+        _send_all(db, phone, xmas_lists.preview(db, user) if arm == "list"
+                  else xmas_messages(db, user, arm, segment, day))
     if reply.share:
         analytics.track(user, "share_message_sent", trigger="asked")
         real = get_provider().name == "meta"

@@ -32,7 +32,7 @@ class MessageProvider(Protocol):
 class StubProvider:
     name = "stub"
 
-    def send(self, to_phone: str, body: str) -> SendResult:
+    def send(self, to_phone: str, body: str, preview: bool = True) -> SendResult:
         log.info("[stub whatsapp] -> %s: %s", to_phone, body)
         return SendResult(ok=True, message_id="stub")
 
@@ -68,10 +68,10 @@ class MetaProvider:
             return SendResult(ok=False, error=r.text[:300])
         return SendResult(ok=True, message_id=(r.json().get("messages") or [{}])[0].get("id"))
 
-    def send(self, to_phone: str, body: str) -> SendResult:
+    def send(self, to_phone: str, body: str, preview: bool = True) -> SendResult:
         """Free text: only delivered inside the 24-hour window after the user's last message."""
         # A link in the text gets WhatsApp's preview card (Binjamin's picture for binjamin.uk links)
-        text = {"body": body, **({"preview_url": True} if "https://" in body else {})}
+        text = {"body": body, **({"preview_url": True} if preview and "https://" in body else {})}
         return self._post({"to": to_phone.lstrip("+"), "type": "text", "text": text})
 
     def send_template(self, to_phone: str, name: str, lang: str, body_params: list[str],
@@ -192,10 +192,11 @@ def get_provider() -> MessageProvider:
     return {"meta": MetaProvider}.get(name, StubProvider)()
 
 
-def send_message(db: Session, to_phone: str, body: str, kind: str) -> Outbox:
-    """Send and record. Every message lands in `outbox` regardless of provider."""
+def send_message(db: Session, to_phone: str, body: str, kind: str, preview: bool = True) -> Outbox:
+    """Send and record. Every message lands in `outbox` regardless of provider. preview=False: no
+    picture card under a link."""
     p = get_provider()
-    res = p.send(to_phone, body)
+    res = p.send(to_phone, body) if preview else p.send(to_phone, body, preview=False)
     row = Outbox(to_phone=to_phone, body=body, kind=kind, provider=p.name,
                  provider_message_id=res.message_id, error=res.error)
     db.add(row)

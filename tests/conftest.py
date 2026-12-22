@@ -52,3 +52,14 @@ def midday(monkeypatch):
             return n.replace(hour=12, minute=0, second=0, microsecond=0)
 
     monkeypatch.setattr(reminders, "datetime", Midday)
+
+
+@pytest.fixture(autouse=True)
+def _no_christmas_lists(monkeypatch):
+    """22-31 Dec the welcome ends with the road's Christmas bins (services/xmas_lists.py). Every
+    other test is about an ordinary day, whatever day it's run on."""
+    from datetime import date
+
+    from app.services import xmas_lists
+
+    monkeypatch.setattr(xmas_lists, "_today", lambda: date(2026, 12, 10))

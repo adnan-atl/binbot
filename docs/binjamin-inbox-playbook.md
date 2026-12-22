@@ -41,6 +41,19 @@ When tagged, draft one reply as Binjamin, using the context in the first post of
 - No promises about council services (missed collections, bulky waste, new bins): those are the
   council's. Point them to the council.
 
+## Christmas bin lists (22 Dec to 3 Jan)
+
+New sign-ups end their welcome with their road's Christmas bins, ready to pass on, and an offer to do
+a relative's too. Two kinds of post land in the resident's thread as a result:
+
+- **Ready to send: bins for …** is a finished list. Read the notes on it, check the dates against
+  the council's Christmas page, then ✅ that post and it goes exactly as shown. To change anything,
+  write the whole reply in the thread and ✅ that instead.
+- **No list yet for …** means the council couldn't be read. Look the dates up, write the reply in
+  the thread (the last line to use is in the post) and ✅ it.
+
+Someone waiting on a relative's bins comes first. Never fill in a date the council doesn't publish.
+
 ## Common questions
 
 | They ask | Reply along these lines |

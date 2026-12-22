@@ -165,7 +165,8 @@ def post(db: Session, phone: str, text: str, reason: str = "unrecognised") -> No
 
 
 _LABEL = {"unrecognised": "New message", "human": ":rotating_light: Wants a person",
-          "wrong_day": "Wrong collection day", "signup": "Message during sign-up"}
+          "wrong_day": "Wrong collection day", "signup": "Message during sign-up",
+          "family": "Wants the bins for family", "xmas_list": "New sign-up"}
 
 
 def _post(phone: str, text: str, reason: str) -> None:
@@ -554,6 +555,12 @@ def _approve(channel: str, ts: str, approver: str) -> None:
         if said is not None:
             if said:
                 _say(channel, ts, said)
+            return
+        from app.services import xmas_lists  # a Christmas list, checked and ready to go
+        draft = xmas_lists.approve(db, ts, approver)
+        if draft is not None:
+            if draft[1]:
+                _say(channel, draft[0], draft[1])
             return
         found = _get("conversations.replies", channel=channel, ts=ts, limit=1, inclusive="true")
         msgs = found.get("messages") or []

@@ -1,0 +1,324 @@
+"""Christmas bin lists: the road's dates at the end of the welcome, and a family postcode answered
+from Slack. A list only goes out by itself when every date in it can be trusted."""
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.models import ChangeLog, CollectionEvent, InboxReply, Outbox, Snapshot, User
+from app.services import geo, schedule, xmas_lists as X
+from app.services import reminders as R
+from tests.test_inbox import PHONE, _on, react, say, slack  # noqa: F401
+
+TODAY = date(2026, 12, 22)
+
+
+@pytest.fixture
+def xmas(monkeypatch):
+    """Tuesday 22 December 2026, for the lists and for the calendar behind them."""
+    class Day(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 22)
+
+    monkeypatch.setattr(X, "_today", lambda: TODAY)
+    monkeypatch.setattr(R, "_today_london", lambda: TODAY)
+    monkeypatch.setattr(R, "date", Day)
+
+
+def _d(m, d):
+    return date(2027 if m == 1 else 2026, m, d)
+
+
+GOOD = {"recycling": [_d(12, 23), _d(1, 7), _d(1, 20), date(2027, 2, 3)],
+        "general": [_d(12, 31), _d(1, 13), _d(1, 27)]}
+
+
+def _calendar(monkeypatch, dates=GOOD):
+    """What the resident's own bins look like when the welcome goes out."""
+    days = {}
+    for cat, ds in dates.items():
+        for d in ds:
+            days.setdefault(d, []).append({"label": {"recycling": "Blue bin", "general": "Black bin",
+                                                     "garden": "Garden waste"}[cat], "category": cat,
+                                           "colour": {"recycling": "blue", "general": "black", "garden": None}[cat]})
+    monkeypatch.setattr(X, "own_days", lambda db, user: dict(sorted(days.items())))
+
+
+def _trust(monkeypatch, on=True):
+    from app.services.demo import demo_postcode
+
+    gss = demo_postcode("E8 3PB").gss_code
+    monkeypatch.setattr(X, "SHOWS_CHRISTMAS", {gss} if on else set())
+
+
+def _sent(db, *kinds):
+    db.expire_all()
+    return [o.body for o in db.scalars(select(Outbox).where(Outbox.kind.in_(kinds)).order_by(Outbox.created_at))]
+
+
+def _row(db):
+    db.expire_all()
+    return db.scalar(select(ChangeLog).where(ChangeLog.kind == X.GOT))
+
+
+# ---- the welcome -------------------------------------------------------------------------------
+
+def test_the_welcome_ends_with_the_roads_bins_then_the_family_line(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch), _calendar(monkeypatch)
+    uid = _on(client)
+    code = db.get(User, uid).referral_code
+    kinds = [o.kind for o in db.scalars(select(Outbox).order_by(Outbox.created_at))]
+    assert kinds[0] == "welcome" and kinds[-3:] == ["xmas_list", "xmas_list", "xmas_family"]
+    intro, bins = _sent(db, "xmas_list")
+    assert intro == ("While I was there I wrote down the whole road's Christmas bins. Pop them in the street "
+                     "chat, someone always asks.")
+    assert bins.splitlines() == [
+        "*Elm Road bins over Christmas*", "Wed 23 Dec: \U0001F535 Blue bin", "Thu 31 Dec: \u26AB Black bin",
+        "Thu 7 Jan: \U0001F535 Blue bin", "", f"\U0001F3A9 Courtesy of Binny: http://localhost:8000/r/{code}"]
+    assert "12" not in bins.splitlines()[0]  # the road, never the house
+    assert _sent(db, "xmas_family") == ["Off to family for Christmas? Send me their postcode and I'll do their bins too."]
+    assert _row(db).diff == {"list": "sent"} and slack.posts == []
+    assert db.get(User, uid).share_nudged_at is not None  # no Sunday share message on top
+
+
+def test_after_christmas_day_it_says_holidays(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch), _calendar(monkeypatch)
+    monkeypatch.setattr(X, "_today", lambda: date(2026, 12, 28))
+    _on(client)
+    intro, bins = _sent(db, "xmas_list")
+    assert "holiday bins" in intro and bins.startswith("*Elm Road bins over the holidays*\nThu 31 Dec")
+    assert _sent(db, "xmas_family")[0].startswith("Got family somewhere else?")
+
+
+@pytest.mark.parametrize("day", [date(2026, 12, 21), date(2027, 1, 1), date(2027, 12, 24)])
+def test_nothing_extra_outside_the_window(client, db, slack, monkeypatch, day):
+    monkeypatch.setattr(X, "_today", lambda: day)
+    _on(client)
+    assert _sent(db, "xmas_list", "xmas_family") == [] and _row(db) is None
+
+
+@pytest.mark.parametrize("dates, why", [
+    ({"recycling": [_d(12, 25), _d(1, 8), _d(1, 22)]}, "a collection on Fri 25 Dec"),
+    ({"recycling": [_d(1, 1), _d(1, 15), _d(1, 29)]}, "a collection on Fri 1 Jan"),
+    ({"recycling": [_d(12, 23)]}, "Blue bin: only one date is published (Wed 23 Dec)"),
+    ({"recycling": [_d(12, 23), _d(12, 30)]}, "Blue bin: the dates stop at Wed 30 Dec"),
+])
+def test_a_list_that_might_be_wrong_waits_for_a_tick(client, db, slack, xmas, monkeypatch, dates, why):
+    _trust(monkeypatch), _calendar(monkeypatch, dates)
+    uid = _on(client)
+    assert _sent(db, "xmas_list") == [] and len(_sent(db, "xmas_family")) == 1
+    card, draft = slack.posts
+    assert card["text"].startswith("*New sign-up*") and draft["thread_ts"] == card["ts"]
+    assert why in draft["text"] and "Christmas bin dates>" in draft["text"]
+    assert _row(db).diff == {"list": "waiting"} and db.get(User, uid).share_nudged_at is None
+
+
+def test_a_council_we_havent_seen_christmas_changes_from_waits_too_and_a_tick_sends_it_once(
+        client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch, False), _calendar(monkeypatch)
+    uid = _on(client)
+    draft = slack.posts[1]
+    assert "may not include its Christmas changes" in draft["text"]
+    u = db.get(User, uid)
+    u.last_inbound_at = datetime.now(timezone.utc)
+    db.commit()
+    react(draft["ts"]), react(draft["ts"])
+    intro, bins = _sent(db, "xmas_list")
+    assert intro.startswith("I've written down the whole road's Christmas bins.")
+    assert bins.startswith("*Elm Road bins over Christmas*\nWed 23 Dec")
+    assert "> " + bins.splitlines()[1] in draft["text"]  # what they ticked is what went
+    assert slack.posts[-1]["text"].startswith("Sent on WhatsApp") and slack.posts[-1]["thread_ts"] == draft["thread_ts"]
+    assert _row(db).diff["list"] == "sent" and db.scalar(select(InboxReply)).approved_by == "UADNAN"
+
+
+def test_a_busy_day_doesnt_bury_slack_in_street_lists(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch, False), _calendar(monkeypatch)
+    for i in range(X.STREET_DRAFTS_A_DAY):
+        db.add(ChangeLog(scope="user", scope_id=f"u{i}", kind=X.GOT, diff={"list": "waiting"}))
+    db.commit()
+    uid = _on(client)
+    assert slack.posts == [] and len(_sent(db, "xmas_family")) == 1
+    db.expire_all()
+    assert X.row_for(db, db.get(User, uid)).diff == {"list": "none"}
+
+
+def test_a_tick_after_24_hours_says_it_cannot_send(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch, False), _calendar(monkeypatch)
+    uid = _on(client)
+    db.get(User, uid).last_inbound_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    db.commit()
+    react(slack.posts[1]["ts"])
+    assert _sent(db, "xmas_list") == [] and "more than 24 hours" in slack.posts[-1]["text"]
+
+
+def test_days_they_typed_in_themselves_are_checked_first(client, db, slack, xmas, monkeypatch):
+    from app.models import UserBinSetting
+
+    _trust(monkeypatch), _calendar(monkeypatch)
+    uid = _on(client)
+    b = db.scalar(select(UserBinSetting).where(UserBinSetting.user_id == uid))
+    b.override_rule = {"freq": "weekly", "days": ["WED"]}
+    db.commit()
+    u = db.get(User, uid)
+    assert X.problems(db, X.own_days(db, u), u.property.council, None, TODAY, u) == [
+        "They typed in or changed some of the days themselves."]
+
+
+def test_a_failure_never_costs_them_the_welcome(client, db, slack, xmas, monkeypatch):
+    monkeypatch.setattr(X, "own_days", lambda *a: 1 / 0)
+    uid = _on(client)
+    assert _sent(db, "welcome") and _sent(db, "xmas_list", "xmas_family") == []
+    assert db.get(User, uid).status.value == "active"
+
+
+def test_no_slack_no_family_line(client, db, xmas, monkeypatch):
+    _trust(monkeypatch), _calendar(monkeypatch)
+    _on(client)
+    assert len(_sent(db, "xmas_list")) == 2 and _sent(db, "xmas_family") == []
+
+
+def test_they_are_not_in_the_christmas_share_test(client, db, slack, xmas, monkeypatch):
+    from tests.test_share_nudge import _send_first
+
+    _trust(monkeypatch), _calendar(monkeypatch)
+    uid = _on(client)
+    _send_first(db, uid)
+    assert say(client, "DONE") == "Nice one \U0001F44D"
+    assert _sent(db, "xmas_signoff") == ["Enjoy Christmas, I've got the bin days covered \U0001F384"]
+    assert _sent(db, "xmas_share", "share") == []
+    assert db.scalar(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)) is None
+
+
+# ---- a family postcode -------------------------------------------------------------------------
+
+def _round(db, postcode="E8 4QA"):
+    """The family's round already has a calendar."""
+    p = schedule.resolve_property(db, postcode, "99", "3", "3, MILL LANE, LONDON, " + postcode)
+    snap = Snapshot(round_key=p.round_key, council_id=p.council_id, content_hash="x", raw={})
+    db.add(snap)
+    db.flush()
+    bt = schedule.get_or_create_bin_type(db, p.council, "Green bin")
+    for d in (_d(12, 24), _d(1, 2), _d(1, 14)):
+        db.add(CollectionEvent(round_key=p.round_key, bin_type_id=bt.id, date=d, snapshot_id=snap.id))
+    db.commit()
+    return p
+
+
+@pytest.fixture
+def family(client, db, slack, xmas, monkeypatch):
+    _trust(monkeypatch), _calendar(monkeypatch)
+    uid = _on(client)
+    monkeypatch.setattr(geo, "lookup_addresses", lambda pc, paid_ok=True: [
+        geo.AddressHit("99", f"3, MILL LANE, LONDON, {pc}", "3"), geo.AddressHit("98", f"5, MILL LANE, LONDON, {pc}", "5")])
+    db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
+    db.commit()
+    return uid
+
+
+@pytest.mark.parametrize("text", ["E8 4QA", "e84qa", "Mum is at E8 4QA please!", "When are the bins at E8 4QA?"])
+def test_a_postcode_gets_on_it_and_a_draft_in_slack(client, db, slack, family, text):
+    _round(db)
+    assert say(client, text) == "On it. Give me a little while."
+    card, draft = slack.posts
+    assert card["text"].startswith("*Wants the bins for family*") and text in card["text"]
+    assert draft["text"].startswith("*Ready to send: bins for Mill Lane, E8 ")
+    assert "> *Mill Lane bins over Christmas*" in draft["text"] and "> Thu 24 Dec: \U0001F7E2 Green bin" in draft["text"]
+    react(draft["ts"])
+    intro, bins = _sent(db, "xmas_list")[-2:]
+    assert intro == "Here you go. One for whoever's on bin duty."
+    code = db.get(User, family).referral_code
+    assert bins.endswith(f"\U0001F3A9 Courtesy of Binny: http://localhost:8000/r/{code}")
+
+
+def test_a_council_that_doesnt_answer_goes_to_a_person_with_what_they_need(client, db, slack, family, monkeypatch):
+    from app.adapters.base import AdapterError
+
+    monkeypatch.setattr(schedule, "fetch_collections", lambda c, p: (_ for _ in ()).throw(AdapterError("down")))
+    assert say(client, "E8 4QA") == X.ON_IT
+    last = slack.posts[-1]["text"]
+    assert last.startswith("*No list yet for E8") and "didn't answer" in last and "/r/" in last
+    assert _sent(db, "xmas_list")[2:] == []
+
+
+def test_yes_asks_for_the_postcode_but_only_straight_after_the_offer(client, db, slack, family):
+    assert say(client, "Yes please!") == "Lovely. What's their postcode?"
+    assert say(client, "yes") != "Lovely. What's their postcode?"
+
+
+def test_a_postcode_that_doesnt_exist(client, db, slack, family, monkeypatch):
+    monkeypatch.setattr(geo, "lookup_postcode", lambda pc: (_ for _ in ()).throw(geo.BadPostcode(pc)))
+    assert say(client, "ZZ9 9ZZ") == X.BAD_POSTCODE and slack.posts == []
+
+
+@pytest.mark.parametrize("text", ["E8 3PB", "I've moved to E8 4QA", "my postcode is E8 4QA", "remind me at w10 4pm"])
+def test_their_own_postcode_or_a_move_isnt_a_family_request(client, db, family, text):
+    assert X.handle(db, db.get(User, family), PHONE, text) is None
+
+
+def test_people_who_werent_offered_it_get_the_usual_handling(client, db, slack, monkeypatch):
+    uid = _on(client)
+    monkeypatch.setattr(X, "_today", lambda: TODAY)
+    assert X.handle(db, db.get(User, uid), PHONE, "E8 4QA") is None
+
+
+# ---- words -------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("line, name", [
+    ("12, ELM ROAD, LONDON, E8 3PB", "Elm Road"),
+    ("12 Church Street, Malmesbury, SN16 0AA", "Church Street"),
+    ("FLAT 3, 28 STANLEY ROAD, MANCHESTER, M16 9QF", "Stanley Road"),
+    ("Flat 14B, Kings Court, 5 High Street, Camden, NW1 8AA", "High Street"),
+    ("Flat 2, Kings Court, London, NW1 8AA", "Kings Court"),
+    ("ROSE COTTAGE, ST JOHN'S LANE, BATH, BA1 1AA", "St John's Lane"),
+    ("7, THE SHAMBLES, YORK, YO1 7LZ", "The Shambles"),
+    ("12A, ELM GROVE, HOVE", "Elm Grove"), ("4-6 Mill Lane, Bath", "Mill Lane"),
+    ("MANOR FARM, CHIPPENHAM, SN14 6AA", None), ("Park Farm, Bath", None), ("", None), (None, None)])
+def test_the_road_never_the_house(line, name):
+    assert X.road(line) == name
+
+
+def test_without_a_road_name_it_still_reads(db):
+    assert X.street_intro(None, TODAY) == ("While I was there I wrote down the neighbours' Christmas bins. Pop "
+                                           "them in the street chat, someone always asks.")
+
+
+def test_the_list_goes_without_a_link_card(monkeypatch):
+    from app.providers.messaging import MetaProvider
+
+    seen = []
+    monkeypatch.setattr(MetaProvider, "_post", lambda self, payload: seen.append(payload["text"]))
+    MetaProvider().send("+44", "https://binjamin.uk/r/x", preview=False)
+    MetaProvider().send("+44", "https://binjamin.uk/r/x")
+    assert "preview_url" not in seen[0] and seen[1]["preview_url"] is True
+
+
+def test_the_nightly_report_counts_them(client, db, slack, family):
+    _round(db)
+    say(client, "E8 4QA")
+    end = datetime.now(timezone.utc) + timedelta(minutes=1)
+    db.expire_all()
+    lines = X.report_lines(db, end)
+    assert "got their road's list: *1*" in lines[1] and "waiting for a \u2705: *1*" in lines[1]
+    assert lines[2] == "\u2022 Family lists: 1 looked up, 0 sent"
+
+
+def test_team_preview(client, db, slack, xmas, monkeypatch):
+    from app.core.config import get_settings
+
+    _calendar(monkeypatch)
+    _on(client)
+    before = len(_sent(db, "xmas_list"))
+    monkeypatch.setattr(get_settings(), "xmas_preview_phones", PHONE)
+    assert say(client, "xmas preview list").startswith("New sign-ups get this")
+    assert len(_sent(db, "xmas_list")) == before + 2
+
+
+def test_deleting_the_account_forgets_the_drafts(client, db, slack, family):
+    _round(db)
+    say(client, "E8 4QA")
+    say(client, "DELETE YES")
+    db.expire_all()
+    assert db.scalars(select(ChangeLog).where(ChangeLog.kind.in_((X.GOT, X.DRAFT)))).all() == []
+
+
