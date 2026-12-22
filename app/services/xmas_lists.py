@@ -362,7 +362,7 @@ def corrected(db: Session, user: User, text: str) -> None:
     """Someone put a waiting street list right by hand and ticked that: the draft is done with, and
     the family question follows. Any other reply to the resident changes nothing."""
     got = row_for(db, user)
-    if got is None or (got.diff or {}).get("list") != "waiting" or not _LIST_RE.search(text or ""):
+    if got is None or (got.diff or {}).get("list") != "waiting" or not _LIST_RE.search(re.sub(r"[*_~]", "", text or "")):  # Slack's bold or italics
         return
     got.diff = {**got.diff, "list": "sent"}
     user.share_nudged_at = datetime.now(timezone.utc)

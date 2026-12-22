@@ -9,6 +9,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 
+import certifi
 import httpx
 from bs4 import BeautifulSoup
 
@@ -380,6 +381,45 @@ COTSWOLD_FLOW = "WebFormAlloyWasteCollectionEnquiry"
 _APP = "siteforce:communityApp"
 
 
+def _cotswold_tls():
+    """Since 22 Dec 2026 Cotswold's site leaves out the middle certificate of its chain. Browsers
+    fetch it themselves; we carry it. The chain is still checked right up to a trusted root."""
+    import ssl
+    from pathlib import Path
+
+    ctx = ssl.create_default_context(cafile=certifi.where())
+    ctx.verify_flags &= ~ssl.VERIFY_X509_PARTIAL_CHAIN
+    ctx.load_verify_locations(cafile=str(Path(__file__).resolve().parent.parent / "data" / "globalsign_rsa_ov_2018.pem"))
+    return ctx
+
+
+def _cotswold_flow(http: httpx.Client, ctx: dict, base: str, client_code: str, uprn: str | None = None) -> dict:
+    """Start the form. With a UPRN it goes straight to that home's dates, like the page's bookmark."""
+    import json
+
+    args = [("vClientCode", client_code)] + ([("vUPRN", uprn)] if uprn else [])
+    return _aura(http, ctx, "aura://FlowRuntimeConnectController/ACTION$startFlow", {
+        "flowDevName": COTSWOLD_FLOW, "enableTrace": False, "enableRollbackMode": False,
+        "debugAsUserId": "", "useLatestSubflow": False, "isBuilderDebug": False,
+        "arguments": json.dumps([{"name": n, "type": "String", "supportsRecordId": False, "value": v}
+                                 for n, v in args])}, base).get("response") or {}
+
+
+def _cotswold_go(http: httpx.Client, ctx: dict, base: str, resp: dict, action: str, fields: list) -> dict:
+    """Press on (action), then CONTINUE_AFTER_COMMIT for as long as the form is still working."""
+    for _ in range(6):
+        out = _aura(http, ctx, "aura://FlowRuntimeConnectController/ACTION$navigateFlow", {
+            "request": {"action": action, "serializedState": resp.get("serializedEncodedState"), "fields": fields,
+                        "uiElementVisited": True, "enableTrace": False, "lcErrors": {}, "isBuilderDebug": False}}, base)
+        resp = out.get("response") or {}
+        if resp.get("interviewStatus") == "Error":
+            raise AdapterError("cotswold: the council's form returned an error for this address")
+        if resp.get("interviewStatus") != "NEEDS_COMMIT":
+            break
+        action, fields = "CONTINUE_AFTER_COMMIT", []
+    return resp
+
+
 def _cotswold_context(http: httpx.Client, base: str = COTSWOLD) -> dict:
     """The page's Aura context (framework id + app version), read from its HTML."""
     html = http.get(base + COTSWOLD_PAGE).text
@@ -467,16 +507,11 @@ def cotswold_direct(lookup: LookupInput, *, client: httpx.Client | None = None,
     house = lookup.house_number or (lookup.address_line or "").split(",")[0] or None
     if not house:
         raise MissingInput("house_number")
-    http = client or httpx.Client(headers={"User-Agent": UA}, timeout=30, follow_redirects=True)
+    http = client or httpx.Client(headers={"User-Agent": UA}, timeout=30, follow_redirects=True,
+                                  verify=_cotswold_tls())
     try:
         ctx = _cotswold_context(http, base)
-        started = _aura(http, ctx, "aura://FlowRuntimeConnectController/ACTION$startFlow", {
-            "flowDevName": COTSWOLD_FLOW, "enableTrace": False, "enableRollbackMode": False,
-            "debugAsUserId": "", "useLatestSubflow": False, "isBuilderDebug": False,
-            "arguments": json.dumps([{"name": "vClientCode", "type": "String",
-                                      "supportsRecordId": False, "value": client_code}])},
-                        base)
-        state = (started.get("response") or {}).get("serializedEncodedState")
+        started = _cotswold_flow(http, ctx, base, client_code)
         record = None
         for q in (f"{house} {lookup.postcode}", lookup.postcode):
             found = _aura(http, ctx, "aura://LookupController/ACTION$lookup", {
@@ -497,19 +532,16 @@ def cotswold_direct(lookup: LookupInput, *, client: httpx.Client | None = None,
                   {"field": "Property.recordId", "value": rid, "isVisible": True},
                   {"field": "Property.recordIds", "value": [rid], "isVisible": True},
                   {"field": "Property.recordName", "value": rname, "isVisible": True}]
-        action, resp = "NEXT", {}
-        for _ in range(6):  # NEXT, then CONTINUE_AFTER_COMMIT until the result screen
-            out = _aura(http, ctx, "aura://FlowRuntimeConnectController/ACTION$navigateFlow", {
-                "request": {"action": action, "serializedState": state, "fields": fields,
-                            "uiElementVisited": True, "enableTrace": False, "lcErrors": {},
-                            "isBuilderDebug": False}}, base)
-            resp = out.get("response") or {}
-            status = resp.get("interviewStatus")
-            if status == "Error":
-                raise AdapterError("cotswold: the council's form returned an error for this address")
-            if status != "NEEDS_COMMIT":
-                break
-            state, action, fields = resp.get("serializedEncodedState"), "CONTINUE_AFTER_COMMIT", []
+        resp = _cotswold_go(http, ctx, base, started, "NEXT", fields)
+        if _find_value(resp, "dataJson") is None:
+            # Forest of Dean (Dec 2026) then sends you to a second page, which starts the form again
+            # with the home's UPRN. Without this every address came back as "no collections".
+            home = next((o.get("value") for o in resp.get("outputVariables") or []
+                         if o.get("name") == "vProperty" and isinstance(o.get("value"), dict)), None) or {}
+            if uprn := home.get("UPRNString__c"):
+                resp = _cotswold_flow(http, ctx, base, client_code, str(uprn))
+                if resp.get("interviewStatus") == "NEEDS_COMMIT":
+                    resp = _cotswold_go(http, ctx, base, resp, "CONTINUE_AFTER_COMMIT", [])
         rows = json.loads(_find_value(resp, "dataJson") or "[]")
     except httpx.HTTPError as e:
         raise AdapterError(f"{base.removeprefix('https://')}: {e}") from e

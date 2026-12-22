@@ -185,3 +185,47 @@ def test_forest_of_dean_uses_its_own_site_and_client_code():
 
 def test_gosport_is_not_a_backup_for_stroud():
     assert "GosportBoroughCouncil" not in [s.module for s in candidates("E07000082", "Stroud")]
+
+
+def test_forest_of_dean_sends_you_on_to_a_second_page():
+    """22 Dec 2026: picking the home only gives a redirect; its dates come from starting the form
+    again with the UPRN. Every address looked as if it had no collections."""
+    from app.adapters.overrides import forest_of_dean_direct
+
+    started = []
+
+    def handler(req: httpx.Request):
+        if req.method == "GET":
+            return httpx.Response(200, text=PAGE)
+        action = json.loads(parse_qs(req.content.decode())["message"][0])["actions"][0]
+        name, params = action["descriptor"].rsplit("$", 1)[-1], action["params"]
+        if name == "startFlow":
+            args = {a["name"]: a["value"] for a in json.loads(params["arguments"])}
+            started.append(args)
+            rv = {"response": {"interviewStatus": "NEEDS_COMMIT" if "vUPRN" in args else "STARTED",
+                               "serializedEncodedState": "S" + args.get("vUPRN", "")}}
+        elif name == "lookup":
+            rv = {"lookupResults": {"Property__c": {"records": [REC]}}}
+        elif params["request"]["action"] == "NEXT":
+            rv = {"response": {"interviewStatus": "STARTED", "locationName": "RefreshWithUPRN", "outputVariables": [
+                {"name": "vProperty", "value": {"Id": "a0K1", "UPRNString__c": "100"}}]}}
+        else:
+            assert params["request"]["serializedState"] == "S100"
+            rv = {"response": {"interviewStatus": "STARTED", "fields": [{"name": "dataJson", "value": json.dumps(
+                [{"col1": "Blue Bag", "col2": "Mon, 28 December"}])}]}}
+        return httpx.Response(200, text="while(1);" + json.dumps({"actions": [{"state": "SUCCESS", "returnValue": rv}]}))
+
+    items = forest_of_dean_direct(LookupInput(postcode="GL8 8AQ", house_number="26"), today=date(2026, 12, 22),
+                                  client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert [(i.label, i.date) for i in items] == [("Blue Bag", date(2026, 12, 28))]
+    assert started == [{"vClientCode": "FOD"}, {"vClientCode": "FOD", "vUPRN": "100"}]
+
+
+def test_cotswolds_missing_certificate_is_carried_not_ignored():
+    import ssl
+
+    from app.adapters.overrides import _cotswold_tls
+
+    ctx = _cotswold_tls()
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+    assert any("GlobalSign RSA OV SSL CA 2018" in str(c["subject"]) for c in ctx.get_ca_certs())

@@ -240,7 +240,7 @@ def test_a_list_put_right_by_hand_brings_the_family_question_too(client, db, sla
     db.commit()
     react(slack.human_reply(draft["thread_ts"], "Hello! Two minutes."))
     assert _sent(db, "xmas_list", "xmas_family") == []
-    react(slack.human_reply(draft["thread_ts"], "*Elm Road bins over Christmas*\nTue 29 Dec: Blue bin"))
+    react(slack.human_reply(draft["thread_ts"], "_Elm Road bins over Christmas_\nTue 29 Dec: Blue bin"))  # pasted into Slack
     assert len(_sent(db, "team_reply")) == 2 and len(_sent(db, "xmas_family")) == 1
     assert _row(db).diff["list"] == "sent"
 
