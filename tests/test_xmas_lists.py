@@ -128,24 +128,49 @@ def test_a_list_that_isnt_confirmed_is_never_put_up_for_a_tick(client, db, slack
     assert _row(db).diff == {"list": "none"} and db.get(User, uid).share_nudged_at is None
 
 
-@pytest.mark.parametrize("dates, last", [
-    ({"recycling": [_d(12, 23)], "general": [_d(12, 30)]}, "Wed 30 Dec: \u26AB Black bin"),
-    ({"recycling": [_d(12, 23), _d(12, 30)]}, "Wed 30 Dec: \U0001F535 Blue bin"),
+@pytest.mark.parametrize("dates, last, said, title", [
+    ({"recycling": [_d(12, 23)], "general": [_d(12, 30)]}, "Wed 30 Dec: \u26AB Black bin",
+     "Christmas bins so far", "*Elm Road bins over Christmas, so far*"),
+    ({"recycling": [_d(12, 23), _d(12, 30)]}, "Wed 30 Dec: \U0001F535 Blue bin",
+     "Christmas bins so far", "*Elm Road bins over Christmas, so far*"),
+    ({"recycling": [_d(12, 24)], "general": [_d(12, 24)]}, "Thu 24 Dec: \U0001F535 Blue bin and \u26AB Black bin",
+     "Christmas Eve bins", "*Elm Road bins on Christmas Eve*"),
 ])
-def test_a_council_that_only_publishes_the_next_date_gets_a_next_bins_card(
-        client, db, slack, xmas, monkeypatch, dates, last):
+def test_a_council_that_only_publishes_the_next_date_gets_a_card_that_says_so(
+        client, db, slack, xmas, monkeypatch, dates, last, said, title):
     _trust(monkeypatch), _calendar(monkeypatch, dates)
     uid = _on(client)
     draft = slack.posts[1]
-    assert draft["text"].startswith("*Ready to send") and "just their next bins" in draft["text"]
+    assert draft["text"].startswith("*Ready to send") and "what's out so far" in draft["text"]
     db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
     db.commit()
     _aged(db)
     react(draft["ts"])
     intro, bins = _sent(db, "xmas_list")
-    assert intro.startswith("I've written down the whole road's next bins.")
-    assert bins.splitlines()[0] == "*Next bins on Elm Road*" and last in bins and "Christmas" not in bins
+    assert intro == f"I've written down the whole road's {said}. Pop them in the street chat, someone always asks."
+    assert bins.splitlines()[0] == title and last in bins
     assert len(_sent(db, "xmas_family")) == 1
+
+
+def test_the_so_far_words_after_christmas_and_without_a_road():
+    days = {_d(12, 30): [{"label": "Black bin", "category": "general", "colour": "black"}]}
+    after = date(2026, 12, 28)
+    assert "the whole road's holiday bins so far." in X.street_intro("Elm Road", after, late=True, so_far=days)
+    assert "the neighbours' Christmas bins so far." in X.street_intro(None, TODAY, late=True, so_far=days)
+    # a whole list with only Christmas Eve in it is still the whole list
+    assert "the whole road's Christmas bins." in X.street_intro("Elm Road", TODAY, late=True)
+
+
+@pytest.mark.parametrize("title", [
+    "Elm Road bins over Christmas, so far", "Elm Road bins on Christmas Eve", "Elm Road bins over the holidays, so far",
+    "Next bins on Elm Road", "Elm Road bins over Christmas"])
+def test_a_pasted_list_is_known_by_any_of_its_titles(client, db, slack, xmas, monkeypatch, title):
+    _trust(monkeypatch, False), _calendar(monkeypatch)
+    uid = _on(client)
+    db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
+    db.commit()
+    react(slack.human_reply(slack.posts[1]["thread_ts"], f"*{title}*\nThu 24 Dec: Blue bin"))
+    assert len(_sent(db, "xmas_family")) == 1 and _row(db).diff["list"] == "sent"
 
 
 def test_one_date_from_a_council_we_dont_know_still_isnt_put_up(client, db, slack, xmas, monkeypatch):

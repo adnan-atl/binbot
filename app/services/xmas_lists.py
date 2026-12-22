@@ -7,7 +7,9 @@ one small line at the bottom.
   1. Street: the list follows 5 minutes after sign-up (send_due, every minute in the worker). It
      only goes out by itself when every date in it can be trusted (problems). A council that's new
      to us waits in #binjamin-inbox for a ✅, but only once its dates are confirmed (confident);
-     one that only publishes the next date or two gets "next bins" the same way; otherwise there's no list, just the family question. A ✅ in the first 5 minutes sends it when they're up.
+     one that only publishes the next date or two gets a list that says "so far" the same way.
+     Otherwise there's no list, just the family question. A ✅ in the first 5 minutes sends it
+     when they're up.
   2. Family: "Off to family for Christmas? Send me their postcode". He looks the road up and sends
      the list back, by the same rule: only when every date can be trusted. If not, the postcode
      and the list wait in #binjamin-inbox.
@@ -39,7 +41,7 @@ log = logging.getLogger(__name__)
 FROM, TO = date(2026, 12, 22), date(2026, 12, 31)  # sign-ups on these days get it
 ANSWER_UNTIL = date(2027, 1, 3)  # a family postcode still gets an answer until here
 LAST_DAY = date(2027, 1, 9)  # the list runs to here: New Year moves ripple into that week
-XMAS_DAY, NEW_YEAR = date(2026, 12, 25), date(2027, 1, 1)
+XMAS_EVE, XMAS_DAY, NEW_YEAR = date(2026, 12, 24), date(2026, 12, 25), date(2027, 1, 1)
 
 STREET_AFTER = timedelta(minutes=5)  # Adnan's rule: the street list comes 5 minutes after sign-up
 
@@ -105,13 +107,21 @@ def _day(d: date) -> str:
 
 # ---- the words ---------------------------------------------------------------------------------
 
-def street_intro(road_name: str | None, today: date, late: bool = False, partial: bool = False) -> str:
-    """late: a person had to check it first, so it isn't part of the welcome any more. partial: the
-    council only publishes the next date or two, so it isn't the whole of Christmas."""
-    word = "next" if partial else "Christmas" if today <= XMAS_DAY else "holiday"
+def _just_xmas_eve(days: dict[date, list[dict]] | None, today: date) -> bool:
+    return set(in_window(days or {}, today)) == {XMAS_EVE}
+
+
+def street_intro(road_name: str | None, today: date, late: bool = False,
+                 so_far: dict[date, list[dict]] | None = None) -> str:
+    """late: a person had to check it first, so it isn't part of the welcome any more. so_far: the
+    dates, when the council only publishes the next one or two. It still sounds like Christmas,
+    but never claims to be the whole of it."""
+    bins = "Christmas bins" if today <= XMAS_DAY else "holiday bins"
+    if so_far is not None:
+        bins = "Christmas Eve bins" if _just_xmas_eve(so_far, today) else f"{bins} so far"
     whose = "the whole road's" if road_name else "the neighbours'"
     start = "I've written down" if late else "While I was there I wrote down"
-    return f"{start} {whose} {word} bins. Pop them in the street chat, someone always asks."
+    return f"{start} {whose} {bins}. Pop them in the street chat, someone always asks."
 
 
 def family_line(today: date) -> str:
@@ -122,13 +132,14 @@ def family_line(today: date) -> str:
 
 def list_text(road_name: str | None, days: dict[date, list[dict]], user: User, today: date,
               partial: bool = False) -> str:
-    """The message people pass on: the dates, and one small line saying where they came from."""
+    """The message people pass on: the dates, and one small line saying where they came from.
+    partial: more dates are coming, so the title says "so far" and nobody takes it for all of them."""
     from app.services.reminders import _join, share_link
 
     when = "over Christmas" if today <= XMAS_DAY else "over the holidays"
-    title = f"{road_name} bins {when}" if road_name else f"Bins {when}"
     if partial:
-        title = f"Next bins on {road_name}" if road_name else "Next bins"
+        when = "on Christmas Eve" if _just_xmas_eve(days, today) else f"{when}, so far"
+    title = f"{road_name} bins {when}" if road_name else f"Bins {when}"
     lines = [f"*{title}*"]
     lines += [f"{_day(d)}: {_join([bin_tag(b) for b in bins])}" for d, bins in in_window(days, today).items()]
     return "\n".join(lines) + f"\n\n\U0001F3A9 Courtesy of {get_settings().brand_name}: {share_link(user)}"
@@ -306,7 +317,7 @@ def confident(days: dict[date, list[dict]], council, why: list[str], db: Session
     """Adnan's rule (22 Dec): he only gets something to tick when the dates are confirmed. Two doubts
     are allowed: not having seen this council's changes before, when this calendar or the council's
     notice settles it, and a council that only publishes the next date or two (is_partial): the
-    dates it gives are right, and the list says "next bins"."""
+    dates it gives are right, and the list says "so far"."""
     if council is None or any(_UNSEEN not in w and not is_partial([w]) for w in why):
         return False
     gss = council.gss_code
@@ -320,7 +331,7 @@ _UNSEEN = "may not include its Christmas changes"
 
 
 def is_partial(why: list[str]) -> bool:
-    """The council hasn't published every date up to LAST_DAY, so the list is only the next bins."""
+    """The council hasn't published every date up to LAST_DAY, so the list is only what's out so far."""
     return any("so later ones may be missing" in w for w in why)
 
 
@@ -375,7 +386,7 @@ def corrected(db: Session, user: User, text: str) -> None:
     db.commit()
 
 
-_LIST_RE = re.compile(r"\bbins over (christmas|the holidays|new year)\b|^\W*next bins\b", re.I)
+_LIST_RE = re.compile(r"\bbins (over (christmas|the holidays|new year)|on christmas eve)\b|^\W*next bins\b", re.I)
 
 
 def _waiting_today(db: Session) -> int:
@@ -616,7 +627,7 @@ def _street_draft(user_id: str) -> None:
         inbox._post(user.phone_e164, "Just signed up. Their road's Christmas list is ready to tick.", "xmas_list")
         partial = is_partial(problems(db, days, prop.council, prop.round_key, today, user))
         _post_draft(db, user, "street", f"{name or 'their road'}, {_district(prop.postcode)}", prop.council.name,
-                    [street_intro(name, today, late=True, partial=partial),
+                    [street_intro(name, today, late=True, so_far=days if partial else None),
                      list_text(name, days, user, today, partial=partial)], [],
                     wrong=_wrong(days, prop.council, today), partial=partial)
         if not db.scalar(select(ChangeLog.id).where(ChangeLog.kind == DRAFT, ChangeLog.scope_id == user.id).limit(1)):
@@ -750,7 +761,7 @@ def _post_draft(db: Session, user: User, what: str, where: str, council: str, me
     if why:
         lines += [f"Check it against {_council_link(council)} first:"] + [f"• {w}" for w in why]
     elif partial:
-        lines.append(f"{council} only publishes the next date or two, so this is just their next bins. The dates are confirmed.")
+        lines.append(f"{council} only publishes the next date or two, so this is what's out so far. The dates are confirmed.")
     else:
         lines.append(f"Every date comes from {council}'s own calendar, and its Christmas changes are in it.")
     for m in messages:
