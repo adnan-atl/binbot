@@ -42,6 +42,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
 | `lookup` | a council's lookup is failing for people joining | skill `mend-a-lookup` |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
+| `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
 
 ## Who may do what
 
