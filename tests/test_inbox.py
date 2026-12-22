@@ -32,12 +32,14 @@ class FakeSlack:
         return {"ok": True}
 
     def get(self, method, **params):
-        m = self.history.get(params["ts"])
-        return {"ok": True, "messages": [m] if m else []}
+        if method == "chat.getPermalink":
+            return {"ok": True, "permalink": f"https://slack.test/{params['message_ts']}"}
+        ts = params["ts"]
+        return {"ok": True, "messages": [m for t, m in sorted(self.history.items()) if ts in (t, m.get("thread_ts"))]}
 
     def human_reply(self, thread_ts, text, user="UADNAN", bot_id=None):
         self.n += 1
-        ts = f"200.{self.n:03d}"
+        ts = f"100.{self.n:03d}"
         self.history[ts] = {"ts": ts, "thread_ts": thread_ts, "text": text, "user": user,
                             **({"bot_id": bot_id} if bot_id else {})}
         return ts
@@ -237,28 +239,30 @@ def test_every_sign_up_is_posted_to_the_signups_channel(client, db, slack, monke
         ":tada: New sign-up! That's 2 on Binny.\nHackney · ")
 
 
-def test_a_council_site_that_doesnt_answer_fails_fast_and_pings_the_team(client, db, slack, monkeypatch):
+def test_a_council_site_that_doesnt_answer_fails_fast_and_is_one_job_however_many_it_happens_to(client, db, slack, monkeypatch):
     from app.adapters.base import AdapterError
-    from app.services import schedule, signup
+    from app.services import jobs, schedule, signup
     asked_neighbours = []
     monkeypatch.setattr(schedule, "fetch_collections", lambda council, prop: (_ for _ in ()).throw(
-        AdapterError("glasgow.gov.uk: The read operation timed out")))
+        AdapterError("glasgow.gov.uk: The read operation timed out\nStacktrace:\n#0 0x60fda7cd81a2 <unknown>")))
     monkeypatch.setattr(signup, "rescue_round", lambda db, prop: asked_neighbours.append(1) or False)
-    r = client.post("/api/signup/start", json={"postcode": "e83pb", "uprn": "10000002", "house_number": "12"})
-    assert r.status_code == 200
+    for _ in range(3):
+        r = client.post("/api/signup/start", json={"postcode": "e83pb", "uprn": "10000002", "house_number": "12"})
+        assert r.status_code == 200
     assert not asked_neighbours  # same site for the neighbours: don't wait through it twice more
-    [alert] = [p for p in slack.posts if p["channel"] == "binjamin-inbox"]
-    assert alert["text"].startswith(":hourglass: *Slow council lookup* <@U0C2FMB5RHD>")
-    assert "E8 · 0s · failed" in alert["text"] and "read operation timed out" in alert["text"]
-    assert "12" not in alert["text"].split("\n")[1]  # postcode district only, no house number
+    assert [p for p in slack.posts if p["channel"] == "binjamin-inbox"] == []  # nobody is pinged
+    db.expire_all()
+    [job] = jobs.open_jobs(db)
+    assert job.diff["title"] == "Hackney: lookups are failing" and job.diff["times"] == 3
+    assert job.diff["lines"] == ["Last one: its site didn't answer in time. People there are asked to type their bins in."]
+    assert job.diff["who"] == ["E8"]  # postcode district only, no house number
 
 
-def test_a_slow_lookup_that_works_pings_too(client, db, slack, monkeypatch):
-    from app.services import signup
+def test_a_slow_lookup_that_works_is_nobodys_job(client, db, slack, monkeypatch):
+    from app.services import jobs, signup
     monkeypatch.setattr(signup, "SLOW_LOOKUP_SECONDS", -1)  # every lookup counts as slow
     client.post("/api/signup/start", json={"postcode": "e83pb", "uprn": "10000002", "house_number": "12"})
-    [alert] = [p for p in slack.posts if p["channel"] == "binjamin-inbox"]
-    assert "worked, slowly" in alert["text"]
+    assert slack.posts == [] and jobs.open_jobs(db) == []
 
 
 def test_unreachable_spots_sites_that_dont_answer():
