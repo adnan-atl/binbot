@@ -1,0 +1,174 @@
+[
+{
+  "code": "E09000009",
+  "council": "Ealing",
+  "checked": "2026-12-22, ealing.gov.uk",
+  "timetable": "two_days_later"
+},
+{
+  "code": "S12000008",
+  "council": "East Ayrshire",
+  "checked": "2026-12-22, east-ayrshire.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-31"]}
+  }
+},
+{
+  "code": "E07000009",
+  "council": "East Cambridgeshire",
+  "checked": "2026-12-22, eastcambs.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-07", "2027-01-16"]}
+  }
+},
+{
+  "code": "E07000040",
+  "council": "East Devon",
+  "checked": "2026-12-22, eastdevon.gov.uk",
+  "timetable": "two_days_later"
+},
+{
+  "code": "S12000045",
+  "council": "East Dunbartonshire",
+  "checked": "2026-12-22, eastdunbarton.gov.uk",
+  "moves": {"2026-12-25": "2026-12-23", "2026-12-26": "2026-12-24", "2027-01-01": "2026-12-30", "2027-01-02": "2026-12-31"},
+  "categories": {
+    "food": {"moves": {"2026-12-25": "2026-12-27", "2026-12-26": "2026-12-27", "2027-01-01": "2027-01-03", "2027-01-02": "2027-01-03"}},
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000085",
+  "council": "East Hampshire",
+  "checked": "2026-12-22, easthants.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+},
+{
+  "code": "E07000242",
+  "council": "East Herts Council",
+  "checked": "2026-12-22, eastherts.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-10"]}
+  }
+},
+{
+  "code": "E07000137",
+  "council": "East Lindsey",
+  "checked": "2026-12-22, e-lindsey.gov.uk",
+  "calendar": true
+},
+{
+  "code": "S12000010",
+  "council": "East Lothian",
+  "checked": "2026-12-22, eastlothian.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "S12000011",
+  "council": "East Renfrewshire",
+  "checked": "2026-12-22, eastrenfrewshire.gov.uk",
+  "secondary": true,
+  "timetable": "fridays_to_saturday",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"], "moves": {}}
+  }
+},
+{
+  "code": "E06000011",
+  "council": "East Riding of Yorkshire",
+  "checked": "2026-12-22, eastriding.gov.uk",
+  "calendar": true
+},
+{
+  "code": "E07000193",
+  "council": "East Staffordshire",
+  "checked": "2026-12-22, eaststaffsbc.gov.uk",
+  "secondary": true,
+  "moves": {"2026-12-25": "2026-12-19", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "food": {"moves": {"2026-12-25": "2026-12-18", "2027-01-01": "2027-01-02"}},
+    "garden": {"paused": ["2026-12-21", "2027-01-15"], "moves": {}}
+  }
+},
+{
+  "code": "E07000244",
+  "council": "East Suffolk",
+  "checked": "2026-12-22, suffolkdaily.co.uk",
+  "secondary": true,
+  "calendar": true,
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-02"}
+},
+{
+  "code": "E07000061",
+  "council": "Eastbourne",
+  "checked": "2026-12-22, lewes-eastbourne.gov.uk",
+  "moves": {"2026-12-25": "2027-01-02", "2027-01-01": "2027-01-09"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-15"]}
+  }
+},
+{
+  "code": "E07000086",
+  "council": "Eastleigh",
+  "checked": "2026-12-22, eastleigh.gov.uk",
+  "calendar": true
+},
+{
+  "code": "E07000207",
+  "council": "Elmbridge",
+  "checked": "2026-12-22, elmbridge.gov.uk",
+  "timetable": "a_day_later"
+},
+{
+  "code": "E09000010",
+  "council": "Enfield",
+  "checked": "2026-12-22, enfield.gov.uk",
+  "timetable": "a_day_later"
+},
+{
+  "code": "E07000072",
+  "council": "Epping Forest",
+  "checked": "2026-12-22, eppingforestdc.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-04"},
+  "categories": {
+    "garden": {"paused": ["2026-12-28", "2027-01-10"]}
+  }
+},
+{
+  "code": "E07000208",
+  "council": "Epsom and Ewell",
+  "checked": "2026-12-22, epsom-ewell.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+},
+{
+  "code": "E07000036",
+  "council": "Erewash",
+  "checked": "2026-12-22, erewash.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-07", "2027-02-26"]}
+  }
+},
+{
+  "code": "E07000041",
+  "council": "Exeter",
+  "checked": "2026-12-22, exetertoday.co.uk",
+  "secondary": true,
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-01-31"]}
+  }
+}
+]

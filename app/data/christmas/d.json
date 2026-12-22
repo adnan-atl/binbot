@@ -1,0 +1,117 @@
+[
+{
+  "code": "E07000096",
+  "council": "Dacorum",
+  "checked": "2026-12-22, binday.org.uk",
+  "secondary": true,
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-04"},
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E06000005",
+  "council": "Darlington Borough Council",
+  "checked": "2026-12-22, uk.news.yahoo.com",
+  "secondary": true,
+  "moves": {"2026-12-25": "2026-12-28", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-05", "2027-03-14"]}
+  }
+},
+{
+  "code": "E07000107",
+  "council": "Dartford",
+  "checked": "2026-12-22, dartford.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "W06000004",
+  "council": "Denbighshire",
+  "checked": "2026-12-22, sirddinbych.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E06000015",
+  "council": "Derby",
+  "checked": "2026-12-22, derby.gov.uk",
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": null, "2026-12-29": null, "2026-12-30": null, "2026-12-31": null, "2027-01-01": null}
+},
+{
+  "code": "E07000035",
+  "council": "Derbyshire Dales",
+  "checked": "2026-12-22, sudburyparishcouncil-derbyshire.gov.uk",
+  "secondary": true,
+  "moves": {"2026-12-25": "2026-12-19", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "food": {"moves": {"2026-12-25": null, "2027-01-01": "2027-01-02"}},
+    "garden": {"paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E08000017",
+  "council": "Doncaster",
+  "checked": "2026-12-22, doncaster.gov.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E06000059",
+  "council": "Dorset",
+  "checked": "2026-12-22, dorsetcouncil.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "E07000108",
+  "council": "Dover",
+  "checked": "2026-12-22, dover.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-01", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"moves": {"2026-12-25": "2026-12-28"}, "paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E08000027",
+  "council": "Dudley",
+  "checked": "2026-12-22, dudley.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+},
+{
+  "code": "S12000006",
+  "council": "Dumfries and Galloway Council",
+  "checked": "2026-12-22, dumfriesandgalloway.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": null, "2026-12-28": null, "2027-01-01": null, "2027-01-04": null}},
+    "food": {"moves": {"2026-12-25": null, "2026-12-28": null, "2027-01-01": null, "2027-01-04": null}},
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "S12000042",
+  "council": "Dundee City",
+  "checked": "2026-12-22, dundeecity.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "general": {"moves": {"2026-12-25": "2026-12-29", "2027-01-01": "2027-01-05"}},
+    "paper": {"moves": {"2026-12-25": "2026-12-30", "2027-01-01": "2027-01-06"}},
+    "recycling": {"moves": {"2026-12-25": "2026-12-31", "2027-01-01": "2027-01-07"}},
+    "food": {"moves": {"2026-12-25": null, "2027-01-01": null}},
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+}
+]

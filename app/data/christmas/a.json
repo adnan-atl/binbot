@@ -1,0 +1,100 @@
+[
+{
+  "code": "S12000033",
+  "council": "Aberdeen City",
+  "checked": "2026-12-22, aberdeencity.gov.uk",
+  "timetable": "fridays_to_saturday",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "S12000034",
+  "council": "Aberdeenshire",
+  "checked": "2026-12-22, aberdeenshire.gov.uk",
+  "timetable": "fridays_to_monday"
+},
+{
+  "code": "E07000223",
+  "council": "Adur",
+  "checked": "2026-12-22, adur-worthing.gov.uk",
+  "calendar": true,
+  "lookup": ["garden"],
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-12"]}
+  }
+},
+{
+  "code": "E07000032",
+  "council": "Amber Valley",
+  "checked": "2026-12-22, ambervalley.gov.uk",
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"},
+  "categories": {
+    "general": {"moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-30": "unknown", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"}},
+    "garden": {"paused": ["2026-12-19", "2027-01-08"]}
+  }
+},
+{
+  "code": "N09000011",
+  "council": "Ards and North Down",
+  "checked": "2026-12-22, ardsandnorthdown.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "S12000035",
+  "council": "Argyll and Bute",
+  "checked": "2026-12-22, argyll-bute.gov.uk",
+  "areas": {
+    "Bute": {"moves": {}},
+    "Coll": {"moves": {}},
+    "Colonsay": {"moves": {}},
+    "Dunoon and Cowal": {"timetable": "fridays_to_saturday"},
+    "Helensburgh and Lomond": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"}},
+    "Islay and Jura (Jura and Glen Road green bin only)": {"moves": {}, "categories": {"general": {"moves": {"2026-12-25": "2026-12-22"}}}},
+    "Kintyre and Campbeltown": {"timetable": "fridays_to_saturday"},
+    "Mid Argyll": {"moves": {}},
+    "Mull and Iona": {"moves": {}},
+    "Oban and Lorn": {"timetable": "fridays_to_saturday"},
+    "Tiree": {"moves": {}}
+  }
+},
+{
+  "code": "N09000002",
+  "council": "Armagh City, Banbridge and Craigavon",
+  "checked": "2026-12-22, armaghbanbridgecraigavon.gov.uk",
+  "moves": {"2026-12-25": "2026-12-18", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000224",
+  "council": "Arun",
+  "checked": "2026-12-22, arun.gov.uk",
+  "timetable": "fridays_to_saturday",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+},
+{
+  "code": "E07000170",
+  "council": "Ashfield",
+  "checked": "2026-12-22, ashfield.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000105",
+  "council": "Ashford",
+  "checked": "2026-12-22, ashford.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+}
+]

@@ -1,0 +1,184 @@
+[
+{
+  "code": "E09000012",
+  "council": "Hackney",
+  "checked": "2026-12-22, hackney.gov.uk",
+  "moves": {"2026-12-21": "unknown", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": "unknown", "2027-01-01": "2027-01-02", "2027-01-04": "unknown"}
+},
+{
+  "code": "E06000006",
+  "council": "Halton",
+  "checked": "2026-12-22, britbrief.co.uk",
+  "secondary": true,
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E09000013",
+  "council": "Hammersmith and Fulham",
+  "checked": "2026-12-22, fulhamsw6.com",
+  "secondary": true,
+  "moves": {"2026-12-25": "2026-12-27", "2026-12-26": "2026-12-27", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-17"]}
+  }
+},
+{
+  "code": "E07000131",
+  "council": "Harborough",
+  "checked": "2026-12-22, harborough.gov.uk",
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-25": "2026-12-28", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-21": "2026-12-19", "2026-12-25": "unknown", "2026-12-28": "2026-12-29", "2027-01-01": "unknown", "2027-01-04": "2027-01-05"}},
+    "food": {"moves": {"2026-12-21": "unknown", "2026-12-25": "unknown", "2026-12-28": "unknown", "2027-01-01": "unknown", "2027-01-04": "unknown"}},
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E09000014",
+  "council": "Haringey",
+  "checked": "2026-12-22, haringey.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-03"}
+},
+{
+  "code": "E07000073",
+  "council": "Harlow",
+  "checked": "2026-12-22, harlow.gov.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-04"]}
+  }
+},
+{
+  "code": "E09000015",
+  "council": "Harrow",
+  "checked": "2026-12-22, harrow.gov.uk",
+  "timetable": "a_day_later"
+},
+{
+  "code": "E07000089",
+  "council": "Hart",
+  "checked": "2026-12-22, hart.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"], "moves": {}}
+  }
+},
+{
+  "code": "E06000001",
+  "council": "Hartlepool",
+  "checked": "2026-12-22, hartlepool.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-11-14", "2027-03-31"]}
+  }
+},
+{
+  "code": "E07000062",
+  "council": "Hastings",
+  "checked": "2026-12-22, hastings.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-03"], "moves": {}}
+  }
+},
+{
+  "code": "E07000090",
+  "council": "Havant",
+  "checked": "2026-12-22, havant.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"], "moves": {}}
+  }
+},
+{
+  "code": "E09000016",
+  "council": "Havering",
+  "checked": "2026-12-22, havering.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "E06000019",
+  "council": "Herefordshire",
+  "checked": "2026-12-22, content.govdelivery.com",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000098",
+  "council": "Hertsmere",
+  "checked": "2026-12-22, hertsmere.gov.uk",
+  "moves": {"2026-12-22": "unknown", "2026-12-23": "unknown", "2026-12-24": "unknown", "2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2026-12-29": "unknown", "2026-12-30": "unknown", "2026-12-31": "unknown", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000037",
+  "council": "High Peak",
+  "checked": "2026-12-22, highpeak.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2026-12-28": "unknown", "2026-12-29": "unknown", "2026-12-30": "unknown", "2026-12-31": "unknown", "2027-01-01": "unknown", "2027-01-04": "unknown", "2027-01-05": "unknown"},
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "S12000017",
+  "council": "Highland",
+  "checked": "2026-12-22, highland.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E09000017",
+  "council": "Hillingdon",
+  "checked": "2026-12-22, pre.hillingdon.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+},
+{
+  "code": "E07000132",
+  "council": "Hinckley and Bosworth",
+  "checked": "2026-12-22, hinckley-bosworth.gov.uk",
+  "areas": {
+    "Most of the borough": {"moves": {"2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2027-01-01": "2026-12-31"}, "categories": {"recycling": {"moves": {"2026-12-25": "2026-12-23", "2026-12-28": "2026-12-30", "2027-01-01": "2027-01-04"}}, "food": {"moves": {"2026-12-25": "unknown", "2026-12-28": "unknown", "2027-01-01": "unknown"}}, "garden": {"paused": ["2026-12-22", "2027-01-04"]}}},
+    "Rural west (garden and refuse collected same day)": {"moves": {"2026-12-25": "2026-12-24", "2026-12-28": "unknown", "2027-01-01": "unknown"}, "categories": {"recycling": {"moves": {"2026-12-25": "unknown", "2026-12-28": "2026-12-29", "2027-01-01": "2026-12-31"}}, "food": {"moves": {"2026-12-25": "unknown", "2026-12-28": "unknown", "2027-01-01": "unknown"}}, "garden": {"paused": ["2026-12-22", "2027-01-04"]}}}
+  }
+},
+{
+  "code": "E07000227",
+  "council": "Horsham",
+  "checked": "2026-12-22, magazine.horsham.gov.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+},
+{
+  "code": "E09000018",
+  "council": "Hounslow",
+  "checked": "2026-12-22, hounslow.gov.uk",
+  "lookup": ["garden"],
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000011",
+  "council": "Huntingdonshire",
+  "checked": "2026-12-22, huntingdonshire.gov.uk",
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-04", "2027-01-04": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07", "2027-01-07": "2027-01-08", "2027-01-08": "2027-01-09"}
+}
+]
