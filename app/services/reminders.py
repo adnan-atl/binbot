@@ -161,15 +161,22 @@ def _top_up(db: Session) -> int:
 
 WATCH_AHEAD = timedelta(days=2)     # a collection this close must have a reminder booked
 WATCH_LATE = timedelta(minutes=15)  # a booked reminder this far past its time should have gone
-WATCH_DRY = timedelta(days=14)      # nobody's bins go two weeks without a collection
+WATCH_DRY = timedelta(days=14)      # nobody's bins go two weeks without a collection...
+WATCH_DRY_XMAS = timedelta(days=28)  # ...except at Christmas (Glasgow skips a whole round: 17 days)
 _watch_last: dict[str, datetime] = {}
+
+
+def _over_christmas(start: date, end: date) -> bool:
+    """Does the stretch include any day from Christmas Day to 2 January?"""
+    return any(start <= date(y, 12, 25) + timedelta(days=n) <= end
+               for y in (start.year - 1, start.year) for n in range(9))
 
 
 def reminder_watchdog(db: Session, now_utc: datetime | None = None, alert: bool = True) -> dict:
     """Hourly, after the top-up: checks the promise end to end and tags the team if any of it
     is broken. Gaps: a collection in the next 2 days with no reminder. Stuck: a reminder past
     its time that was never sent (worker down). Dry: an active resident with no collections
-    at all in the next 2 weeks (their calendar stopped updating). Same problem alerted at most
+    at all in the next 2 weeks, 4 over Christmas (their calendar stopped updating). Same problem alerted at most
     every 6 hours, a new problem straight away. Returns what it found."""
     now_utc = now_utc or datetime.now(ZoneInfo("UTC"))
     if now_utc.tzinfo is None:
@@ -181,7 +188,8 @@ def reminder_watchdog(db: Session, now_utc: datetime | None = None, alert: bool 
         upcoming = [d for d in effective_collections(db, user)
                     if send_at_for(user, d) >= now_utc.astimezone(ZoneInfo(user.timezone or "Europe/London"))]
         today = now_utc.astimezone(ZoneInfo(user.timezone or "Europe/London")).date()
-        if not [d for d in upcoming if d <= today + WATCH_DRY] and user.property is not None:
+        ahead = WATCH_DRY_XMAS if _over_christmas(today, today + WATCH_DRY) else WATCH_DRY
+        if not [d for d in upcoming if d <= today + ahead] and user.property is not None:
             dry.append(user)
         for d in upcoming:
             if d not in have and send_at_for(user, d) <= now_utc + WATCH_AHEAD:

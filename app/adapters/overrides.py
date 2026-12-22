@@ -143,8 +143,31 @@ def newham(lookup: LookupInput, *, html: str | None = None,
 _DATE_FORMATS = ("%A, %d %B %Y", "%d/%m/%Y", "%A %d %B %Y", "%d %B %Y")
 
 
+# Glasgow leaves its address calendar unchanged over Christmas and lists the changes on a separate
+# page (citizen.glasgow.gov.uk festive waste page, read 22 Dec 2026). Blue, grey and brown bins due
+# on these four days aren't collected: they go out on their next usual date. Green and purple move.
+_GLASGOW_NO_COLLECTION = {date(2026, 12, 25), date(2026, 12, 26), date(2027, 1, 1), date(2027, 1, 2)}
+_GLASGOW_MOVES = {
+    ("Green Bin", date(2026, 12, 25)): date(2026, 12, 22),
+    ("Green Bin", date(2026, 12, 26)): date(2026, 12, 23),
+    ("Green Bin", date(2027, 1, 1)): date(2027, 1, 4),
+    ("Green Bin", date(2027, 1, 2)): date(2027, 1, 5),
+    ("Purple Bin", date(2026, 12, 25)): date(2026, 12, 28),
+    ("Purple Bin", date(2027, 1, 1)): date(2026, 12, 30),
+}
+
+
+def _glasgow_festive(c: RawCollection) -> RawCollection | None:
+    """The collection with Glasgow's Christmas changes applied; None when there isn't one."""
+    if (to := _GLASGOW_MOVES.get((c.label, c.date))) is not None:
+        return RawCollection(label=c.label, date=to)
+    if c.date in _GLASGOW_NO_COLLECTION and c.label in ("Blue Bin", "Grey Bin", "Brown Bin"):
+        return None
+    return c
+
+
 def _parse_glasgow_date(text: str, today: date) -> date | None:
-    t = text.strip().rstrip(".")
+    t = re.sub(r"(?<=\d)(st|nd|rd|th)\b", "", text.strip().rstrip("."))  # "Saturday 2nd January 2027"
     if t.lower() == "today":
         return today
     if t.lower() == "tomorrow":
@@ -212,6 +235,7 @@ def glasgow(lookup: LookupInput, *, html: str | None = None, today: date | None 
         title = soup.title.get_text(strip=True) if soup.title else ""
         raise AdapterError(f"glasgow.gov.uk: page layout changed (title={title!r})",
                            retryable=False)
+    out = [f for c in out if (f := _glasgow_festive(c)) is not None]
     return sorted(set(out), key=lambda c: (c.date, c.label))
 
 
