@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import session_factory
-from app.models import InboxReply, InboxThread, Reminder, ReminderStatus, User, UserStatus
+from app.models import ChangeLog, InboxReply, InboxThread, Reminder, ReminderStatus, User, UserStatus
 from app.providers.messaging import send_image, send_message
 
 log = logging.getLogger(__name__)
@@ -38,6 +38,8 @@ log = logging.getLogger(__name__)
 THREAD_DAYS = 7  # a new message after this long starts a new thread
 WINDOW = timedelta(hours=24)  # WhatsApp's free-reply window
 APPROVE = {"white_check_mark", "heavy_check_mark", "ballot_box_with_check"}  # ✅ ✔️ ☑️
+NO_ANSWER = {"ok_hand"}  # 👌 on a resident's thread: nothing to add, so nobody's waiting (jobs.answered)
+ASKS = {"unrecognised", "human", "wrong_day", "signup", "xmas_ask"}  # what's posted that someone has to answer
 IMAGE_TYPES = {"image/jpeg", "image/png"}  # what WhatsApp takes as a picture
 IMAGE_MAX = 5 * 1024 * 1024
 CAPTION_MAX = 1024
@@ -187,14 +189,19 @@ def _post(phone: str, text: str, reason: str) -> None:
             if data.get("ok"):
                 thread.last_at = _now()
                 db.commit()
-            return
-        user = db.scalar(select(User).where(User.phone_e164 == phone))
-        card = f"*{_LABEL.get(reason, 'New message')}* · {context(db, user, phone)}\n{quoted}"
-        data = _api("chat.postMessage", channel=s.slack_inbox_channel, text=card,
-                    unfurl_links=False, unfurl_media=False)
-        if data.get("ok"):
-            db.add(InboxThread(phone_e164=phone, channel=data["channel"], thread_ts=data["ts"]))
-            db.commit()
+        else:
+            user = db.scalar(select(User).where(User.phone_e164 == phone))
+            card = f"*{_LABEL.get(reason, 'New message')}* · {context(db, user, phone)}\n{quoted}"
+            data = _api("chat.postMessage", channel=s.slack_inbox_channel, text=card,
+                        unfurl_links=False, unfurl_media=False)
+            if data.get("ok"):
+                thread = InboxThread(phone_e164=phone, channel=data["channel"], thread_ts=data["ts"])
+                db.add(thread)
+                db.commit()
+        if data.get("ok") and reason in ASKS:
+            from app.services import jobs
+
+            jobs.asked(db, thread, data["ts"])
     except Exception:
         log.exception("inbox post failed")
         db.rollback()
@@ -295,30 +302,30 @@ def alert_address_lookup_failed(postcode: str, errors: list[str]) -> None:
 # ---- slow council lookups ---------------------------------------------------------------------
 
 def alert_slow_lookup(prop, secs: float, source: str, error: str | None) -> None:
-    """A sign-up's council lookup was slow or failed: tag the team in SLACK_ALERTS_CHANNEL with
-    what's needed to look into it (council, how long, the error, the postcode district, what the
-    resident got instead). Never the house number or phone number."""
-    s = get_settings()
-    if not enabled() or not s.slack_alerts_channel:
+    """A sign-up's council lookup was slow or failed. A failure is a job (services/jobs.py): one per
+    council, however many people it happens to, off the board once the council answers again. A slow
+    one that worked is only in the nightly report (User.lookup_seconds). Postcode district only."""
+    if not error or prop.council is None:
         return
-    council = prop.council.name if prop.council else "unknown council"
-    adapter = prop.council.adapter if prop.council else ""
     district = (prop.postcode or "").split(" ")[0]
-    outcome = ("failed: they were asked to add their bins by hand" if error
-               else "used a neighbour's calendar" if source == "neighbours" else "worked, slowly")
-    lines = [f":hourglass: *Slow council lookup* {s.slack_alert_mention}".rstrip(),
-             f"{council} · {district} · {secs:.0f}s · {outcome}"]
-    if error:
-        lines.append(f"Error: `{error[:200]}`")
-    if adapter:
-        lines.append(f"Scraper: {adapter}")
-    text = "\n".join(lines)
-    if s.demo_mode:
-        _api("chat.postMessage", channel=s.slack_alerts_channel, text=text, unfurl_links=False)
+    if get_settings().demo_mode:
+        _lookup_job(prop.council.id, district, error)
     else:
-        threading.Thread(target=_api, args=("chat.postMessage",), daemon=True,
-                         kwargs={"channel": s.slack_alerts_channel, "text": text,
-                                 "unfurl_links": False}).start()
+        threading.Thread(target=_lookup_job, args=(prop.council.id, district, error), daemon=True).start()
+
+
+def _lookup_job(council_id: str, district: str, error: str) -> None:
+    from app.models import Council
+    from app.services import jobs
+
+    db = session_factory()()
+    try:
+        jobs.lookup_failed(db, db.get(Council, council_id), district, error)
+    except Exception:
+        log.exception("lookup job failed")
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _send_error(raw: str | None) -> str:
@@ -382,14 +389,22 @@ def alert_failed_reminders(db: Session, failures: list) -> None:
          unfurl_links=False)
 
 
-def alert_reminder_watchdog(db: Session, gaps: list, stuck: list, dry: list) -> None:
-    """The reminder watchdog found something wrong (services/reminders.reminder_watchdog):
-    a collection in the next two days with no reminder, a reminder past its time that the
-    dispatcher never picked up, or a resident whose calendar has nothing coming up. One
-    message tagging the team; street, council and the last four digits only."""
+def alert_reminder_watchdog(db: Session, gaps: list, stuck: list, dry: list = ()) -> None:
+    """The reminder watchdog found something that will cost someone a reminder: a collection in the
+    next two days with none booked, or one past its time that the dispatcher never picked up. Tags
+    the team, about the same people at most every 6 hours, deploy or no deploy. A calendar that has
+    run dry costs nobody a reminder yet: that's a job (jobs.run_dry). Street, council and the last
+    four digits only."""
     s = get_settings()
-    if not enabled() or not s.slack_alerts_channel or not (gaps or stuck or dry):
+    if not enabled() or not s.slack_alerts_channel or not (gaps or stuck):
         return
+    about = hashlib.sha256(f"{sorted((u.id, d) for u, d in gaps)}|{sorted(r.id for r in stuck)}".encode()).hexdigest()[:16]
+    now = datetime.now(timezone.utc)
+    if db.scalar(select(ChangeLog.id).where(ChangeLog.kind == "watchdog_said", ChangeLog.scope_id == about,
+                                            ChangeLog.detected_at > now - timedelta(hours=6)).limit(1)):
+        return
+    db.add(ChangeLog(scope="job", scope_id=about, kind="watchdog_said", diff={}))
+    db.commit()
 
     def who(user):
         council = user.property.council.name if user.property and user.property.council else ""
@@ -405,10 +420,6 @@ def alert_reminder_watchdog(db: Session, gaps: list, stuck: list, dry: list) -> 
                      f"(is the worker running?):")
         lines += [f"• {who(db.get(User, r.user_id))} for {r.collection_date.strftime('%a %-d %b')}, "
                   f"due {r.send_at.strftime('%-d %b %H:%M')}" for r in stuck[:10]]
-    if dry:
-        lines.append(f"*{len(dry)} resident{'s' if len(dry) != 1 else ''} with no collections in the next "
-                     f"2 weeks* (their council calendar may have stopped updating):")
-        lines += [f"• {who(u)}" for u in dry[:10]]
     _api("chat.postMessage", channel=s.slack_alerts_channel, text="\n".join(lines), unfurl_links=False)
 
 
@@ -530,18 +541,46 @@ def to_whatsapp(text: str) -> str:
 
 def handle_event(payload: dict) -> None:
     """An event from Slack (already signature-checked). A ✅ on a reply in a resident's thread
-    sends it. Runs off the request; tests and demo mode run it straight away."""
+    sends it; 👌 anywhere in it says there's nothing to answer. Runs off the request; tests and demo
+    mode run it straight away."""
     ev = payload.get("event") or {}
-    if ev.get("type") != "reaction_added" or ev.get("reaction") not in APPROVE:
+    if ev.get("type") != "reaction_added" or ev.get("reaction") not in APPROVE | NO_ANSWER:
         return
     item = ev.get("item") or {}
     if item.get("type") != "message":
         return
+    do = _approve if ev["reaction"] in APPROVE else _no_answer
     if get_settings().demo_mode:
-        _approve(item.get("channel", ""), item.get("ts", ""), ev.get("user", ""))
+        do(item.get("channel", ""), item.get("ts", ""), ev.get("user", ""))
     else:
-        threading.Thread(target=_approve, args=(item.get("channel", ""), item.get("ts", ""),
-                                                ev.get("user", "")), daemon=True).start()
+        threading.Thread(target=do, args=(item.get("channel", ""), item.get("ts", ""),
+                                          ev.get("user", "")), daemon=True).start()
+
+
+def ours(msg: dict) -> bool:
+    """Our own bot's post in a thread: what the resident wrote, or a note of ours."""
+    me = _identity()
+    return bool((me.get("bot_id") and msg.get("bot_id") == me["bot_id"])
+                or (me.get("user_id") and msg.get("user") == me["user_id"]))
+
+
+def _no_answer(channel: str, ts: str, _who: str) -> None:
+    from app.services import jobs
+
+    db = session_factory()()
+    try:
+        thread = db.scalar(select(InboxThread).where(InboxThread.thread_ts == ts))
+        if thread is None:
+            found = _get("conversations.replies", channel=channel, ts=ts, limit=1, inclusive="true").get("messages") or []
+            root = next((m.get("thread_ts") for m in found if m.get("ts") == ts), None)
+            thread = root and db.scalar(select(InboxThread).where(InboxThread.thread_ts == root))
+        if thread is not None:
+            jobs.answered(db, thread, "nothing to answer")
+    except Exception:
+        log.exception("closing an inbox thread failed")
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _approve(channel: str, ts: str, approver: str) -> None:
@@ -572,9 +611,8 @@ def _approve(channel: str, ts: str, approver: str) -> None:
         thread_ts = msg.get("thread_ts")
         if not thread_ts or thread_ts == ts:
             return  # the card itself, or a message outside a thread
-        if (me.get("bot_id") and msg.get("bot_id") == me["bot_id"]) or \
-                (me.get("user_id") and msg.get("user") == me["user_id"]):
-            return  # our own posts (the resident's words) are never sent back to them
+        if ours(msg):
+            return  # the resident's own words are never sent back to them
         thread = db.scalar(select(InboxThread).where(InboxThread.thread_ts == thread_ts))
         if thread is None:
             return
@@ -627,6 +665,8 @@ def _approve(channel: str, ts: str, approver: str) -> None:
         thread.last_at = _now()
         db.commit()
         _say(channel, thread_ts, f"Sent on WhatsApp :white_check_mark: (approved by <@{approver}>)")
+        from app.services import jobs
+        jobs.answered(db, thread)
         xmas_lists.corrected(db, user, text)  # a Christmas list put right by hand
     except Exception:
         log.exception("inbox approve failed")
