@@ -242,6 +242,7 @@ CHECKED = {
     "E09000023",  # Lewisham: Mon 28 Dec and Mon 4 Jan are normal
     "E08000016", "E08000038",  # Barnsley (old and new code): blue bins paused 29 Dec to 8 Jan
     "E06000065",  # North Yorkshire
+    "E09000009",  # Ealing: every round moves from Fri 25 Dec to Fri 15 Jan, and its lookup says so
     "E06000064",  # Westmorland and Furness
 }
 
@@ -281,7 +282,26 @@ def shows_a_move(days: dict[date, list[dict]]) -> bool:
                for ds in by_bin.values() for a, b in zip(ds, ds[1:]))
 
 
-def confident(days: dict[date, list[dict]], council, why: list[str]) -> bool:
+def council_shows_moves(db: Session, council_id: str) -> bool:
+    """Has this council's lookup shown a moved day to anyone else? Ealing lists one date per bin, so
+    a new home's calendar can't show it by itself, but another home's Tuesday bin that turned up
+    on Thu 31 Dec does. Only what the council itself sent counts (snapshots), not our corrections."""
+    seen: dict[tuple, set[date]] = defaultdict(set)
+    for s in db.scalars(select(Snapshot).where(
+            Snapshot.council_id == council_id, Snapshot.ok.is_(True), Snapshot.source.in_(("council", "prefetch")),
+            Snapshot.fetched_at >= datetime(2026, 11, 20, tzinfo=timezone.utc))
+            .order_by(Snapshot.fetched_at.desc()).limit(400)):
+        for b in (s.raw or {}).get("bins", []):
+            seen[s.round_key, b["type"]].add(date.fromisoformat(b["collectionDate"]))
+    for ds in seen.values():
+        before = sorted(d for d in ds if d < date(2026, 12, 24))[-2:]
+        if len(before) == 2 and (before[1] - before[0]).days % 7 == 0 and any(
+                (d - before[1]).days % 7 for d in ds if date(2026, 12, 24) <= d <= date(2027, 1, 9)):
+            return True
+    return False
+
+
+def confident(days: dict[date, list[dict]], council, why: list[str], db: Session | None = None) -> bool:
     """Adnan's rule (22 Dec): he only gets something to tick when the dates are confirmed. Two doubts
     are allowed: not having seen this council's changes before, when this calendar or the council's
     notice settles it, and a council that only publishes the next date or two (is_partial): the
@@ -291,7 +311,8 @@ def confident(days: dict[date, list[dict]], council, why: list[str]) -> bool:
     gss = council.gss_code
     if gss in NOTICES:
         return fits_notice(days, NOTICES[gss])
-    return gss in CHECKED or gss in SHOWS_CHRISTMAS or shows_a_move(days)
+    return (gss in CHECKED or gss in SHOWS_CHRISTMAS or shows_a_move(days)
+            or db is not None and council_shows_moves(db, council.id))
 
 
 _UNSEEN = "may not include its Christmas changes"
@@ -380,7 +401,7 @@ def line_up(db: Session, user: User) -> bool:
         diff = {"list": "sent", "due": True, "queue": [street_intro(name, today, late=True),
                                                        list_text(name, days, user, today)]}
         user.share_nudged_at = datetime.now(timezone.utc)  # their one thing to pass on
-    elif in_window(days, today) and inbox.enabled() and confident(days, council, why) \
+    elif in_window(days, today) and inbox.enabled() and confident(days, council, why, db) \
             and _waiting_today(db) < STREET_DRAFTS_A_DAY:
         diff = {"list": "waiting"}
     db.add(ChangeLog(scope="user", scope_id=user.id, kind=GOT, diff=diff))
@@ -662,7 +683,7 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
         where = f"{name or 'the road'}, {_district(pc)}"
         if not why and _send_now(db, user, where, council, msgs):
             return
-        sure = confident(days, prop.council, why)
+        sure = confident(days, prop.council, why, db)
         _post_draft(db, user, "family", where, council, msgs, [] if sure else why,
                     wrong=_wrong(days, prop.council, today), unsure=not sure, partial=is_partial(why))
     except Exception:

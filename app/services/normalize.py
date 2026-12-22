@@ -192,12 +192,37 @@ def _cap(t: str) -> str:
     return t[:1].upper() + t[1:]
 
 
+_JOB_START = re.compile(r"^\s*(empty|collect)\s+((bin|standard|domestic|paid|kerbside)\s+)*", re.I)
+_SIZE_START = re.compile(r"^\s*(\d+\s*x\s+)?(ES_)?(\d{2,4}\s*(l|lt|ltr|litres?)?\s+)?(?=\D)", re.I)
+_JOB_END = re.compile(r"(?<!tree)\s+(collection(\s+service)?|service)\s*$", re.I)
+_KIND_ALONE = {"food": "Food waste", "garden": "Garden waste", "domestic": "General waste"}
+
+
+def plain_label(label: str) -> str:
+    """The council's name for a bin without its crews' wording: 'Empty Standard Mixed Recycling',
+    'Collect Domestic Refuse', '240 RECYCLING' and 'Domestic Food Waste Service' are jobs on a
+    round, not what anyone calls the bin. Only for showing: we still match on the original."""
+    t = _JOB_START.sub("", label or "")
+    t = _SIZE_START.sub("", t)
+    t = re.sub(r"^\s*(kerbside|domestic)\s+(?=(caddy|food|garden|recycling|refuse|glass)\b)", "", t, flags=re.I)
+    t = _JOB_END.sub("", t).strip()
+    t = re.sub(r"(?<=[a-z])\s+\d{3,4}$|(?<=recycling)\s+waste$|(?<=refuse)\s+waste$", "", t, flags=re.I)
+    if not re.search(r"[A-Za-z]{3,}", t):
+        return label
+    if t.isupper() and len(t) > 4:
+        t = t.lower()
+    if t.lower() in _COLOURS:
+        t += " bin"
+    return _cap(_KIND_ALONE.get(t.lower(), t))
+
+
 def bin_name(label: str) -> str:
     """The colour first, the kind in brackets, each starting with a capital:
     'glass (black box or basket)' -> 'Black box or basket (Glass)',
     'Mixed dry recycling (blue lidded bin)' -> 'Blue lidded bin (Mixed dry recycling)'.
     Names without a bracketed colour just get a capital: 'household waste' -> 'Household waste'."""
-    m = re.fullmatch(r"\s*(.+?)\s*\((.+)\)\s*", label)
+    label = plain_label(label)
+    m = re.fullmatch(r"\s*([^()]+?)\s*\(([^()]+)\)\s*", label)
     if m and colour_of(m.group(2)):
         return f"{_cap(m.group(2))} ({_cap(m.group(1))})"
     return _cap(label)
@@ -214,9 +239,10 @@ def display_label(label: str, category: str | None = None) -> str:
     """How a bin is named to the resident, on the site and in messages (via bin_tag):
     the council's name with a capital, except the everyday bin without a colour of its own,
     which is always 'General waste' (no colour: we'd only be guessing it)."""
+    label = plain_label(label)
     if category == "general" and not colour_of(label) and _GENERAL_NAMES.fullmatch(label.strip()):
         return "General waste"
-    return _cap(label)
+    return label
 
 
 def bin_tag(b: dict) -> str:

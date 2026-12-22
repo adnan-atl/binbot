@@ -154,6 +154,21 @@ def test_one_date_from_a_council_we_dont_know_still_isnt_put_up(client, db, slac
     assert slack.posts == [] and _sent(db, "xmas_list") == []
 
 
+def test_another_homes_moved_day_vouches_for_the_council(client, db, slack, xmas, monkeypatch):
+    """Ealing, 22 Dec 2026: one date per bin, so a new home can't show a move by itself."""
+    _trust(monkeypatch, False), _calendar(monkeypatch, {"recycling": [_d(12, 30)]})
+    uid = _on(client)
+    council = db.get(User, uid).property.council
+    assert slack.posts == [] and not X.council_shows_moves(db, council.id)
+    for d in ("2026-12-15", "2026-12-22", "2026-12-31"):  # usually a Tuesday
+        db.add(Snapshot(round_key="pc:other", council_id=council.id, source="council", adapter_version="1",
+                        content_hash=d, raw={"bins": [{"type": "Food", "collectionDate": d}]}))
+    db.commit()
+    assert X.council_shows_moves(db, council.id)
+    why = X.problems(db, X.own_days(db, None), council, None, TODAY)
+    assert X.confident(X.own_days(db, None), council, why, db) and not X.confident(X.own_days(db, None), council, why)
+
+
 def test_a_calendar_is_held_against_the_councils_notice():
     def days(*ds):
         return {d: [{"label": "Bin"}] for d in ds}

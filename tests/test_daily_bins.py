@@ -56,8 +56,8 @@ def test_whatsapp_summary_says_no_reminders_for_daily_bins():
             BinOut(label="Rubbish Collection", category="general", days=ALL, frequency="weekly",
                    next="2026-11-06", daily=True)]
     text = _bins_reply("1 High Street", bins).text
-    assert "*Recycling Collection*: Every week on Tuesday and Friday. Next: Fri 6 Nov" in text
-    assert "*Rubbish Collection*: Collected every day, so no reminders for this one" in text
+    assert "*Recycling*: Every week on Tuesday and Friday. Next: Fri 6 Nov" in text
+    assert "*Rubbish*: Collected every day, so no reminders for this one" in text
 
 
 def test_a_bin_every_16_days_isnt_a_daily_one():
