@@ -217,6 +217,51 @@ def _ts(d: datetime) -> str:
 BUTTON_TEST_FROM = datetime(2026, 11, 9, tzinfo=ZoneInfo("Europe/London"))
 OFFERS_TEST_FROM = datetime(2026, 11, 24, 19, 0, tzinfo=ZoneInfo("Europe/London"))
 
+# The site's new flat Binjamin replaced the 3D one on Mon 21 Dec 2026, about 5pm. Old = the four whole
+# weeks before; new = every day since. The changeover day is left out: most of its visits were us
+# checking the pages.
+OLD_DESIGN = (date(2026, 11, 23), date(2026, 12, 20))
+NEW_DESIGN_FROM = date(2026, 12, 22)
+
+
+def posthog_design(end: datetime) -> dict[str, list[int]] | None:
+    """Conversion on binjamin.uk under the old and the new design, up to `end`:
+    {"old" / "new": [visits, reached the postcode step, switched on, visits from an invite link,
+    switched on of those]}. None when PostHog isn't set up for reading, or the query fails (on its
+    own, so the rest of the report still goes out)."""
+    s = get_settings()
+    if not (s.posthog_personal_api_key and s.posthog_project_id):
+        return None
+    old_from, old_to = window(OLD_DESIGN[0])[0], window(OLD_DESIGN[1])[1]
+    new_from = window(NEW_DESIGN_FROM)[0]
+    at = lambda t: f"toDateTime('{_ts(t)}')"
+    which = f"multiIf(timestamp < {at(old_to)}, 'old', 'new')"
+    span = (f"((timestamp >= {at(old_from)} AND timestamp < {at(old_to)}) "
+            f"OR (timestamp >= {at(new_from)} AND timestamp < {at(end)}))")
+    try:
+        visits = _hogql(
+            f"SELECT {which}, uniqIf(properties.$session_id, event = '$pageview'), "
+            "uniqIf(properties.$session_id, event = 'screen_viewed' AND toString(properties.screen) = 'postcode'), "
+            "uniqIf(properties.$session_id, event = '$pageview' AND properties.$current_url LIKE '%ref=%') "
+            f"FROM events WHERE properties.design = 'oat' AND {span} GROUP BY 1")
+        on = _hogql(
+            f"SELECT {which}, count(), countIf(toString(properties.referred) IN ('true', '1')) "
+            "FROM events WHERE event = 'reminders_switched_on' "
+            f"AND toString(person.properties.signup_design) = 'oat' AND {span} GROUP BY 1")
+    except Exception:
+        log.warning("daily report: PostHog design query failed", exc_info=True)
+        return None
+    return _design(visits, on)
+
+
+def _design(visits: list, on: list) -> dict[str, list[int]]:
+    out = {"old": [0] * 5, "new": [0] * 5}
+    for v, n, postcode, invited in visits:
+        out[v][0], out[v][1], out[v][3] = int(n), int(postcode), int(invited)
+    for v, n, invited in on:
+        out[v][2], out[v][4] = int(n), int(invited)
+    return out
+
 
 def posthog_day(start: datetime, end: datetime) -> dict | None:
     """Visits, funnel, sources, share taps and server events for one day. None when PostHog
@@ -363,6 +408,47 @@ def _ab_lines(ab: dict[str, list[int]]) -> list[str]:
     return out
 
 
+DESIGN_ENOUGH = 200  # visits to the new design before it's worth calling
+
+
+def _differ(on_a: int, n_a: int, on_b: int, n_b: int) -> bool:
+    """Whether two conversion rates differ by more than chance would explain (95%, two-sided)."""
+    pooled = (on_a + on_b) / (n_a + n_b)
+    spread = (pooled * (1 - pooled) * (1 / n_a + 1 / n_b)) ** 0.5
+    return spread > 0 and abs(on_a / n_a - on_b / n_b) / spread > 1.96
+
+
+def _design_lines(day: date) -> list[str]:
+    """The new site design against the old one; nothing for days before the change."""
+    s = get_settings()
+    if day < NEW_DESIGN_FROM or not (s.posthog_personal_api_key and s.posthog_project_id):
+        return []
+    d = posthog_design(window(day)[1])
+    out = ["*🎨 New design vs old* _(binjamin.uk, visit → switched on)_"]
+    if d is None:
+        return out + ["_Couldn't be read from PostHog this time_", ""]
+    names = {"new": f"New, since {NEW_DESIGN_FROM:%-d %b}",
+             "old": f"Old, {OLD_DESIGN[0]:%-d %b} to {OLD_DESIGN[1]:%-d %b}"}
+    for v in ("new", "old"):
+        n, postcode, on, _, _ = d[v]
+        out.append(f"{names[v]}: {n} visits → {postcode} to postcode ({_pct(postcode, n)}) → "
+                   f"*{on} switched on ({_pct(on, n)})*")
+    # A neighbour's invite converts far better than any page, so a busy group chat would flatter
+    # whichever design was up at the time: show the rest on its own too.
+    rest = {v: (d[v][2] - d[v][4], d[v][0] - d[v][3]) for v in d}
+    out.append("Without invite links: " + ", ".join(
+        f"{v} {_pct(*rest[v])} ({rest[v][0]} of {rest[v][1]})" for v in ("new", "old")))
+    (n, _, on, _, _), (n_old, _, on_old, _, _) = d["new"], d["old"]
+    if n < DESIGN_ENOUGH or not n_old:
+        out.append(f"_Too early to call: needs about {DESIGN_ENOUGH} visits to the new design_")
+    elif _differ(on, n, on_old, n_old):
+        out.append(f"_The new design is converting {'better' if on / n > on_old / n_old else 'worse'}, "
+                   "by more than chance. Different weeks, so check the invite-free line agrees_")
+    else:
+        out.append("_No clear difference so far_")
+    return out + [""]
+
+
 def _district(user: User | None) -> str | None:
     prop = user.property if user else None
     return prop.postcode.split()[0].upper() if prop and prop.postcode else None
@@ -467,6 +553,8 @@ def build(db: Session, day: date) -> str:
     if d.stuck_at_hello:
         lines.append(f"⏳ Reached the last step but haven't messaged yet: {d.stuck_at_hello}")
     lines.append("")
+
+    lines += _design_lines(day)
 
     # Button colour A/B test
     if ph and ph.get("ab"):

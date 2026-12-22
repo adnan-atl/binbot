@@ -1,10 +1,11 @@
 """The nightly growth report (services/daily_report.py): the day's numbers from the database,
 plus PostHog's visits and funnel when it can be read, posted to #binjamin-analytics."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.models import Council, CouncilStatus, Reminder
 from app.services import daily_report as R
 from app.services.reminders import dispatch_due
@@ -107,6 +108,65 @@ def test_report_with_posthog_and_problem_councils(day, db, monkeypatch):
     assert "• /d/og: 10 visits → 1 switched on" in text and "• WhatsApp only: 1 switched on" in text
 
 
+def design_report(db, monkeypatch, visits, on, day=None):
+    """The report for a day after the change, with PostHog's two design queries faked."""
+    monkeypatch.setenv("POSTHOG_PERSONAL_API_KEY", "phx_test")
+    monkeypatch.setenv("POSTHOG_PROJECT_ID", "1")
+    get_settings.cache_clear()
+    monkeypatch.setattr(R, "posthog_day", lambda s, e: None)
+    asked = []
+
+    def hogql(query):
+        asked.append(query)
+        return on if "reminders_switched_on" in query else visits
+
+    monkeypatch.setattr(R, "_hogql", hogql)
+    return R.build(db, day or date(2026, 12, 23)), asked
+
+
+def test_new_design_against_the_old_one(db, monkeypatch):
+    text, asked = design_report(db, monkeypatch, [("old", 349, 82, 90), ("new", 40, 9, 10)],
+                                [("old", 40, 28), ("new", 6, 4)])
+    assert "New, since 22 Dec: 40 visits → 9 to postcode (22%) → *6 switched on (15%)*" in text
+    assert "Old, 23 Nov to 20 Dec: 349 visits → 82 to postcode (23%) → *40 switched on (11%)*" in text
+    assert "Without invite links: new 7% (2 of 30), old 5% (12 of 259)" in text
+    assert "Too early to call: needs about 200 visits" in text
+    for q in asked:  # four whole weeks, then from the 22nd to the end of the day: never the 21st
+        assert "timestamp >= toDateTime('2026-11-23 00:00:00') AND timestamp < toDateTime('2026-12-21 00:00:00')" in q
+        assert "timestamp >= toDateTime('2026-12-22 00:00:00') AND timestamp < toDateTime('2026-12-24 00:00:00')" in q
+
+
+@pytest.mark.parametrize("switched_on, verdict", [
+    (26, "No clear difference so far"), (50, "converting better"), (4, "converting worse")])
+def test_new_design_is_only_called_on_a_real_gap(db, monkeypatch, switched_on, verdict):
+    text, _ = design_report(db, monkeypatch, [("old", 349, 82, 0), ("new", 200, 50, 0)],
+                            [("old", 40, 0), ("new", switched_on, 0)])
+    assert verdict in text and "Too early" not in text
+
+
+def test_new_design_with_no_visits_yet(db, monkeypatch):
+    text, _ = design_report(db, monkeypatch, [("old", 349, 82, 90)], [("old", 40, 28)])
+    assert "New, since 22 Dec: 0 visits → 0 to postcode (–) → *0 switched on (–)*" in text
+
+
+def test_no_design_section_before_the_change_or_without_posthog(db, monkeypatch):
+    text, asked = design_report(db, monkeypatch, [], [], day=date(2026, 12, 21))
+    assert "New design" not in text and not asked
+    monkeypatch.setenv("POSTHOG_PERSONAL_API_KEY", "")
+    get_settings.cache_clear()
+    assert "New design" not in R.build(db, date(2026, 12, 23))
+
+
+def test_report_still_goes_out_when_the_design_query_fails(db, monkeypatch):
+    def broken(query):
+        raise RuntimeError("PostHog is down")
+
+    design_report(db, monkeypatch, [], [])
+    monkeypatch.setattr(R, "_hogql", broken)
+    text = R.build(db, date(2026, 12, 23))
+    assert "Couldn't be read from PostHog this time" in text and "Problem councils" in text
+
+
 def test_k_factor(client, db):
     for i in range(10):
         switch_on(client, f"0770090{i:04d}")
@@ -115,7 +175,6 @@ def test_k_factor(client, db):
 
 
 def test_posts_to_the_analytics_channel(day, db, monkeypatch):
-    from app.core.config import get_settings
     from app.services import inbox
 
     monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-test")

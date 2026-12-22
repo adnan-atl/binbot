@@ -113,6 +113,12 @@ At midnight (London) the worker posts the day just ended to `SLACK_ANALYTICS_CHA
   active residents, visits and switch-ons by site (binjamin.uk, /d/og, WhatsApp only), and
   people stuck at the last step. Who tapped "Turn on reminders" on a phone vs a
   computer (the QR code), and how many of each then switched on.
+- **New design vs old**: visit → postcode step → switched on for binjamin.uk under the new flat
+  Binjamin (every day since 22 Dec 2026) and the old 3D one (the four weeks to 20 Dec), with and
+  without visits from invite links. 21 Dec, the changeover day, is left out: most of its visits
+  were us checking the pages. It's before and after, not side by side, so Christmas and busy group
+  chats play a part. It says which is ahead only once the new design has 200 visits and the gap is
+  bigger than chance would explain.
 - **Alfred offers** (database): of those who gave their number today, how many opted out of
   hearing about Alfred (website: "Don't tell me about other Alfred services"; WhatsApp: "No
   feature updates"), the same for today's switch-ons, and how many of all active residents
