@@ -186,6 +186,11 @@ def _is_societyworks(module: str) -> bool:
 URL_TEMPLATES = {
     # Server-rendered; uprn + address + postcode are enough (usrn/e/n are optional).
     "WakefieldCityCouncil": "https://www.wakefield.gov.uk/where-i-live/?uprn={uprn}&a={address}&p={postcode}",
+    # These three carried the library's example address and nothing swapped it, so everyone got
+    # that home's dates (Stroud, 22 Dec 2026: a resident was told the wrong week).
+    "StroudDistrictCouncil": "https://www.stroud.gov.uk/my-house?uprn={uprn}&postcode={postcode}",
+    "OldhamCouncil": "https://portal.oldham.gov.uk/bincollectiondates/details?uprn={uprn}",
+    "StaffordBoroughCouncil": "https://www.staffordbc.gov.uk/address/{uprn}",
 }
 
 

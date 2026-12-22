@@ -1566,6 +1566,45 @@ def oxford(lookup: LookupInput, *, client: httpx.Client | None = None) -> list[R
     return items
 
 
+# ---- Stroud ----------------------------------------------------------------------------------
+# The library's page address was an example home's (see registry.URL_TEMPLATES), and it skips food
+# waste, which the page lists as "Same days as refuse & recycling collections".
+STROUD = "https://www.stroud.gov.uk/my-house"
+_STROUD_BINS = {"next rubbish collection date": "Rubbish", "next recycling collection date": "Recycling"}
+
+
+def stroud_rows(html: str) -> list[RawCollection]:
+    head = BeautifulSoup(html, "html.parser").find("h2", id="rubbish-header")
+    rows = head.find_next("ul", class_="list-group") if head else None
+    out, food = [], False
+    for li in rows.find_all("li") if rows else []:
+        title = li.find("h3").get_text(" ", strip=True).lower() if li.find("h3") else ""
+        text = li.get_text(" ", strip=True)
+        m = re.search(r"\d{1,2} [A-Za-z]+ \d{4}", text)
+        if title in _STROUD_BINS and m:
+            out.append(RawCollection(_STROUD_BINS[title], datetime.strptime(m.group(), "%d %B %Y").date()))
+        food = food or "food waste" in title and "same days" in text.lower()
+    return out + [RawCollection("Food waste", d) for d in sorted({c.date for c in out})] if food else out
+
+
+def stroud(lookup: LookupInput, *, client: httpx.Client | None = None) -> list[RawCollection]:
+    if not lookup.uprn:
+        raise MissingInput("uprn")
+    http = client or httpx.Client(headers={"User-Agent": UA}, timeout=20, follow_redirects=True)
+    try:
+        r = http.get(STROUD, params={"uprn": lookup.uprn, "postcode": lookup.postcode})
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise AdapterError(f"stroud.gov.uk: {e}") from e
+    finally:
+        if client is None:
+            http.close()
+    items = stroud_rows(r.text)
+    if not items:
+        raise NoCollectionsForAddress("stroud.gov.uk: no upcoming collections listed for this address")
+    return items
+
+
 OVERRIDES = {
     "LondonBoroughHammersmithandFulham": hammersmith_and_fulham,
     "NewhamCouncil": newham,
@@ -1586,6 +1625,7 @@ OVERRIDES = {
     "BinBotSomersetDirect": somerset_direct,  # registry.CUSTOM_FIRST: before the browser one
     "BinBotWalthamForestDirect": waltham_forest,  # registry.CUSTOM_FIRST: before the browser one
     "OxfordCityCouncil": oxford,
+    "StroudDistrictCouncil": stroud,
     "EastHampshireDC": east_hampshire,  # names the bins on bank holiday changes
     "BrightonandHoveCityCouncil": brighton_and_hove,  # Enter on the button stopped working
 }

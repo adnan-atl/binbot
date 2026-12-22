@@ -252,6 +252,7 @@ CHECKED = {
 NOTICES = {
     "E07000077": {date(2026, 12, 24), XMAS_DAY, NEW_YEAR},  # Uttlesford (each a day early; 1 -> 2 Jan)
     "E07000139": {date(2026, 12, 23), date(2026, 12, 24), XMAS_DAY, NEW_YEAR},  # North Kesteven, the same
+    "E07000082": {XMAS_DAY, NEW_YEAR},  # Stroud: Mon 28 Dec and Mon 4 Jan instead
     "E06000047": {XMAS_DAY, NEW_YEAR},  # County Durham: Mon 28 Dec and Mon 4 Jan instead
 }
 

@@ -27,12 +27,22 @@ def parse_uk_date(s: str) -> date:
     raise AdapterError(f"unparseable date: {s!r}", retryable=False)
 
 
+def example_address(spec: AdapterSpec) -> bool:
+    """The page this scraper reads is one fixed home's (a UPRN in the URL that we never replace):
+    its dates would go to everyone. Better to ask for the bins by hand."""
+    return not (spec.skip_get_url or spec.url_template or spec.placeholder) and \
+        re.search(r"(?<!\d)\d{8,12}(?!\d)", spec.url or "") is not None
+
+
 def _run_module(spec: AdapterSpec, lookup: LookupInput) -> str:
     from uk_bin_collection.uk_bin_collection.collect_data import import_council_module
 
     settings = get_settings()
     if spec.needs_browser and not settings.selenium_url:
         raise AdapterError("council needs a browser; set SELENIUM_URL", retryable=False)
+
+    if example_address(spec):
+        raise AdapterError(f"{spec.module}: its page address is an example home's", retryable=False)
 
     # Many councils embed the UPRN in the URL (an XXXX placeholder of varying length).
     url = spec.url
