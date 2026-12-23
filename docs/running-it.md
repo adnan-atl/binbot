@@ -35,6 +35,8 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 - **Every council's lookup.** At 02:30, whether or not anybody lives there yet (`app/services/lookup_check.py`).
   A broken one is a `lookup` job before a resident meets it; a site that's only down has to be down two nights
   running. Councils one supplier has taken down with it are one job. It never pays for an address search.
+  One council at a time, and it waits while anybody is using Binjamin: they share the scraper. After two
+  hours it stops, and starts the next night with the ones it didn't get to. Never try them all by day.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
   old builds, says when the disk is filling (`deploy/autoupdate.sh`).
 
