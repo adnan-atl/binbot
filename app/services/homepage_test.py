@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 NAME = "homepage_test"
 TRY, USUAL = "og", "oat"  # the page being tried, and the one it's up against
 CACHE_SECONDS = 30
+AGAIN_SECONDS = 600  # the same kind of device back within this is the same visit
 ENOUGH = 200  # visits to each page before a winner is called
 STEPS = ("visits", "postcode", "days", "number", "on")
 
@@ -178,34 +179,58 @@ def page_for(ip: str, agent: str, ours: bool = False) -> str | None:
 
 # ---- the numbers --------------------------------------------------------------------------------
 
+def _count(rows: list, out: dict, until: float) -> dict:
+    """Adds real people's visits to `out`. Two things that say nothing about a page are taken out, the
+    same way for both: visits from outside the UK, nearly all of them scanners dressed as browsers, and
+    the same kind of device opening the same page again within AGAIN_SECONDS, which is one visit."""
+    left = {"left_out": 0, "abroad": 0, "again": 0}
+    latest: dict[tuple, tuple[float, list]] = {}  # (page, device) -> when last seen, what's been counted
+    for page, at, zone, device, invited, *reached in rows:
+        if page not in out:
+            left["left_out"] += at < until
+            continue
+        if zone != "Europe/London":
+            left["abroad"] += 1
+            continue
+        last, seen = latest.get((page, device), (0, None))
+        if seen is None or at - last > AGAIN_SECONDS:
+            seen = [False] * 4 + [bool(invited)]
+        else:
+            left["again"] += 1
+        latest[(page, device)] = (at, seen)
+        for k, (step, got) in enumerate(zip(STEPS, (True, *reached))):
+            if got and not seen[k]:
+                seen[k] = True
+                out[page][step][0] += 1
+                out[page][step][1] += not seen[4]
+    return left
+
+
 def numbers(t: dict) -> dict | None:
-    """{page: {step: [everyone, without invite links]}} plus "left_out" visits, from PostHog; None if it can't be read."""
+    """{page: {step: [everyone, without invite links]}} plus the visits not counted and why, from PostHog; None if it can't be read."""
     from app.services.daily_report import _hogql, _ts
 
     span = (f"timestamp >= toDateTime('{_ts(t['start'].astimezone(timezone.utc))}', 'UTC') "
             f"AND timestamp < toDateTime('{_ts((t['until'] + timedelta(days=1)).astimezone(timezone.utc))}', 'UTC')")
-    which = "toString(properties.home_test)"
-    session = "properties.$session_id"
-    steps = {"visits": "event = '$pageview'",
-             "postcode": "event = 'screen_viewed' AND toString(properties.screen) = 'postcode'",
-             "days": "event = 'calendar_confirmed'", "number": "event = 'phone_added'"}
-    invited = (f"{session} IN (SELECT {session} FROM events WHERE event = '$pageview' "
-               f"AND properties.$current_url LIKE '%ref=%' AND {span})")
     out: dict = {p: {s: [0, 0] for s in STEPS} for p in (TRY, USUAL)}
+    device = ", ' ', ".join(f"ifNull(toString(any(properties.{p})), '')" for p in (
+        "$os", "$os_version", "$browser", "$browser_version", "$screen_width", "$screen_height", "$browser_language"))
     try:
-        cols = ", ".join(f"uniqIf({session}, {c}), uniqIf({session}, {c} AND NOT {invited})" for c in steps.values())
-        for page, *n in _hogql(f"SELECT {which}, {cols} FROM events WHERE {which} IN ('{TRY}', '{USUAL}') "
-                               f"AND {span} GROUP BY 1"):
-            for i, s in enumerate(steps):
-                out[page][s] = [int(n[2 * i]), int(n[2 * i + 1])]
+        # One row a visit. HogQL stops at 100 rows unless told otherwise.
+        rows = _hogql(
+            "SELECT ifNull(toString(any(properties.home_test)), ''), toUnixTimestamp(min(timestamp)), "
+            f"ifNull(toString(any(properties.$timezone)), ''), concat({device}), "
+            "countIf(event = '$pageview' AND properties.$current_url LIKE '%ref=%') > 0, "
+            "countIf(event = 'screen_viewed' AND toString(properties.screen) = 'postcode') > 0, "
+            "countIf(event = 'calendar_confirmed') > 0, countIf(event = 'phone_added') > 0 "
+            f"FROM events WHERE properties.$lib = 'web' AND {span} GROUP BY properties.$session_id "
+            "HAVING countIf(event = '$pageview') > 0 ORDER BY min(timestamp) LIMIT 50000")
+        out.update(_count(rows, out, t["until"].timestamp()))
         mine = "toString(person.properties.signup_home_test)"
         for page, n, alone in _hogql(
                 f"SELECT {mine}, uniq(person_id), uniqIf(person_id, toString(properties.referred) NOT IN ('true', '1')) "
                 f"FROM events WHERE event = 'reminders_switched_on' AND {mine} IN ('{TRY}', '{USUAL}') AND {span} GROUP BY 1"):
             out[page]["on"] = [int(n), int(alone)]
-        until = f"timestamp < toDateTime('{_ts(t['until'].astimezone(timezone.utc))}', 'UTC')"
-        out["left_out"] = int(_hogql(f"SELECT uniq({session}) FROM events WHERE event = '$pageview' "
-                                     f"AND empty(ifNull({which}, '')) AND {span} AND {until}")[0][0])
     except Exception:
         log.warning("home page test: PostHog couldn't be read", exc_info=True)
         return None
@@ -277,8 +302,9 @@ def results_page() -> str | None:
         body = (f"<p class=v>{html.escape(verdict(n))}{html.escape(early)}</p>{table(0)}"
                 f"<p>Where each page's real switch-on rate probably is. {spread or 'No visits yet.'}</p>"
                 f"<h2>Without invite links</h2><p>A neighbour's invite converts better than any page, so here are the rest alone.</p>{table(1)}"
-                f"<p>{n['left_out']} other visits were left out: people who'd been here before, our own connections, "
-                "and anyone who opened /d/og directly.</p>")
+                f"<h2>Not counted</h2><p>{n['abroad']} visits from outside the UK, nearly all automatic scanners. {n['again']} repeats: "
+                "the same kind of device opening the same page again within 10 minutes counts once. "
+                f"{n['left_out']} from people who'd been here before, our own connections, or /d/og opened directly.</p>")
     return f"""<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
 <title>Which page converts better</title><style>
