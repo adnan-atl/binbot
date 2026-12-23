@@ -10,7 +10,7 @@ from app.core.config import get_settings
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.services import inbox
+from app.services import inbox, jobs
 from app.services.reminders import handle_inbound
 
 router = APIRouter(prefix="/webhooks")
@@ -49,6 +49,9 @@ async def meta(req: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "body is not JSON")
     for entry in payload.get("entry", []):
         for ch in entry.get("changes", []):
+            for st in ch.get("value", {}).get("statuses", []):
+                if st.get("status") == "failed" and st.get("id"):
+                    jobs.note_undelivered(db, st["id"], (st.get("errors") or [{}])[0])
             for m in ch.get("value", {}).get("messages", []):
                 text = message_text(m)
                 if text:

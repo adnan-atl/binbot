@@ -14,13 +14,15 @@ A job's key is "<kind>:<what it's about>":
   dates   a council's calendar and its own Christmas page disagree about a home
   lookup  a council's lookup is failing for people signing up
   quiet   a resident with nothing coming up: their council's calendar may have stopped
+  undelivered  WhatsApp took a reminder, then said it never arrived
 
 Who it needs: "claude" is on the board only, and Claude works through them (docs/running-it.md).
 "adnan" is also posted once with his name on it, so nothing is unless only a person can do it: a
-reply to tick.
+reply to tick, or our WhatsApp account itself.
 """
 import hashlib
 import logging
+import re
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -29,7 +31,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import ChangeLog, Council, InboxThread, Snapshot, User, UserStatus
+from app.models import (
+    ChangeLog,
+    Council,
+    InboxThread,
+    Outbox,
+    Reminder,
+    ReminderStatus,
+    Snapshot,
+    User,
+    UserStatus,
+)
 from app.services import holidays
 
 log = logging.getLogger(__name__)
@@ -193,6 +205,73 @@ def check_everyone(db: Session, today: date | None = None) -> dict:
         job["who"].append(who(u))
     sync(db, "dates", found)
     return states
+
+
+# ---- reminders that never arrived --------------------------------------------------------------
+
+UNDELIVERED = "undelivered"  # ChangeLog kind: a failure report we haven't matched to its message yet
+ARRIVED = timedelta(hours=1)  # a reminder sent this long ago with no failure report counts as arrived
+# Meta's error code -> what it means, and who it needs. Only Adnan can sort out the account.
+_WHY = {131026: ("WhatsApp can't reach the number", "claude"),
+        131049: ("WhatsApp held it back, to limit how much people are sent", "claude"),
+        130472: ("WhatsApp held it back, for a test of its own", "claude"),
+        131042: ("there's a problem with paying WhatsApp", "adnan"),
+        131031: ("WhatsApp has locked our account", "adnan"),
+        368: ("WhatsApp has restricted our account", "adnan")}
+
+
+def note_undelivered(db: Session, message_id: str, error: dict) -> None:
+    """WhatsApp says a message it had accepted didn't arrive. Only noted here: the report can come
+    before dispatch_due has saved the message's id, so undelivered() matches them up."""
+    key = hashlib.sha256(message_id.encode()).hexdigest()  # the id itself can hold the phone number
+    if db.scalar(select(ChangeLog.id).where(ChangeLog.kind == UNDELIVERED, ChangeLog.scope_id == key)):
+        return
+    what, more = error.get("title") or error.get("message") or "no reason given", (error.get("error_data") or {}).get("details")
+    db.add(ChangeLog(scope="message", scope_id=key, kind=UNDELIVERED, diff={
+        "id": message_id, "error": f"(#{error.get('code', 0)}) {what}{f': {more}' if more else ''}"[:300]}))
+    db.commit()
+
+
+def undelivered(db: Session, now: datetime | None = None) -> int:
+    """Mark what didn't arrive as failed, and keep a job for each reason until the people it's about
+    get a later reminder. Nothing is sent again. Returns how many people are waiting on one."""
+    from app.services.inbox import _aware
+
+    now = now or _now()
+    for note in db.scalars(select(ChangeLog).where(ChangeLog.kind == UNDELIVERED)):
+        sent = db.scalar(select(Outbox).where(Outbox.provider_message_id == note.diff["id"]))
+        if sent is None:
+            if now - _aware(note.detected_at) > timedelta(days=1):
+                db.delete(note)  # not a message we have: an account deleted since
+            continue
+        sent.error = sent.error or note.diff["error"]
+        r = db.scalar(select(Reminder).where(Reminder.provider_message_id == note.diff["id"]))
+        if r is not None and r.status == ReminderStatus.sent and not r.reply:  # they answered it: it arrived
+            r.status, r.sent_at = ReminderStatus.failed, None
+        db.delete(note)
+    db.commit()
+
+    # Gave up sending is also "failed", but has no message id: alert_failed_reminders tells of those
+    found, people = {}, set()
+    for r in db.scalars(select(Reminder).where(
+            Reminder.status == ReminderStatus.failed, Reminder.provider_message_id.is_not(None),
+            Reminder.send_at > now - timedelta(days=30)).order_by(Reminder.send_at.desc())):
+        user = db.get(User, r.user_id)
+        if r.user_id in people or user.status != UserStatus.active or db.scalar(select(Reminder.id).where(
+                Reminder.user_id == r.user_id, Reminder.send_at > r.send_at,
+                Reminder.status.in_((ReminderStatus.sent, ReminderStatus.done, ReminderStatus.snoozed)),
+                Reminder.sent_at < now - ARRIVED).limit(1)):
+            continue
+        people.add(r.user_id)
+        error = db.scalar(select(Outbox.error).where(Outbox.provider_message_id == r.provider_message_id)) or ""
+        code = int((re.match(r"\(#(\d+)\)", error) or [0, 0])[1])
+        why, needs = _WHY.get(code, ("WhatsApp couldn't deliver it", "claude"))
+        found.setdefault(f"undelivered:{code}", {
+            "title": f"Undelivered reminders: {why}", "who": [], "needs": needs, "raw": error,
+            "lines": ["WhatsApp took them, then said they didn't arrive. Nothing has been sent again."]})["who"].append(
+                f"{who(user)} · for {r.collection_date:%a %-d %b}")
+    sync(db, "undelivered", found)
+    return len(people)
 
 
 # ---- people waiting for an answer --------------------------------------------------------------
@@ -419,5 +498,6 @@ def tend(db: Session) -> dict:
     stats = xmas_lists.release(db)
     drafts(db)
     lookups_mended(db)
+    undelivered(db)
     show_board(db)
     return stats
