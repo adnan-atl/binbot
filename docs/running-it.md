@@ -33,11 +33,11 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 - **Lookups.** Tried again when they fail. Meanwhile the resident tells us their days in the chat, a tap at
   a time, or waits and is messaged once the council answers (`app/services/own_days.py`). When the two
   postcodes nearest them agree on every date, they're asked "Same for you?" and nothing is booked until
-  they say yes. Where the council has an address map that still works (Hounslow so far,
-  `app/services/council_maps.py`), they're shown its days instead, to say yes to in the same way. The zone
-  calendar behind Hounslow's runs to 30 April 2027: put the new one in when it's out, or the map goes quiet
-  at the start of April. When the council is back and agrees with what they said, its own calendar takes over;
-  when it doesn't, it's a `typed` job.
+  they say yes. Where the council has an address map that still works (Hounslow, Dudley and Tendring,
+  `app/services/council_maps.py`), they're shown its days instead, to say yes to in the same way. Hounslow's
+  zone calendar runs to 30 April 2027 and Tendring's to 31 March: put the new ones in when they're out, or
+  those maps go quiet four weeks before. When the council is back and agrees with what they said, its own
+  calendar takes over; when it doesn't, it's a `typed` job.
 - **Every council's lookup.** At 02:30, whether or not anybody lives there yet (`app/services/lookup_check.py`).
   A broken one is a `lookup` job before a resident meets it; a site that's only down has to be down two nights
   running. Councils one supplier has taken down with it are one job. It never pays for an address search.
