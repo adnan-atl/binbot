@@ -449,6 +449,10 @@ def release(db: Session, now: datetime | None = None) -> dict:
         d, user = row.diff, db.get(User, row.scope_id)
         if d.get("done") or user is None:
             continue
+        if _by_hand(db, user, d["road"], row.detected_at):
+            row.diff = {**d, "done": "by hand"}
+            db.commit()
+            continue
         council = db.scalar(select(Council).where(Council.gss_code == d["gss"]))
         v = agrees(db, council, d["round_key"], today, read=read)
         msgs = [FAMILY_INTRO, list_text(d["road"], round_days(db, d["round_key"], today), user, today, partial=v.state == xmas_check.SO_FAR)]
@@ -548,6 +552,14 @@ def corrected(db: Session, user: User, text: str) -> None:
     db.commit()
     offer_family(db, user)
     db.commit()
+
+
+def _by_hand(db: Session, user: User, road_name: str | None, since: datetime) -> bool:
+    """Has somebody already answered with this road's list, written in the thread and ticked? Then it
+    mustn't go again when the page catches up."""
+    said = db.scalars(select(Outbox.body).where(Outbox.to_phone == user.phone_e164, Outbox.kind == "team_reply",
+                                                Outbox.error.is_(None), Outbox.created_at > since))
+    return any(_LIST_RE.search(re.sub(r"[*_~]", "", t or "")) and (road_name or "").lower() in t.lower() for t in said)
 
 
 def _drafts_done(db: Session, user: User, by: str) -> None:

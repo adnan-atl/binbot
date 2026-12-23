@@ -242,3 +242,10 @@ def test_an_entry_says_what_kind_of_lookup_it_is():
     assert "lookup is true" in holidays.unsound({**good, "lookup": ["bins"]})
     assert "outside Christmas" in holidays.unsound({**good, "categories": {"food": {"often": {"2026-10-01": None}}}})
     assert GSS not in holidays._table()
+
+
+def test_swanseas_mondays():
+    """Its search gives the usual days, and its page (read 23 Dec 2026) puts Mon 28 Dec on Tue 29 Dec."""
+    assert holidays.pages("W06000011")[0].official
+    assert _days("W06000011", "1228 0111 0125", bin="Pink Week") == "1229 0111 0125"
+    assert _days("W06000011", "0104 0118 0201", bin="Green Week") == "0104 0118 0201"

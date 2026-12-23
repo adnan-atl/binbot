@@ -534,8 +534,9 @@ def to_whatsapp(text: str) -> str:
     t = _SENT_USING.sub("", text)
     t = re.sub(r"<@[A-Z0-9]+(\|[^>]*)?>", "", t)  # @mentions (e.g. of Claude)
     t = re.sub(r"<!(here|channel|everyone)[^>]*>", "", t)
+    # Claude's Slack posts can cut a link's name short: "binjamin.uk/r/…"
     t = re.sub(r"<(https?://[^|>]+)\|([^>]+)>",
-               lambda m: m.group(1) if m.group(2) in m.group(1) else f"{m.group(2)} ({m.group(1)})", t)
+               lambda m: m.group(1) if m.group(2).rstrip("….") in m.group(1) else f"{m.group(2)} ({m.group(1)})", t)
     t = re.sub(r"<(https?://[^>]+)>", r"\1", t)
     t = re.sub(r"<mailto:([^|>]+)(\|[^>]+)?>", r"\1", t)
     t = t.replace("**", "*")  # markdown bold, if pasted
