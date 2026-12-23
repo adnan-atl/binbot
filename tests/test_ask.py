@@ -141,3 +141,13 @@ def test_trying_a_council_keeps_nothing_and_names_no_home(client, db, slack, boa
 
 def test_nothing_happens_before_there_is_a_board(db, slack):  # noqa: F811
     assert ask.answer(db) == 0 and slack.posts == []
+
+
+def test_a_note_that_somebodys_days_were_looked_into(client, db, slack, board):  # noqa: F811
+    top, said = board
+    slack.human_reply(top, "ops checked 0123", user="USOMEBODY")
+    ask.answer(db)
+    assert "noted" not in said()  # only from the people SLACK_ALERT_MENTION names
+    slack.human_reply(top, "ops checked 0123", user=ADNAN)
+    ask.answer(db)
+    assert "0 people with typed-in days" in said()

@@ -7,13 +7,16 @@ Looking after Binjamin from the server, without writing a script each time:
     docker exec binny-api-1 python -m app.tools.ops resident 1234    by the last four digits of their number
     docker exec binny-api-1 python -m app.tools.ops council elmbridge
     docker exec binny-api-1 python -m app.tools.ops try elmbridge    ask the council now, for a home we know there
+    docker exec binny-api-1 python -m app.tools.ops typed            days people typed in, against their council's
+    docker exec binny-api-1 python -m app.tools.ops checked 1234     what they typed has been looked into and stands
     docker exec binny-api-1 python -m app.tools.ops lists            who joined in the last day, and their list
     cat entry.json | docker exec -i binny-api-1 python -m app.tools.ops add-page
 
 From Slack: "ops resident 1234" in the board's thread (services/ask.py).
 
-Everything but add-page only reads. Streets, councils and the last four digits: never a house number,
-a full phone number or what somebody wrote.
+Everything but add-page and checked only reads. "checked" keeps a note that takes somebody off the typed-in
+days job until they change them; it changes nothing they're sent. Streets, councils and the last four
+digits: never a house number, a full phone number or what somebody wrote.
 """
 import json
 import re
@@ -26,7 +29,7 @@ from sqlalchemy import select
 
 from app.core.db import session_factory
 from app.models import (ChangeLog, Council, Outbox, Property, Reminder, ReminderStatus, Snapshot, User, UserStatus)
-from app.services import holidays, jobs, xmas_check, xmas_lists
+from app.services import holidays, jobs, typed, xmas_check, xmas_lists
 
 
 def _day(d) -> str:
@@ -125,6 +128,22 @@ def try_now(db, words) -> Iterator[str]:
         yield f"{c.name} {said} ({time.monotonic() - began:.0f}s)"
 
 
+def typed_in(db, _words) -> Iterator[str]:
+    for u in typed.people(db):
+        got = typed.look(db, u)
+        done = " (looked into)" if got.state != typed.AGREES and typed.was_checked(db, u) else ""
+        yield f"{got.state}{done}: {u.property.council.name if u.property.council else ''} {jobs.who(u)} {' '.join(got.why)}".rstrip()
+
+
+def checked(db, words) -> Iterator[str]:
+    found = [u for u in typed.people(db) if u.phone_e164.endswith(words[0])] if re.fullmatch(r"\d{4}", words[0]) else []
+    if len(found) != 1:
+        yield f"{len(found)} people with typed-in days have a number ending {words[0][-4:]}, so nothing was noted."
+        return
+    typed.checked(db, found[0])
+    yield f"{jobs.who(found[0])}: noted. They're off the job from the next hourly check, until they change their days."
+
+
 def lists(db, _words) -> Iterator[str]:
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == xmas_lists.GOT, ChangeLog.detected_at > since)
@@ -146,9 +165,11 @@ def add_page(db, _words) -> Iterator[str]:
     yield f"{len(entries) - len(new)} already in the folder"
 
 
-READS = {"board": board, "check": check, "resident": resident, "council": council, "try": try_now, "lists": lists}
-COMMANDS = {**READS, "add-page": add_page}
-ABOUT_ONE = {"resident", "council", "try"}  # these need to know who or which
+READS = {"board": board, "check": check, "resident": resident, "council": council, "try": try_now, "lists": lists,
+         "typed": typed_in}
+NOTES = {"checked": checked}  # keeps a note, and can be asked for from Slack too (services/ask.py)
+COMMANDS = {**READS, **NOTES, "add-page": add_page}
+ABOUT_ONE = {"resident", "council", "try", "checked"}  # these need to know who or which
 
 
 def knows(words: list[str]) -> bool:

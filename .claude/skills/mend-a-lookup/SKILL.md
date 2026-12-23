@@ -1,6 +1,6 @@
 ---
 name: mend-a-lookup
-description: Find out why a council's bin lookup is failing and mend it. Use for a lookup or quiet job, or when people joining from a council are asked to type their bins in.
+description: Find out why a council's bin lookup is failing and mend it. Use for a lookup, quiet or typed job, or when people joining from a council are asked to type their bins in.
 ---
 
 # Mending a council's lookup
@@ -37,6 +37,19 @@ Look at the error in the job (the board's thread, or `ops council <name>`) and a
    parts of the council, and a flat. Say in the pull request what came back and how long it took. Can't get
    to the server? Open it as a draft and say this check is missing.
 6. Check what it gives against the council's Christmas page.
+
+## Days somebody typed in
+
+A `typed` job. `ops typed` lists everybody, `ops resident 1234` shows one person's days.
+
+- **They aren't the council's.** `ops try <council>` first: is the lookup sound? The resident may be right, so
+  look for what else says so (a neighbour's calendar, the council's own page, whether they answered "done" on
+  those days). Tell Adnan who, which day and when their next reminder goes. Changing their days, or
+  asking them, takes his yes.
+- **Nothing to check against.** Use the council's own checker or printed calendar: the day, and which week each
+  bin goes. A lookup we could build settles it for everybody there.
+- **They're right after all, or it's confirmed:** `ops checked 1234` in the board's thread. Only on the council's
+  word or theirs, never because it looks likely.
 
 Never put a resident's address in a test, a commit or a pull request. Go easy on the council: a handful of
 requests, not hundreds.

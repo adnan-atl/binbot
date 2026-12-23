@@ -44,7 +44,7 @@ def follow_then_book(db):
 
 def main():
     from app.core.errors import init_errors
-    from app.services import ask
+    from app.services import ask, typed
 
     init_errors("worker")
     geo.ASKED_BY = "worker"
@@ -67,6 +67,8 @@ def main():
     sched.add_job(_with_db(jobs.check_everyone), "cron", minute=40, id="dates")
     sched.add_job(_with_db(jobs.check_everyone), "date", id="dates-now",
                   run_date=datetime.now(timezone.utc) + timedelta(minutes=3))
+    # Days people typed in themselves, against the council's: what disagrees is a job
+    sched.add_job(_with_db(typed.check), "cron", minute=45, id="typed")
     # Lists whose dates now agree go out, mended lookups come off, the board is brought up to date
     sched.add_job(_with_db(xmas_lists.second_look), "date", id="second-look")
     sched.add_job(_with_db(jobs.tend), "interval", minutes=5, id="jobs")

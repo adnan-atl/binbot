@@ -8,7 +8,8 @@ takes questions:
 
 and the answer, the same as `python -m app.tools.ops resident 1234` gives, turns up in one message in that
 thread within a minute. It's edited, not posted again, so nobody's phone buzzes. Only what reads can be
-asked for, and only the people SLACK_ALERT_MENTION names can ask (Claude's Slack posts as Adnan).
+asked for, and "ops checked 1234", which keeps a note and changes nothing anybody is sent. Only the people
+SLACK_ALERT_MENTION names can ask (Claude's Slack posts as Adnan).
 """
 import logging
 import re
@@ -25,7 +26,8 @@ log = logging.getLogger(__name__)
 ASKED = "ops_asked"  # ChangeLog kind, one row: which board, how far we've read, what's been answered
 A_QUESTION = re.compile(r"^\W*ops\b\W*(.*?)\W*$", re.I)
 HELP = ("*Look something up*: write `ops resident 1234` in this thread and the answer turns up here within a "
-        "minute. Also `ops check hounslow`, `ops council elmbridge`, `ops try elmbridge`, `ops lists`, `ops board`.")
+        "minute. Also `ops check hounslow`, `ops council elmbridge`, `ops try elmbridge`, `ops lists`, "
+        "`ops typed`, `ops checked 1234`, `ops board`.")
 
 
 def answer(db: Session) -> int:
@@ -79,11 +81,11 @@ def _questions(m: dict) -> list[str]:
 def look_up(db: Session, question: str) -> str:
     from app.tools import ops
 
-    words = question.split()
-    if not ops.knows(words) or words[0] not in ops.READS:
+    words, can = question.split(), {**ops.READS, **ops.NOTES}
+    if not ops.knows(words) or words[0] not in can:
         return "I can't look that up."
     try:
-        return "\n".join(ops.READS[words[0]](db, words[1:])).strip()[:6000] or "Nothing found."
+        return "\n".join(can[words[0]](db, words[1:])).strip()[:6000] or "Nothing found."
     except Exception:
         log.exception("ops %s failed", words[0])
         db.rollback()
