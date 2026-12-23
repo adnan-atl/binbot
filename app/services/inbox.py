@@ -23,6 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select
@@ -226,6 +227,8 @@ def _post(phone: str, text: str, reason: str) -> None:
 
 # ---- sign-ups tracker ------------------------------------------------------------------------
 
+LATE = timedelta(hours=2)  # joining takes minutes: switched on later than this, they'd been stuck
+
 def announce_signup(db: Session, user: User, via: str = "website") -> None:
     """Post a new sign-up alert to SLACK_SIGNUPS_CHANNEL (public or private: the Binjamin app just
     has to be in it) the moment their reminders go on, with the running total. Off without a
@@ -257,12 +260,15 @@ def signup_card(db: Session, user: User, via: str) -> str:
     lines = [f":tada: New sign-up! That's {total} on {get_settings().brand_name}."]
     council = user.property.council.name if user.property and user.property.council else ""
     secs, source = user.lookup_seconds, user.lookup_source
-    never_asked = source == "manual" and getattr(getattr(user.property, "council", None), "gss_code", None) in BLOCKED
+    # Days that came from the council after all: how the first try went is old news
+    theirs = any(getattr(b, "bin_type_id", None) for b in getattr(user, "bin_settings", None) or [])
+    never_asked = source == "manual" and not theirs and getattr(getattr(user.property, "council", None), "gss_code", None) in BLOCKED
     wait = ("" if secs is None else
             "their council doesn't let us look, " + ("so they typed their bins in" if getattr(user, "bin_settings", 0)
                                                      else "and they haven't typed any bins in") if never_asked else
             "their council isn't answering, so their days come later" if source == "manual" and not getattr(user, "bin_settings", 0) else
-            f"checker failed after {secs:.0f}s, bins added by hand" if source == "manual" else
+            f"checker failed after {secs:.0f}s, bins added by hand" if source == "manual" and not theirs else
+            "no days from the council at first, but it has them now" if source == "manual" else
             f"instant (a neighbour's calendar)" if source == "neighbours" and secs < 2 else
             f"checker took {secs:.0f}s")
     # What they did by hand, most worth a look first: a bin the council didn't list, a day
@@ -282,14 +288,41 @@ def signup_card(db: Session, user: User, via: str) -> str:
         elif b.override_rule:
             changed += 1
     s_ = lambda n: "" if n == 1 else "s"
-    edited = "" if source == "manual" else ", ".join(x for x in (
+    edited = "" if source == "manual" and not theirs else ", ".join(x for x in (
         f"{added} bin{s_(added)} added by hand" if added else "",
         f"day changed on {changed} bin{s_(changed)}" if changed else "",
         f"how often set on {often} bin{s_(often)}" if often else "") if x)
-    detail = " · ".join(x for x in (council, wait, edited) if x)
+    detail = " · ".join(x for x in (council, wait, edited, _switched_on_late(user)) if x)
     if detail:
         lines.append(detail)
     return "\n".join(lines)
+
+
+def _switched_on_late(user: User) -> str:
+    """For somebody who's been stuck: when they joined, so the alert doesn't read as somebody new."""
+    joined = _aware(getattr(user, "created_at", None))
+    if joined is None or _now() - joined < LATE:
+        return ""
+    return f"joined {joined.astimezone(ZoneInfo(get_settings().timezone)):%a %-d %b at %H:%M}, only switched on now"
+
+
+def announce_days(db: Session, user: User, how: str) -> None:
+    """Somebody who joined with no bin days has them now, so the last word on them in the sign-ups channel
+    isn't that they're waiting. how: "council", or "told" when they gave us them in the chat."""
+    s = get_settings()
+    if not enabled() or not s.slack_signups_channel:
+        return
+    council = user.property.council.name if user.property and user.property.council else "their council"
+    joined = _aware(user.created_at)
+    text = (f":white_check_mark: Bin days for …{(user.phone_e164 or '')[-4:]}, who joined without any "
+            f"{joined.astimezone(ZoneInfo(s.timezone)):%a %-d %b at %H:%M}: "
+            + (f"{council} has them now." if how == "council" else f"they've told us them in the chat ({council})."))
+    if s.demo_mode:
+        _api("chat.postMessage", channel=s.slack_signups_channel, text=text, unfurl_links=False)
+    else:
+        threading.Thread(target=_api, args=("chat.postMessage",), daemon=True,
+                         kwargs={"channel": s.slack_signups_channel, "text": text,
+                                 "unfurl_links": False}).start()
 
 
 # ---- address lookup down ----------------------------------------------------------------------

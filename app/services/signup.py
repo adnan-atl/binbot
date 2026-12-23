@@ -454,6 +454,9 @@ def chase_calendars(db: Session) -> dict:
             send_message(db, user.phone_e164, calendar_ready_text(db, user), kind="calendar_ready")
         db.commit()
         stats["ready"] += 1
+        from app.services import inbox
+
+        inbox.announce_days(db, user, "council")
     if stats["ready"]:
         log.info("chase_calendars: %s", stats)
     return stats

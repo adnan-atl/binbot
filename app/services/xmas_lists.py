@@ -75,6 +75,7 @@ SHOWS_CHRISTMAS = {
     "E08000017",  # Doncaster
     "E07000041",  # Exeter
     "E09000012",  # Hackney
+    "E09000014",  # Haringey: its checker gives the usual day beside the moved one (seen 23 Dec 2026)
     "E07000089",  # Hart
     "E07000062",  # Hastings
     "E07000227",  # Horsham
