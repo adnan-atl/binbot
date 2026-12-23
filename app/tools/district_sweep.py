@@ -260,5 +260,6 @@ if __name__ == "__main__":
     if "--pay" not in sys.argv:
         sys.exit("Every district costs an address lookup, about 4p, and there are about 3,000 of them. "
                  "With Adnan's yes: --pay, and how many to check.")
+    geo.ASKED_BY = "sweep"
     how_many = [int(a) for a in sys.argv[1:] if a.isdigit()]
     main(how_many[0] if how_many else None)
