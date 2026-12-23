@@ -231,3 +231,11 @@ def test_a_calendar_page_and_a_page_nobody_has_read_stop_there_too():
         assert _check(entry, ("Food", "food", "1215 1222 1229 0105 0112"), ("Paper", "paper", "0105 0119")).until == C.LAST_DAY
     v = C.check([C.Bin("Food", "food", {_d("1229")}), C.Bin("Paper", "paper", {_d("0105")})], "E00000009", TODAY)
     assert v.state == C.UNREAD and v.until == _d("0104")
+
+
+def test_a_bins_only_date_can_be_one_the_page_moves_something_to():
+    """23 Dec 2026: Brighton brings Thursday 24 Dec forward to Wednesday. Food's only date was that Wednesday,
+    so it looked like a bin that never goes again, and Thu 31 Dec was listed as recycling alone."""
+    v = C.check([C.Bin("Food", "food", {_d("1223")}), C.Bin("Rubbish", "general", {_d("1230")}),
+                 C.Bin("Recycling", "recycling", {_d("1231")})], "E06000043", date(2026, 12, 23))
+    assert v.state == C.SO_FAR and v.until == _d("1230")
