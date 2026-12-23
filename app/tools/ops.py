@@ -66,9 +66,11 @@ def check(db, words) -> Iterator[str]:
             continue
         v = xmas_check.check_user(db, u, today, read, xmas_lists.shows_its_moves(db, c))
         states[v.state] = states.get(v.state, 0) + 1
-        if not v.sure or only is not None:
+        mine = typed.look(db, u) if typed.typed_bins(u) else None  # the page can't tell the wrong week
+        wrong = mine is not None and mine.state == typed.DIFFERS and not typed.was_checked(db, u)
+        if not v.sure or only is not None or wrong:
             ours = xmas_check.not_the_councils(db, u.property.round_key, today, u)
-            yield f"{v.state:8} {c.name} {jobs.who(u)}: {' '.join(v.why) or 'every date agrees'}{' ' + ours if ours else ''}"
+            yield f"{v.state:8} {c.name} {jobs.who(u)}: {' '.join(v.why) or 'every date agrees'}{' ' + ours if ours else ''}{' TYPED IN WRONG? ' + ' '.join(mine.why) if wrong else ''}"
     yield str(states)
 
 
@@ -87,6 +89,9 @@ def resident(db, words) -> Iterator[str]:
         if c:
             v = xmas_check.check_user(db, u, xmas_lists._today(), jobs.read_pages(db), xmas_lists.shows_its_moves(db, c))
             yield f"  against the council's page: {v.state} {' '.join(v.why)}"
+            if typed.typed_bins(u):
+                mine = typed.look(db, u)
+                yield f"  what they typed, against its calendar: {mine.state} {' '.join(mine.why)}"
         for r in db.scalars(select(Reminder).where(Reminder.user_id == u.id, Reminder.status == ReminderStatus.scheduled)
                             .order_by(Reminder.send_at).limit(5)):
             yield f"  booked {r.send_at:%a %-d %b %H:%M}: {', '.join(b['label'] for b in r.bins)} for {_day(r.collection_date)}"

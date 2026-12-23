@@ -30,7 +30,7 @@ from app.models import (
 )
 from app.services.normalize import describe_rule, display_label, is_daily
 from app.services.reminders import credit_referral, rebuild_reminders
-from app.services.schedule import (NO_LOOKUP, council_is_quick, exact_home, get_or_create_council, lapsed_bins,
+from app.services.schedule import (NO_LOOKUP, bin_week, council_is_quick, exact_home, get_or_create_council, lapsed_bins,
                                    own_bins, refresh_round, resolve_property, round_has_calendar, schedule_for,
                                    resident_dates)
 from app.services.verify import rescue_round, verify_round
@@ -363,6 +363,7 @@ def bins_out(db: Session, user: User, now: datetime | None = None) -> list[S.Bin
             upcoming = [d for d in cb["dates"] if d >= first][:4]
             colour, manual, options = cb["colour"], False, cb.get("colour_options", [])
             colours = cb.get("colours", [])
+            rule["anchor"] = bin_week(db, user.property, s.bin_type_id, s.category.value)
         else:
             rule, colour, manual, options = {"days": [], "frequency": "irregular", "next": None}, None, True, []
             upcoming = []
