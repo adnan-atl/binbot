@@ -40,7 +40,8 @@ The domain is **binjamin.uk**. Allow about an hour the first time.
 ## 3. Point binjamin.uk at it
 
 At binjamin.uk's registrar, add an **A record**: host `@` (the bare domain) → the static IP. TTL 300
-if it asks. Then check it from any terminal (can take a few minutes):
+if it asks. Add a **CNAME record** too: host `www` → `binjamin.uk`. Caddy sends www
+to the bare domain. Then check it from any terminal (can take a few minutes):
 
 ```
 dig +short binjamin.uk

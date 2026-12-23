@@ -34,6 +34,12 @@
 	}
 }
 
+# People type www too, and links get shared with it: send them to the same page on the bare domain.
+# Needs its own DNS record (www, a CNAME to the bare domain).
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
+
 # Alfred's survey landing page (version D), temporary for the Prolific run: Faisal points
 # test.alfred.co.uk here (survey pages until about 1 Dec 2026, How Alfred works tests from 2 Dec). The page lives in the app at /p/alfred-d-7icxhyjw
 # (hosted/), so this just serves it at the root of the Alfred address. Remove after the run.
