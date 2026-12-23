@@ -5,7 +5,17 @@ import pytest
 from sqlalchemy import select
 
 from app.adapters.base import AdapterError, RawCollection
-from app.models import CollectionEvent, Outbox, Property, Reminder, Snapshot, UserBinSetting, UserStatus, now
+from app.models import (
+    ChangeLog,
+    CollectionEvent,
+    Outbox,
+    Property,
+    Reminder,
+    Snapshot,
+    UserBinSetting,
+    UserStatus,
+    now,
+)
 from app.services import own_days, schedule, typed
 from app.services.reminders import welcome_parts
 from tests.test_wa_signup import PHONE, last_sent, me, say
@@ -176,6 +186,36 @@ def test_in_their_own_words(client, db, down):
     assert say(client, "Rubbish is Tuesdays").startswith("General waste on Tuesdays. How often?")
     assert say(client, "rubbish every other tuesday").startswith("Which of these Tuesdays")
     assert say(client, "recycling every week on Friday").startswith("Got it. Recycling: every week on Friday.")
+
+
+@pytest.mark.parametrize("words", ["E8 1AA", "e81aa", "E8  1AA.", "My postcode is E8 1AA"])
+def test_their_own_postcode_starts_the_taps(client, db, down, words):
+    """We asked for it, and by the time it came they were already on (23 Dec 2026)."""
+    waiting(client, db)
+    assert "couldn't get your bin days from Hackney Council just now" in say(client, words)
+    assert "[Tell you my days] [Wait for them]" in last_sent(db)
+    assert say(client, "give:kinds").startswith("Which bin?")
+    say(client, "give:often:food:FRI:weekly")
+    assert [b.label for b in me(db).bin_settings] == ["Food waste"]
+
+
+@pytest.mark.parametrize("words", ["N1 9GU", "E8 1AA and N1 9GU", "I sold E8 1AA so take my number off your list please"])
+def test_a_postcode_that_isnt_only_theirs_goes_to_a_person(client, db, down, words):
+    waiting(client, db)
+    before = last_sent(db)
+    assert not say(client, words) and last_sent(db) == before
+    note = db.scalar(select(ChangeLog).where(ChangeLog.kind == "unrecognised"))
+    assert note.diff["text"] == words
+
+
+def test_a_postcode_from_somebody_paused_or_with_bins_starts_nothing(client, db, down):
+    u = waiting(client, db)
+    say(client, "STOP")
+    assert "bin days" not in (say(client, "E8 1AA") or "")
+    say(client, "START")
+    say(client, "give:often:food:FRI:weekly")
+    assert not say(client, "E8 1AA")
+    assert u.id == me(db).id
 
 
 def test_a_colour_isnt_taken_for_a_kind_of_bin(client, db, down):

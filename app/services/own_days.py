@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.adapters.manual import expand_rule
 from app.adapters.registry import BLOCKED
 from app.core.config import get_settings
+from app.core.errors import POSTCODE
 from app.models import (
     BinCategory,
     BinType,
@@ -39,7 +40,7 @@ from app.models import (
     UserBinSetting,
     UserStatus,
 )
-from app.services import analytics, holidays, quorum
+from app.services import analytics, geo, holidays, quorum
 from app.services.schedule import (
     BORROWED_SOURCES,
     moved_dates,
@@ -368,15 +369,26 @@ _OFTEN_RES = [("fortnightly", re.compile(r"\b(fortnight\w*|every (other|2|two|se
 ADD_RE = re.compile(r"\badd\b[^.?!]{0,30}\b(bins?|caddy|box|recycling|collections?)\b", re.IGNORECASE)
 
 
+def _their_postcode(user: User, text: str) -> bool:
+    """Is this their own postcode, with little else said? Another one could be a move, or a relative's."""
+    text = " ".join(text.split())
+    found = POSTCODE.findall(text)
+    return (len(found) == 1 and len(POSTCODE.sub(" ", text).split()) <= 5 and user.property is not None
+            and geo.normalise_postcode(found[0]) == user.property.postcode)
+
+
 def said(db: Session, user: User, text: str):
     """"Can I add another bin?" from anybody, or "Rubbish is every other Tuesday" from somebody who has
     no bins yet: the next question, with what they've said already filled in. None when it's neither.
+    Their own postcode, while they have no bins, is them asking us to start. On 23 Dec 2026 we'd asked
+    somebody for it, switched them on before they answered, and then didn't know what it was.
     A colour alone isn't a kind of bin: a brown one is garden waste here and recycling next door."""
     waiting = not user.bin_settings
     kinds = [k for k, rx in _KIND_RES if rx.search(text)]
     days = {m.group(1).upper() for m in _DAY_RE.finditer(text)}
     if not ADD_RE.search(text) and not (waiting and days):
-        return None
+        on = user.status == UserStatus.active
+        return start(db, user) if waiting and on and _their_postcode(user, text) else None
     kind = kinds[0] if len(kinds) == 1 else ""
     day = next(iter(days)) if len(days) == 1 else ""
     often = next((k for k, rx in _OFTEN_RES if rx.search(text)), "")
