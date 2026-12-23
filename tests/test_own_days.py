@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import select
 
-from app.adapters.base import AdapterError
+from app.adapters.base import AdapterError, RawCollection
 from app.models import CollectionEvent, Outbox, Property, Reminder, Snapshot, UserBinSetting, UserStatus
 from app.services import own_days, schedule, typed
 from app.services.reminders import welcome_parts
@@ -98,6 +98,33 @@ def test_a_council_that_never_lets_us_look_isnt_waited_for(client, db, down, mon
     monkeypatch.setattr(own_days, "BLOCKED", {"E09000012"})
     joined(client, db)
     assert "can't look up bin days at Hackney Council" in last_sent(db) and "Wait for" not in last_sent(db)
+
+
+def test_a_council_with_only_days_gone_by_is_no_different(client, db, monkeypatch):
+    old = [RawCollection("Recycling", TODAY - timedelta(days=n)) for n in (3, 17)]
+    monkeypatch.setattr(schedule, "fetch_collections", lambda council, prop: old)
+    u = joined(client, db)
+    assert "[Tell you my days]" in last_sent(db) and u.wa_step == "own"
+    assert say(client, "give:often:recycling:FRI:weekly").startswith("Got it. Recycling: every week on Friday.")
+    assert [b.label for b in me(db).bin_settings] == ["Recycling"]
+
+
+@pytest.mark.parametrize("words", ["give:kinds", "add a bin"])
+def test_somebody_we_left_at_the_postcode_can_tell_us_later(client, db, down, words):
+    u = joined(client, db)
+    u.wa_step = "postcode"  # where everybody was left before 23 Dec 2026
+    db.commit()
+    assert say(client, words).startswith("Which bin?")
+    say(client, "give:often:food:FRI:weekly")
+    say(client, "give:done")
+    finish(client)
+    assert me(db).status == UserStatus.active and len(me(db).bin_settings) == 1
+
+
+def test_an_old_button_after_starting_again_asks_for_the_postcode(client, db, down):
+    joined(client, db)
+    say(client, "su:restart")
+    assert "postcode" in say(client, "give:kinds") and me(db).wa_step == "postcode"
 
 
 # ---- after joining -------------------------------------------------------------------------------
