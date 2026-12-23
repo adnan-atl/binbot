@@ -93,6 +93,16 @@ def test_a_house_that_isnt_on_the_list_is_left_as_typed(client, db, council):
     assert user.property.uprn is None and user.property.house_number == "99"
 
 
+def test_a_day_later_whatsapp_wont_take_our_own_words(client, db, council):
+    """Their council was down for days: their reminders are booked, and the first one is what tells them."""
+    user = _joined(client, db, "14")
+    user.last_inbound_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    db.commit()
+    council.street = STREET
+    assert signup.chase_calendars(db)["ready"] == 1 and user.bin_settings
+    assert not db.scalar(select(Outbox).where(Outbox.kind == "calendar_ready"))
+
+
 def test_a_lookup_built_after_they_joined(client, db, council):
     user = _joined(client, db, "14")
     council.street = STREET
