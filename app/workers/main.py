@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import backups, daily_report, geo, jobs, put_right, signup, xmas_lists
+from app.services import backups, daily_report, geo, jobs, lookup_check, put_right, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -76,6 +76,8 @@ def main():
     sched.add_job(_with_db(jobs.replies), "interval", seconds=30, id="replies")
     # The daily database backup: a job for Adnan when it stops working
     sched.add_job(_with_db(backups.check), "cron", minute=50, id="backups")
+    # Every council's lookup, whether or not anybody's there yet: a broken one is a job before a resident meets it
+    sched.add_job(_with_db(lookup_check.run), "cron", hour=2, minute=30, id="lookups")
     sched.add_job(_with_db(monitor.health_check), "cron", hour=4, minute=15, id="health")
     sched.add_job(_with_db(monitor.resolve_disputes), "cron", hour=4, minute=45, id="disputes")
     sched.add_job(_with_db(purge_unrecognised), "cron", hour=5, minute=5, id="purge")

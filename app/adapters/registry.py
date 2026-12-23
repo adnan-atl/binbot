@@ -118,6 +118,24 @@ def _gss(module: str, v: dict) -> str | None:
     return v.get("LAD24CD") or MISSING_LAD.get(module)
 
 
+def _source(module: str) -> str:
+    """The library's own code for a council; empty for one of ours."""
+    import uk_bin_collection
+
+    folder = Path(list(uk_bin_collection.__path__)[0]) / "uk_bin_collection" / "councils"
+    if module in newer.COUNCILS:
+        folder = Path(newer.__file__).parent
+    try:
+        return (folder / f"{module}.py").read_text()
+    except OSError:
+        return ""
+
+
+def hosts(spec: AdapterSpec) -> set[str]:
+    """The council sites a scraper asks: many ask another one than the page it's listed under."""
+    return set(re.findall(r"https?://([\w.-]+\.gov\.uk)", f"{spec.url} {_source(spec.module)}"))
+
+
 @lru_cache(maxsize=None)
 def _code_needs(module: str) -> frozenset[str]:
     """
@@ -126,15 +144,7 @@ def _code_needs(module: str) -> frozenset[str]:
     Westminster's postcode...), and every miss was a council that silently got no input
     and failed. The code is the ground truth; input.json is just one example call.
     """
-    import uk_bin_collection
-
-    f = Path(list(uk_bin_collection.__path__)[0]) / "uk_bin_collection" / "councils" / f"{module}.py"
-    if module in newer.COUNCILS:
-        f = Path(newer.__file__).parent / f"{module}.py"
-    try:
-        src = f.read_text()
-    except OSError:
-        return frozenset()
+    src = _source(module)
     keys = set(re.findall(r"kwargs(?:\.get\(|\[)\s*[\"'](\w+)[\"']", src))
     for fn, key in (("check_uprn(", "uprn"), ("check_paon(", "paon"), ("check_postcode(", "postcode")):
         if fn in src:
@@ -383,9 +393,10 @@ BLOCKED: dict[str, str] = {
     "E06000060": "https://www.buckinghamshire.gov.uk/waste-and-recycling/find-out-when-its-your-bin-collection/",  # Buckinghamshire (its form now needs a reCAPTCHA token), 2026-12-21
     "E06000037": "https://www.westberks.gov.uk/binday",  # West Berkshire (Cloudflare check since Nov 2026), 2026-12-22
     "E09000010": "https://www.enfield.gov.uk/services/rubbish-and-recycling/find-my-collection-day",  # Enfield (Cloudflare check; the library got in by posing as an ordinary browser), 2026-12-22
-    # These three check that a person is there (Cloudflare or Azure) before they show anything:
+    # These check that a person is there before they show anything:
     "E08000037": "https://www.gateshead.gov.uk/article/3150/Bin-collection-day-checker",  # Gateshead, 2026-12-23
     "E08000024": "https://www.sunderland.gov.uk/article/12142/Find-your-bin-collection-day",  # Sunderland, 2026-12-23
+    "E07000123": "https://selfservice.preston.gov.uk/service/Forms/FindMyNearest.aspx?Service=bins",  # Preston (asks our server to type the text in a picture), 2026-12-23
     "E08000030": "https://cag.walsall.gov.uk/BinCollections",  # Walsall, 2026-12-23
 }
 

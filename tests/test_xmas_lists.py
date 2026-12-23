@@ -418,13 +418,19 @@ def test_a_list_with_christmas_day_on_it_cant_be_sent_even_with_a_tick(client, d
     assert _sent(db, "team_reply") == ["*Mill Lane bins over Christmas*\nSat 2 Jan: Green bin"]
 
 
-def test_a_council_that_doesnt_answer_goes_to_a_person_with_what_they_need(client, db, slack, family, monkeypatch):
+@pytest.mark.parametrize("error, why", [
+    ("ConnectError: timed out", "Its site isn't answering us."),
+    ("ValueError: Could not find results table wrapper", "That's ours to mend, not the council's"),
+    ("adapter returned no collections", "nothing for the address we asked about")])
+def test_a_council_that_doesnt_answer_goes_to_a_person_with_what_they_need(client, db, slack, family, monkeypatch, error, why):
     from app.adapters.base import AdapterError
+    from app.services import jobs
 
-    monkeypatch.setattr(schedule, "fetch_collections", lambda c, p: (_ for _ in ()).throw(AdapterError("down")))
+    monkeypatch.setattr(schedule, "fetch_collections", lambda c, p: (_ for _ in ()).throw(AdapterError(error)))
     assert say(client, "E8 4QA") == X.ON_IT
     last = slack.posts[-1]["text"]
-    assert last.startswith("*No list yet for E8") and "didn't answer" in last and "/r/" in last
+    assert last.startswith("*No list yet for E8") and why in last and "/r/" in last
+    assert [j.scope_id for j in jobs.open_jobs(db, "lookup")]  # and it's a job, not only this person's bad luck
     assert _sent(db, "xmas_list")[2:] == []
 
 

@@ -32,6 +32,9 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   postcodes nearest them agree on every date, they're asked "Same for you?" and nothing is booked until
   they say yes. When the council is back and agrees with what they said, its own calendar takes over;
   when it doesn't, it's a `typed` job.
+- **Every council's lookup.** At 02:30, whether or not anybody lives there yet (`app/services/lookup_check.py`).
+  A broken one is a `lookup` job before a resident meets it; a site that's only down has to be down two nights
+  running. Councils one supplier has taken down with it are one job. It never pays for an address search.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
   old builds, says when the disk is filling (`deploy/autoupdate.sh`).
 
@@ -47,7 +50,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `list` | a list is waiting: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
-| `lookup` | a council's lookup is failing for people joining, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
+| `lookup` | a council's lookup is failing, for people joining or in the nightly check, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
 | `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |
 | `spend` | far more address lookups than people joining, and each costs about 4p | find out what's asking. The rows are in `change_log`, kind `address_lookup`, with who asked |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
