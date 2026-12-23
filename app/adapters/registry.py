@@ -164,7 +164,7 @@ def _spec(module: str, v: dict, gss: str) -> AdapterSpec:
             needs_browser="web_driver" in v,
             note=v.get("wiki_note", ""),
             params={k: v[k] for k in ("url", "skip_get_url") if k in v},
-            requires=frozenset(
+            requires=frozenset({"uprn"}) if module in UPRN_IS_ENOUGH else frozenset(
                 ({"uprn"} if "uprn" in v or ph else set())
                 | ({"house_number"} if "house_number" in v or "paon" in v else set())),
         )
@@ -226,6 +226,9 @@ LAD_FIX: dict[str, str | None] = {
     "HarrogateBoroughCouncil": None,                 # merged into North Yorkshire (own module)
     "EdenDistrictCouncil": None,                     # Westmorland and Furness module covers it
 }
+# Modules whose sample call now uses a postcode and house number, though the exact address (UPRN) alone
+# still does. We have that for nearly everyone, and not always a house number.
+UPRN_IS_ENOUGH = {"ArdsAndNorthDownCouncil", "ArmaghBanbridgeCraigavonCouncil", "LondonBoroughLambeth"}
 # Modules that serve more than the one council input.json names.
 ALSO_SERVES: dict[str, list[str]] = {
     "AdurAndWorthingCouncils": ["E07000229"],  # Worthing (input.json lists Adur only)
