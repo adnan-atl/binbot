@@ -23,7 +23,7 @@ from app.core.db import session_factory
 from app.core.guard import allow
 from app.models import ChangeLog, ReminderMode, User, UserStatus, now
 from app.providers.messaging import send_reply
-from app.services import analytics, geo, signup
+from app.services import analytics, geo, own_days, signup
 from app.services.normalize import bin_emoji, bin_name
 from app.services.reminders import DAY_BEFORE_TIMES, Reply, _clock, is_hi, parse_time, send_welcome
 
@@ -140,8 +140,8 @@ def handle(db: Session, phone: str, text: str, user: User | None) -> str | None:
     if upper in RESTART_WORDS or t == P + "restart":
         return _send(db, phone, _restart(user))
 
-    if _web_ready(user) and user.wa_step in (None, "web") and is_hi(t):
-        return _switch_on(db, user)  # their hi: reminders on, welcome sent
+    if is_hi(t):
+        return _said_hi(db, user)
     if user.wa_step is None:
         if _web_ready(user):  # started on the website, then messaged something else
             user.wa_step = "web"
@@ -152,9 +152,13 @@ def handle(db: Session, phone: str, text: str, user: User | None) -> str | None:
                 buttons=[(P + "web:yes", "Start reminders"), (P + "web:over", "Start over")]))
         return _send(db, phone, _restart(user, hello=True))
 
+    if user.wa_step == "postcode" and user.property and _data(user).get("address") \
+            and (t.startswith(own_days.T) or own_days.ADD_RE.search(t)):
+        # We couldn't find their days earlier and left it there; now they're telling us them
+        user.wa_step = "own"
     step = {"claim": _on_claim, "postcode": _on_postcode, "address": _on_address, "house": _on_house,
             "bins": _on_bins, "off": _on_bins, "time": _on_time, "consent": _on_consent,
-            "web": _on_web}.get(user.wa_step)
+            "web": _on_web, "own": _on_own}.get(user.wa_step)
     if step is None:
         return _send(db, phone, _restart(user))
     reply = step(db, user, t)
@@ -171,8 +175,23 @@ def _send(db: Session, phone: str, reply: Reply, kind: str = "reply") -> str:
 
 
 def _web_ready(user: User) -> bool:
-    """A website sign-up that only lacks the hi: address, bins and consent are all done."""
-    return bool(user.property_id and user.consent_at and user.bin_settings)
+    """A website sign-up that only lacks the hi: address and consent are done. The bins can still be to
+    come: their council didn't answer, and they left their number to be sent their days later
+    (signup.chase_calendars)."""
+    return bool(user.property_id and user.consent_at)
+
+
+def _said_hi(db: Session, user: User) -> str:
+    """"Please start my bin reminders", from the website's last step. That's what they want, whatever we
+    were in the middle of asking. (23 Dec 2026: anyone whose council hadn't answered was asked for their
+    postcode instead, and again each time they said it.)"""
+    if _web_ready(user):
+        return _switch_on(db, user)  # reminders on, welcome sent
+    if user.property_id and user.bin_settings:  # they've seen their bins in this chat: only the terms are left
+        user.wa_step = "consent"
+        return _send(db, user.phone_e164, Reply(_consent_text(), buttons=CONSENT_BUTTONS))
+    user.wa_step = "claim"  # not a number anybody typed there
+    return _send(db, user.phone_e164, Reply(CLAIM))
 
 
 def _restart(user: User, hello: bool = False) -> Reply:
@@ -246,7 +265,7 @@ def _on_postcode(db: Session, user: User, t: str) -> Reply:
         return Reply(TOO_MANY.format(site=_site()))
     try:
         info = geo.lookup_postcode(pc)
-        hits = geo.lookup_addresses(pc)
+        hits = geo.lookup_addresses(pc, asker=user.phone_e164 or user.id)
     except geo.BadPostcode:
         return Reply(BAD_POSTCODE)
     except Exception:
@@ -366,6 +385,7 @@ def _run_check(user_id: str) -> None:
         d = _data(user)
         a = d.get("address") or {}
         try:
+            user.bin_settings.clear()  # bins they gave us for another address, if they've changed it
             res = signup.start_signup(db, d.get("postcode", ""), a.get("uprn"),
                                       a.get("house_number"), a.get("line"), user=user)
             signup.fill_gaps(db, user)
@@ -379,6 +399,10 @@ def _run_check(user_id: str) -> None:
             res = None
         bins = signup.bins_out(db, user) if res and not res.error else []
         if not bins or not any(b.next for b in bins):
+            if res and user.property and not bins:  # they can tell us, or leave it with us
+                user.wa_step = "own"
+                _send(db, user.phone_e164, own_days.start(db, user, joining=True))
+                return
             user.wa_step = "postcode"
             council = (res.prop.council.name if res else None) or d.get("council") or "your council"
             _send(db, user.phone_e164, Reply(NO_CALENDAR.format(council=council, site=_site())))
@@ -435,6 +459,27 @@ def _bins_reply(where: str, bins) -> Reply:
                  buttons=[(P + "bins:ok", "Looks right"), (P + "bins:off", "Something's off")])
 
 
+def _on_own(db: Session, user: User, t: str) -> Reply | str:
+    """No calendar for their home: they tell us their days (services/own_days.py), or wait for the
+    council's. Either way they carry on joining, instead of being sent to the website."""
+    if _looks_like_postcode(t):
+        return _on_postcode(db, user, t)
+    if t == own_days.T + "done" and user.bin_settings or t == own_days.T + "wait":
+        return _finish(db, user)
+    if t.startswith(own_days.T) and t != own_days.T + "start":
+        return own_days.tap(db, user, t[len(own_days.T):])
+    return own_days.said(db, user, t) or own_days.start(db, user, joining=True)
+
+
+def _finish(db: Session, user: User) -> Reply | str:
+    """Their bins are settled, or on their way. Only the time and the terms are left, and somebody who
+    came from the website has done both there: asked again, they stop answering and are never switched on."""
+    if _web_ready(user):
+        return _switch_on(db, user)
+    user.wa_step = "time"
+    return _time_menu()
+
+
 def _time_menu() -> Reply:
     rows = [(f"{P}time:{hhmm}", title, "") for hhmm, title in DAY_BEFORE_TIMES]
     return Reply("When should I nudge you? I'll message you the evening before each collection.",
@@ -479,10 +524,9 @@ def _yes(t: str) -> bool:
     return (_emoji(t) in _YES_EMOJI or _starts(_words(t), _YES_WORDS)) and not _no(t)
 
 
-def _on_bins(db: Session, user: User, t: str) -> Reply:
+def _on_bins(db: Session, user: User, t: str) -> Reply | str:
     if t == P + "bins:ok" or (not t.startswith(P) and _yes(t)):
-        user.wa_step = "time"
-        return _time_menu()
+        return _finish(db, user)
     if t == P + "bins:redo":
         return _restart(user)
     if user.wa_step == "off" and not t.startswith(P) and _no(t):
@@ -503,11 +547,13 @@ def _on_bins(db: Session, user: User, t: str) -> Reply:
                  buttons=[(P + "bins:ok", "Looks right"), (P + "bins:off", "Something's off")])
 
 
-def _on_time(db: Session, user: User, t: str) -> Reply:
+def _on_time(db: Session, user: User, t: str) -> Reply | str:
     hhmm = t[len(P + "time:"):] if t.startswith(P + "time:") else parse_time(t, ReminderMode.night_before)
     if not hhmm or not re.fullmatch(r"\d{2}:\d{2}", hhmm):
         return _time_menu()
     user.reminder_mode, user.reminder_time = ReminderMode.night_before, hhmm
+    if _web_ready(user):
+        return _switch_on(db, user)
     user.wa_step = "consent"
     return Reply(_consent_text(), buttons=CONSENT_BUTTONS)
 

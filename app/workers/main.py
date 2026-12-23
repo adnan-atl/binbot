@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import daily_report, jobs, put_right, signup, xmas_lists
+from app.services import backups, daily_report, geo, jobs, lookup_check, put_right, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.services import address_credit
@@ -45,8 +45,10 @@ def follow_then_book(db):
 
 def main():
     from app.core.errors import init_errors
+    from app.services import ask, typed
 
     init_errors("worker")
+    geo.ASKED_BY = "worker"
     sched = BlockingScheduler(timezone="Europe/London")
     sched.add_job(_with_db(monitor.dispatch), "interval", minutes=1, id="dispatch")
     sched.add_job(_with_db(refresh_then_book), "interval", hours=1, id="refresh",
@@ -60,15 +62,24 @@ def main():
     # Then check the whole promise held: nothing coming up unbooked, nothing stuck, nobody's
     # calendar run dry. Tags the team in Slack if any of it broke.
     sched.add_job(_with_db(reminder_watchdog), "cron", minute=35, id="watchdog")
+    # Questions in the board's thread, for a Claude that can't get to the server
+    sched.add_job(_with_db(ask.answer), "interval", minutes=1, id="ask")
     # Everyone's Christmas dates against their council's own page: what disagrees is a job
     sched.add_job(_with_db(jobs.check_everyone), "cron", minute=40, id="dates")
     sched.add_job(_with_db(jobs.check_everyone), "date", id="dates-now",
                   run_date=datetime.now(timezone.utc) + timedelta(minutes=3))
     # Paid address searches: said while there's still time to buy more
-    sched.add_job(_with_db(address_credit.check), "cron", minute=50, id="address-credit")
-    # Lists whose dates now agree go out, mended lookups come off, the board is brought up to date
-    sched.add_job(_with_db(xmas_lists.second_look), "date", id="second-look")
+    sched.add_job(_with_db(address_credit.check), "cron", minute=55, id="address-credit")
+    # Days people typed in themselves, against the council's: what disagrees is a job
+    sched.add_job(_with_db(typed.check), "cron", minute=45, id="typed")
+    # Mended lookups come off, the board is brought up to date
     sched.add_job(_with_db(jobs.tend), "interval", minutes=5, id="jobs")
+    # Somebody waiting for an answer: Claude is woken, and Adnan told once there's one to tick
+    sched.add_job(_with_db(jobs.replies), "interval", seconds=30, id="replies")
+    # The daily database backup: a job for Adnan when it stops working
+    sched.add_job(_with_db(backups.check), "cron", minute=50, id="backups")
+    # Every council's lookup, whether or not anybody's there yet: a broken one is a job before a resident meets it
+    sched.add_job(_with_db(lookup_check.run), "cron", hour=2, minute=30, id="lookups")
     sched.add_job(_with_db(monitor.health_check), "cron", hour=4, minute=15, id="health")
     sched.add_job(_with_db(monitor.resolve_disputes), "cron", hour=4, minute=45, id="disputes")
     sched.add_job(_with_db(purge_unrecognised), "cron", hour=5, minute=5, id="purge")

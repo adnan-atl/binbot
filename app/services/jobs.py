@@ -13,25 +13,33 @@ A job's key is "<kind>:<what it's about>":
   credit  the address searches we've paid for are running out (address_credit.py)
   list    a street list is held until its dates can be confirmed
   dates   a council's calendar and its own Christmas page disagree about a home
-  lookup  a council's lookup is failing for people signing up
+  stuck   someone finished joining and said hi, and their reminders still aren't on
+  lookup  a council's lookup is failing, for people signing up or in the nightly check (services/lookup_check.py)
+  addresses  the address search is failing, so people joining have to type their house number
+  spend   far more address lookups than people joining, and each one costs money
   quiet   a resident with nothing coming up: their council's calendar may have stopped
+  typed   days somebody typed in that aren't the council's, or that nothing can confirm (services/typed.py)
   undelivered  WhatsApp took a reminder, then said it never arrived
+  backup  the daily database backup has stopped working (services/backups.py)
 
 Who it needs: "claude" is on the board only, and Claude works through them (docs/running-it.md).
 "adnan" is also posted once with his name on it, so nothing is unless only a person can do it: a
-reply to tick, or our WhatsApp account itself.
+reply to tick, our WhatsApp account itself, or a backup to mend on the server.
 """
 import hashlib
 import logging
 import re
+import socket
+import threading
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.db import session_factory
 from app.models import (
     ChangeLog,
     Council,
@@ -51,7 +59,11 @@ JOB, BOARD, PAGE = "job", "job_board", "council_page"  # ChangeLog kinds
 SHOWN = 8  # jobs listed on the board before "and 4 more"
 SLACK_EDIT = 3900  # Slack edits a message up to 4,000 characters
 STILL_FAILING = timedelta(hours=2)  # a lookup that failed this recently isn't mended yet
-WAKE_EVERY = timedelta(minutes=30)  # Claude is woken at most this often
+QUIET = timedelta(seconds=30)  # people write in bursts: Claude is woken once they've stopped
+WAKE_AGAIN = timedelta(minutes=5)  # waking Claude didn't work: when to try again
+TOO_LONG = timedelta(minutes=20)  # nobody has written an answer in this long: Adnan is told
+ASK_AGAIN = timedelta(minutes=15)  # how often we see whether the address search is back
+NO_ADDRESS = "needs uprn"  # a lookup that couldn't be tried without the exact address (adapters/base.py)
 
 
 def _now() -> datetime:
@@ -93,8 +105,6 @@ def raise_job(db: Session, key: str, title: str, lines: list[str] = (), who: lis
         "last": now, "times": 1, **more}))
     db.commit()
     log.info("job: %s (%s)", key, title)
-    if needs == "claude":
-        wake_claude(db, f"{key}: {title}")
     return True
 
 
@@ -124,12 +134,15 @@ def sync(db: Session, kind: str, found: dict[str, dict]) -> None:
 
 # ---- the kinds that need more than a line ------------------------------------------------------
 
+NOT_FOUND = "it couldn't find that address"
 _PLAIN = (  # what a scraper says -> what it means
-    (("403", "forbidden", "blocked", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
+    (("dates have all passed",), "every date it gives has passed"),
+    (("403", "forbidden", "blocked", "blocks", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
+    (("handshake",), "its site is down"),
     (("ssl", "certificate"), "its site has a broken security certificate"),
     (("timeout", "timed out", "took too long"), "its site didn't answer in time"),
     (("connection", "resol", "max retries", "unreachable", "502", "503", "504", "500", "server error"), "its site is down"),
-    (("no bin", "no collection", "not found", "no address", "uprn", "404"), "it couldn't find that address"),
+    (("no bin", "no collection", "not found", "no address", "uprn", "404"), NOT_FOUND),
 )
 
 
@@ -139,9 +152,54 @@ def plain(error: str | None) -> str:
     return next((say for needles, say in _PLAIN if any(n in e for n in needles)), "it gave an answer we couldn't read")
 
 
-def lookup_failed(db: Session, council: Council, district: str, error: str) -> None:
-    raise_job(db, f"lookup:{council.gss_code}", f"{council.name}: lookups are failing",
-              [f"Last one: {plain(error)}. People there are asked to type their bins in."], who=[district],
+# About 45 of the lookups are one supplier's online forms, each on its council's own address: when it goes
+# down they all do (Granicus, for days from 22 Dec 2026). That's one job, and nobody here can mend it.
+GRANICUS = "lookup:granicus"
+_GRANICUS = re.compile(r"authapi/|apibroker|achieveforms|achieveservice", re.I)
+_OFFLINE = "site-maintenance.achieveservice.com"  # where it points a council's address while it's down
+
+
+def supplier_down(council: Council, error: str) -> bool:
+    """This council's trouble is Granicus's. Some scrapers only say that a browser couldn't open the page,
+    so we also look at where the council's own addresses lead."""
+    from app.adapters.base import unreachable
+    from app.adapters.registry import candidates, hosts
+
+    specs = candidates(council.gss_code, council.name)
+    if unreachable(error) and _GRANICUS.search(f"{error} {' '.join(s.url for s in specs)}"):
+        return True
+    return any(_leads_to(h, _OFFLINE) for s in specs for h in hosts(s))
+
+
+def _leads_to(host: str, target: str) -> bool:
+    try:
+        name, others, _ = socket.gethostbyname_ex(host)
+    except OSError:
+        return False
+    return target in (name, *others)
+
+
+def lookup_failed(db: Session, council: Council, district: str, error: str, supplier: bool | None = None) -> None:
+    """district: where somebody met it, or "" when the nightly check did (services/lookup_check.py)."""
+    from app.services.schedule import NO_LOOKUP
+
+    if NO_ADDRESS in error and open_jobs(db, "addresses"):
+        return  # with no address search there's nothing to ask them with, and that's a job already
+    met = [district] if district else []
+    if supplier_down(council, error) if supplier is None else supplier:
+        known = next((r.diff.get("councils") or {} for r in open_jobs(db, "lookup") if r.scope_id == GRANICUS), {})
+        councils = dict(sorted({**known, council.gss_code: council.name}.items(), key=lambda c: c[1]))
+        raise_job(db, GRANICUS, "Granicus is down, and councils' lookups with it",
+                  [f"{', '.join(councils.values())} so far. It runs the online forms of about 45 councils, so there's nothing "
+                   "to mend here. People there are switched on, told their days will follow, and we keep asking."],
+                  who=met, councils=councils, raw=error[:300])
+        settle(db, f"lookup:{council.gss_code}", "it's the supplier")
+        return
+    title, said = "lookups are failing", f"Last one: {plain(error)}"
+    if NO_LOOKUP in error:
+        title, said = "we have no lookup for it", "Nobody has built one"
+    raise_job(db, f"lookup:{council.gss_code}", f"{council.name}: {title}",
+              [f"{said}. People there are asked to type their bins in."], who=met,
               raw=" ".join(f"{council.adapter or ''} {error}".split())[:300])
 
 
@@ -149,11 +207,120 @@ def lookups_mended(db: Session) -> None:
     """A council that has answered since it last failed, with nothing failing for a while."""
     for r in open_jobs(db, "lookup"):
         last = _at(r.diff["last"])
-        council = db.scalar(select(Council).where(Council.gss_code == r.scope_id.split(":", 1)[1]))
-        if council is not None and _now() - last > STILL_FAILING and db.scalar(select(Snapshot.id).where(
-                Snapshot.council_id == council.id, Snapshot.ok.is_(True), Snapshot.source.in_(("council", "prefetch")),
+        ids = db.scalars(select(Council.id).where(Council.gss_code.in_(
+            list(r.diff.get("councils") or [r.scope_id.split(":", 1)[1]])))).all()
+        if ids and _now() - last > STILL_FAILING and db.scalar(select(Snapshot.id).where(
+                Snapshot.council_id.in_(ids), Snapshot.ok.is_(True), Snapshot.source.in_(("council", "prefetch")),
                 Snapshot.fetched_at > last).limit(1)):
             settle(db, r.scope_id, "it's answering again")
+
+
+def address_search_failed(postcode: str, errors: list[str], refused: bool) -> None:
+    """Somebody joining got no list of addresses. One job, however many people it happens to, opened in
+    the background so none of them waits for it. Postcode district only."""
+    district = (postcode or "").split(" ")[0]
+    if get_settings().demo_mode:
+        _addresses_job(errors, refused, district)
+    else:
+        threading.Thread(target=_addresses_job, args=(errors, refused, district), daemon=True).start()
+
+
+def _addresses_job(errors: list[str], refused: bool, district: str) -> None:
+    db = session_factory()()
+    try:
+        addresses_failed(db, errors, refused, who=[district])
+    except Exception:
+        log.exception("address search job failed")
+        db.rollback()
+    finally:
+        db.close()
+
+
+ADDRESS_SERVICES = {"os_places": "Ordnance Survey", "ideal_postcodes": "Ideal Postcodes"}
+ADDRESS_HELP = "https://github.com/adnan-atl/binbot/blob/main/docs/running-it.md#address-search"
+
+
+def addresses_failed(db: Session, errors: list[str], refused: bool, who: list[str] = ()) -> None:
+    said = [(ADDRESS_SERVICES.get(name, name), why) for name, _, why in (e.partition(": ") for e in errors)]
+    raise_job(db, "addresses:search", "Address search is failing", [
+        " ".join(f"{name} says \"{why}\"." for name, why in said) + " People joining type their house number "
+        "instead, and a council that needs the exact address can't be looked up from that."
+        + (f" It's our account with them: <{ADDRESS_HELP}|what to do>." if refused else "")],
+        who=who, needs="adnan" if refused else "claude", raw="; ".join(errors)[:300])
+
+
+def addresses_mended(db: Session) -> None:
+    """Nobody may be joining when it comes back, so we ask. One lookup every 15 minutes, only while it's down."""
+    from app.services import geo
+
+    for r in open_jobs(db, "addresses"):
+        if _now() - _at(r.diff["last"]) < ASK_AGAIN:
+            continue
+        said = geo.address_search_says()
+        if said:
+            r.diff = {**r.diff, "last": _now().isoformat(), "raw": said[:300]}
+            db.commit()
+            continue
+        settle(db, r.scope_id, "it's answering again")
+        for held_up in open_jobs(db, "lookup"):  # councils we'd no address to ask with
+            if NO_ADDRESS in held_up.diff.get("raw", ""):
+                settle(db, held_up.scope_id, "the address search is back")
+
+
+SPENT = "address_lookup"  # ChangeLog: one row for every address lookup we paid for
+PENCE = 4  # about what each one costs
+OURS_A_DAY = 50  # what the worker may pay for in a day, about £2, however many people we have
+
+
+def paid_lookup(provider: str, by: str, postcode: str) -> None:
+    """Kept so "where did they all go?" has an answer: the trial's 2,000 ran out on the busiest day we'd
+    had, and about half were our own checks."""
+    db = session_factory()()
+    try:
+        db.add(ChangeLog(scope="service", scope_id=postcode, kind=SPENT, diff={"by": by, "from": provider}))
+        db.commit()
+    except Exception:
+        log.exception("an address lookup wasn't counted")
+        db.rollback()
+    finally:
+        db.close()
+
+
+def may_pay(postcode: str) -> bool:
+    """The worker, wanting a street's address list for somebody who's stuck: their council has lost their
+    home, or gives the street two sets of days. Once a week a street, and OURS_A_DAY between them all, so
+    what we spend goes with the people joining and never with the people we have."""
+    db = session_factory()()
+    try:
+        rows = db.execute(select(ChangeLog.scope_id, ChangeLog.detected_at, ChangeLog.diff).where(
+            ChangeLog.kind == SPENT, ChangeLog.detected_at > _now() - timedelta(days=7))).all()
+    finally:
+        db.close()
+    ours = [(pc, at if at.tzinfo else at.replace(tzinfo=timezone.utc)) for pc, at, d in rows if d.get("by") != "api"]
+    return all(pc != postcode for pc, _ in ours) and sum(at > _now() - timedelta(hours=24) for _, at in ours) < OURS_A_DAY
+
+
+def _spent(db: Session, now: datetime) -> tuple[int, int, str]:
+    rows = db.scalars(select(ChangeLog.diff).where(ChangeLog.kind == SPENT, ChangeLog.detected_at > now - timedelta(hours=24))).all()
+    return len(rows), sum(1 for d in rows if d.get("by") != "api"), f"£{len(rows) * PENCE / 100:.2f}"
+
+
+def spent_line(db: Session, now: datetime) -> str:
+    n, ours, cost = _spent(db, now)
+    return (f"_{_n(n, 'address lookup', 'address lookups')}, about {cost}"
+            + (f". {ours} of them {'was' if ours == 1 else 'were'} our own" if ours else "") + "._") if n else ""
+
+
+def spending(db: Session, now: datetime | None = None) -> None:
+    """Far ahead of the people joining means a mistake of ours, or somebody using the search for themselves."""
+    now = now or _now()
+    n, ours, cost = _spent(db, now)
+    joined = db.scalar(select(func.count()).select_from(User).where(User.created_at > now - timedelta(hours=24)))
+    if n > 100 and n > 4 * joined:
+        raise_job(db, "spend:addresses", "Address lookups are running high", [
+            f"{n} in 24 hours, about {cost}, and {_n(joined, 'person', 'people')} joined. {ours} were our own."], needs="adnan")
+    else:
+        settle(db, "spend:addresses", "back to normal")
 
 
 def who(user: User) -> str:
@@ -206,6 +373,23 @@ def check_everyone(db: Session, today: date | None = None) -> dict:
         job["who"].append(who(u))
     sync(db, "dates", found)
     return states
+
+
+# ---- people who asked to start and aren't on ---------------------------------------------------
+
+def never_started(db: Session, now: datetime | None = None) -> int:
+    """They finished on the website, gave their number and wrote to us, and they're still not on. Nobody
+    should be here for long. Left out: people we've asked "Shall I start your reminders?"."""
+    now = now or _now()
+    found = db.scalars(select(User).where(
+        User.status == UserStatus.pending, User.phone_e164.is_not(None), User.property_id.is_not(None),
+        User.consent_at.is_not(None), User.wa_step.is_not(None), User.wa_step != "web",
+        User.last_active_at > now - timedelta(days=7), User.last_active_at < now - timedelta(minutes=10))
+        .order_by(User.last_active_at)).all()
+    sync(db, "stuck", {"stuck:joining": {
+        "title": "People who asked to start aren't on", "who": [who(u) for u in found], "needs": "claude",
+        "lines": ["They finished joining on the website and wrote to us, and no reminders are booked for them."]}} if found else {})
+    return len(found)
 
 
 # ---- reminders that never arrived --------------------------------------------------------------
@@ -280,19 +464,36 @@ def undelivered(db: Session, now: datetime | None = None) -> int:
 MISSED = "nobody answered in time"  # WhatsApp takes a free reply for a day after they write
 
 
-def asked(db: Session, thread: InboxThread, ts: str) -> None:
+def asked(db: Session, thread: InboxThread, ts: str, family: list[str] = ()) -> None:
     """A resident's message is in the inbox. Claude writes the answer in the thread; then it's Adnan's,
-    to tick (drafts). A second message starts that again: the answer has to cover it too."""
+    to tick (drafts). A second message starts that again: the answer has to cover it too.
+    family: the postcode districts of the relatives' roads they're waiting for, when that's what they asked."""
     from app.services import inbox
 
     user = db.scalar(select(User).where(User.phone_e164 == thread.phone_e164))
     name = who(user) if user is not None else f"…{thread.phone_e164[-4:]} · not signed up"
     link = inbox._get("chat.getPermalink", channel=thread.channel, message_ts=thread.thread_ts).get("permalink", "")
-    raise_job(db, f"reply:{thread.id}", "Waiting for an answer", who=[name], link=link, at=ts, told=None)
+    raise_job(db, f"reply:{thread.id}", "Waiting for a relative's bins" if family else "Waiting for an answer",
+              ["For " + ", ".join(family)] if family else [], who=[name], link=link, at=ts, told=None, family=list(family))
 
 
 def answered(db: Session, thread: InboxThread, how: str = "answered") -> bool:
     return settle(db, f"reply:{thread.id}", how)
+
+
+def family_sent(db: Session, thread: InboxThread | None, district: str) -> None:
+    """A relative's list went by itself. Another they asked for, or a question since, is still open."""
+    for r in open_jobs(db, "reply"):
+        if thread is not None and r.scope_id == f"reply:{thread.id}" and district in r.diff.get("family", []):
+            left = [f for f in r.diff["family"] if f != district]
+            if left:
+                r.diff = {**r.diff, "family": left, "lines": ["For " + ", ".join(left)]}
+                db.commit()
+            else:
+                answered(db, thread)
+
+
+_NOTE = re.compile(r"\W*note for (the )?team", re.I)  # beside an answer, not one (skill resident-reply)
 
 
 def drafts(db: Session, now: datetime | None = None) -> None:
@@ -310,9 +511,54 @@ def drafts(db: Session, now: datetime | None = None) -> None:
         elif r.diff["needs"] == "claude":
             said = inbox._get("conversations.replies", channel=thread.channel, ts=thread.thread_ts, limit=100)
             if any(float(m["ts"]) > float(r.diff["at"]) and not inbox.ours(m) and (m.get("text") or m.get("files"))
+                   and not _NOTE.match(m.get("text") or "")
                    for m in said.get("messages") or []):
                 r.diff = {**r.diff, "needs": "adnan"}
                 db.commit()
+
+
+_seen: set = set()  # the replies as they were when the board was last brought up to date
+
+
+def replies(db: Session, now: datetime | None = None) -> int:
+    """The worker, every 30 seconds: somebody is waiting. Wake Claude to write the answer, say it's ready
+    the moment it is, and say so if nobody has written one. Returns how many are waiting."""
+    global _seen
+    now = now or _now()
+    drafts(db, now)
+    rows = open_jobs(db, "reply")
+    seen = {(r.scope_id, r.diff["needs"], r.diff["at"]) for r in rows}
+    if seen != _seen:  # the board first: it's what Claude reads
+        show_board(db, now)
+        _seen = seen
+    waiting = [r for r in open_jobs(db, "reply") if r.diff["needs"] == "claude"]
+    new = [r for r in waiting if r.diff.get("woken_for") != r.diff["at"] and now - _at(r.diff["last"]) >= QUIET
+           and not (r.diff.get("tried") and now - _at(r.diff["tried"]) < WAKE_AGAIN)]
+    if new and can_wake(now):
+        woke = wake_claude(db, new)
+        for r in new:
+            r.diff = {**r.diff, **({"woken_for": r.diff["at"], "woken": now.isoformat()} if woke else {"tried": now.isoformat()})}
+        db.commit()
+    if 7 <= _london(now).hour < 22:
+        _too_long(db, waiting, now)
+    return len(waiting)
+
+
+def _too_long(db: Session, waiting: list[ChangeLog], now: datetime) -> None:
+    """Nobody has written them an answer, Claude included: once, with Adnan's name on it."""
+    from app.services import inbox
+
+    s = get_settings()
+    late = [r for r in waiting if r.diff.get("late_for") != r.diff["at"]
+            and now - _at(r.diff["woken"] if r.diff.get("woken_for") == r.diff["at"] else r.diff["last"]) > TOO_LONG]
+    if not late or not inbox.enabled() or not s.slack_alerts_channel:
+        return
+    if inbox._api("chat.postMessage", channel=s.slack_alerts_channel, unfurl_links=False, text="\n".join([
+            f"*{_n(len(late), 'person is', 'people are')} still waiting, and nobody has written an answer* {s.slack_alert_mention}".rstrip(),
+            *(f"• {_links([r])}" for r in late)])).get("ok"):
+        for r in late:
+            r.diff = {**r.diff, "late_for": r.diff["at"]}
+        db.commit()
 
 
 # ---- pages read since the last deploy ----------------------------------------------------------
@@ -391,8 +637,8 @@ def board(db: Session, now: datetime | None = None) -> str:
     if sorted_ or wrote:
         said = list(dict.fromkeys(r.diff["title"].split(":")[0] for r in sorted_))[-6:] + ([_n(len(wrote), "message answered", "messages answered")] if wrote else [])
         out += [":ballot_box_with_check: *Sorted in the last 24 hours*: " + ", ".join(said), ""]
-    lists = xmas_lists.today_line(db, now)
-    return "\n".join(out + ([lists] if lists else [])).rstrip()
+    small = [line for line in (xmas_lists.today_line(db, now), spent_line(db, now)) if line]
+    return "\n".join(out + small).rstrip()
 
 
 def details(db: Session) -> str:
@@ -405,10 +651,20 @@ def details(db: Session) -> str:
                               *d.get("lines", []), *(f"• {w}" for w in d.get("who", [])),
                               *([f"`{d['raw']}`"] if d.get("raw") else [])]))
     text = "\n\n".join(out)
-    return text if len(text) <= SLACK_EDIT else text[:SLACK_EDIT - 80].rsplit("\n\n", 1)[0] + "\n\n…and more: `python -m app.tools.ops board` on the server."
+    return text if len(text) <= SLACK_EDIT else text[:SLACK_EDIT - 80].rsplit("\n\n", 1)[0] + "\n\n…and more: write `ops board` in this thread."
+
+
+_board = threading.Lock()  # tend and replies both keep it: two at once would post two
 
 
 def show_board(db: Session, now: datetime | None = None) -> None:
+    with _board:
+        db.commit()
+        db.expire_all()  # what the other one has just written
+        _show_board(db, now)
+
+
+def _show_board(db: Session, now: datetime | None) -> None:
     """One post a day in the inbox, from 7am, edited as things change, with the details in its thread.
     An edit doesn't ping anyone; what needs Adnan is also said once in a post of its own."""
     from app.services import inbox
@@ -462,29 +718,32 @@ def _tell(db: Session, rows: list[ChangeLog], now: datetime) -> None:
 
 # ---- waking Claude -----------------------------------------------------------------------------
 
-def wake_claude(db: Session, why: str) -> bool:
-    """Start Claude's scheduled task now, instead of at its next hour. Off until its address and
-    token are set (CLAUDE_FIRE_URL, CLAUDE_FIRE_TOKEN). What we send is only which job it is: the
-    task's own prompt says what to do, and nothing a resident wrote goes with it."""
+def can_wake(now: datetime) -> bool:
+    """Off until the task's address and token are set. At night an answer would only wait for a tick, so
+    whoever writes then is picked up at seven."""
     s = get_settings()
-    if not s.claude_fire_url or not s.claude_fire_token or not 7 <= _london().hour < 23:
-        return False
-    last = db.scalar(select(ChangeLog).where(ChangeLog.kind == "claude_woken").order_by(ChangeLog.detected_at.desc()))
-    if last is not None:
-        at = last.detected_at if last.detected_at.tzinfo else last.detected_at.replace(tzinfo=timezone.utc)
-        if _now() - at < WAKE_EVERY:
-            return False
+    return bool(s.claude_fire_url and s.claude_fire_token) and 7 <= _london(now).hour < 23
+
+
+def wake_claude(db: Session, waiting: list[ChangeLog]) -> bool:
+    """Start Claude's scheduled task "Answer a resident" now: a run of its own for whoever has just written
+    (CLAUDE_FIRE_URL, CLAUDE_FIRE_TOKEN; up to 30 an hour). What we send is who, by their last four digits,
+    and where in Slack: nothing a resident wrote goes with it. Other jobs wait for the next look."""
+    s = get_settings()
+    who_ = [f"{r.diff['who'][-1].split(' ')[0]} {r.diff.get('link', '')}".strip() for r in waiting]
+    headers = {"Authorization": f"Bearer {s.claude_fire_token}", "anthropic-version": "2023-06-01",
+               "anthropic-beta": s.claude_fire_beta}
     try:
-        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": f"New job on the board: {why}"[:500]}, headers={
-            "Authorization": f"Bearer {s.claude_fire_token}", "anthropic-version": "2023-06-01",
-            "anthropic-beta": s.claude_fire_beta})
-        ok = r.status_code < 300
-    except httpx.HTTPError:
-        ok = False
+        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": "Waiting for an answer:\n" + "\n".join(who_)}, headers=headers)
+        if r.status_code == 400:  # it may not take a text with it: the board says who's waiting too
+            r = httpx.post(s.claude_fire_url, timeout=10, json={}, headers=headers)
+        ok, said = r.status_code < 300, str(r.status_code)
+    except httpx.HTTPError as e:
+        ok, said = False, type(e).__name__
     if not ok:
-        log.warning("waking Claude didn't work; it'll see the job at its next run")
+        log.warning("waking Claude didn't work (%s); trying again in a few minutes", said)
         return False
-    db.add(ChangeLog(scope="job", scope_id="claude", kind="claude_woken", diff={"why": why[:200]}))
+    db.add(ChangeLog(scope="job", scope_id="claude", kind="claude_woken", diff={"for": [r.scope_id for r in waiting]}))
     db.commit()
     return True
 
@@ -499,6 +758,9 @@ def tend(db: Session) -> dict:
     stats = xmas_lists.release(db)
     drafts(db)
     lookups_mended(db)
+    addresses_mended(db)
+    spending(db)
     undelivered(db)
+    never_started(db)
     show_board(db)
     return stats

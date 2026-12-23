@@ -18,11 +18,11 @@
 {
   "code": "E09000013",
   "council": "Hammersmith and Fulham",
-  "checked": "2026-12-22, fulhamsw6.com",
-  "secondary": true,
+  "checked": "2026-12-23, lbhf.gov.uk",
+  "lookup": "weekday",
   "moves": {"2026-12-25": "2026-12-27", "2026-12-26": "2026-12-27", "2027-01-01": "2027-01-02"},
   "categories": {
-    "garden": {"paused": ["2026-12-25", "2027-01-17"]}
+    "garden": {"moves": {"2026-12-25": "2026-12-27"}, "paused": ["2026-12-28", "2027-01-14"]}
   }
 },
 {

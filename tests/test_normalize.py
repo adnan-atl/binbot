@@ -1,8 +1,11 @@
 from datetime import date, timedelta
 
+from app.adapters.base import RawCollection
 from app.adapters.manual import expand_rule
 from app.adapters.ukbcd import parse_output
 from app.services.normalize import categorise, colour_of, describe_rule
+
+SOON = RawCollection("Refuse", date.today() + timedelta(days=1))
 
 
 def test_categorise_common_labels():
@@ -176,12 +179,12 @@ def test_failed_full_lookup_retries_with_postcode_only(monkeypatch):
             calls.append(lookup.uprn)
             if lookup.uprn:
                 raise AdapterError("street not found")
-            return ["ok"]
+            return [SOON]
 
     monkeypatch.setattr(schedule, "_adapters_for", lambda c: [Fake()])
     monkeypatch.setattr(schedule, "get_settings", lambda: SimpleNamespace(demo_mode=False))
     prop = SimpleNamespace(postcode="SW1A 1AA", uprn="10033540874", house_number="1")
-    assert schedule.fetch_collections(SimpleNamespace(), prop) == ["ok"]
+    assert schedule.fetch_collections(SimpleNamespace(), prop) == [SOON]
     assert calls == ["10033540874", None]
 
 

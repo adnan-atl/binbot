@@ -311,6 +311,9 @@ class Outbox(Base):
     provider: Mapped[str] = mapped_column(String(20))
     provider_message_id: Mapped[str | None] = mapped_column(String(80))
     error: Mapped[str | None] = mapped_column(Text)
+    # Something they didn't ask for: it counts towards the weekly limit (services/unasked.py).
+    # Empty on messages from before 23 Dec 2026.
+    unasked: Mapped[bool | None] = mapped_column(Boolean)
 
 
 # ---------------------------------------------------------------- Slack inbox

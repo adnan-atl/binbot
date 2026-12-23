@@ -97,8 +97,9 @@
 {
   "code": "E07000078",
   "council": "Cheltenham",
-  "checked": "2026-12-22, cheltenham.gov.uk",
+  "checked": "2026-12-23, cheltenham.gov.uk",
   "timetable": "a_day_early",
+  "lookup": ["garden"],
   "categories": {
     "garden": {"paused": ["2026-12-19", "2027-01-17"]}
   }
@@ -149,7 +150,7 @@
 {
   "code": "S12000036",
   "council": "City of Edinburgh",
-  "checked": "2026-12-22, edinburgh.gov.uk",
+  "checked": "2026-12-23, edinburgh.gov.uk",
   "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
   "categories": {
     "food": {"moves": {"2026-12-25": "2026-12-28", "2027-01-01": "2027-01-04"}},

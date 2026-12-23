@@ -28,7 +28,7 @@ from app.models import (
     UserBinSetting,
     UserStatus,
 )
-from app.services import analytics
+from app.services import analytics, unasked
 from app.services.normalize import bin_tag, describe_rule, is_daily
 from app.providers.messaging import get_provider, send_contact, send_message, send_reply, send_template_batch, uses_template
 
@@ -509,47 +509,52 @@ def xmas_post(db: Session, user: User, segment: str, today: date) -> str | None:
 
 
 def xmas_messages(db: Session, user: User, arm: str, segment: str, today: date) -> list[tuple[str, str]]:
-    """(kind, text) to send after 'Nice one': prompt and post for the prompt arm when there's a real
-    post to share, then the sign-off."""
-    out = []
+    """(kind, text) to send after 'Nice one': prompt and post for the prompt arm, when there's a real
+    post to share. The sign-off is in the 'Nice one' itself (done_text): it isn't worth a second buzz."""
     post = xmas_post(db, user, segment, today) if arm == "prompt" else None
-    if post:
-        out += [("xmas_share", xmas_prompt(segment, today)), ("xmas_share", post)]
-    return out + [("xmas_signoff", xmas_signoff(today))]
+    return [("xmas_share", xmas_prompt(segment, today)), ("xmas_share", post)] if post else []
 
 
-def _send_all(db: Session, phone: str, msgs: list[tuple[str, str]]) -> list[str]:
-    """Send each in turn. Returns the errors, if any. The Christmas list goes without a link card:
+def done_text(today: date) -> str:
+    return f"Nice one \U0001F44D {xmas_signoff(today)}" if xmas_on(today) else "Nice one. I'll be in touch before the next one."
+
+
+def _send_all(db: Session, phone: str, msgs: list[tuple[str, str]], asked: bool = False) -> list[str]:
+    """Send each in turn, or none of them when together they're more than somebody gets in a week
+    unasked (services/unasked.py). Returns the errors, if any. The Christmas list goes without a link card:
     it's the dates people pass on, not a picture of Binjamin (services/xmas_lists.py)."""
     import time as _time
 
+    why = unasked.why_not(db, phone, msgs[0][0], len(msgs)) if msgs and not asked else None
+    if why:
+        log.info("not sent to …%s (%s): %s", phone[-4:], msgs[0][0], why)
+        return [f"Not sent: {why}"]
     errors = []
     for kind, text in msgs:
         if get_provider().name == "meta":
             _time.sleep(0.7)  # keep them in order
-        row = send_message(db, phone, text, kind=kind, **({"preview": False} if kind == "xmas_list" else {}))
+        row = send_message(db, phone, text, kind=kind, asked=asked,
+                           **({"preview": False} if kind == "xmas_list" else {}))
         if row.error:
             errors.append(row.error)
     return errors
 
 
 def xmas_after_done(db: Session, user: User, phone: str, today: date) -> None:
-    """After the 'Nice one' reply: prompt and post (prompt arm, once), then the sign-off. Someone
-    who signed up over Christmas had their road's list in the welcome, so they're not in the test."""
+    """After the 'Nice one' reply: prompt and post (prompt arm, once). Someone who signed up over
+    Christmas had their road's list in the welcome, so they're not in the test."""
     from app.services import xmas_lists
 
     if xmas_lists.row_for(db, user) is not None:
-        _send_all(db, phone, [("xmas_signoff", xmas_signoff(today))])
         return
     row = _xmas_arm(db, user)
     d = dict(row.diff or {})
     arm = d.get("arm", "control")
     if arm == "prompt" and d.get("sent"):
-        arm = "already"  # the prompt goes once: just the sign-off now
+        return  # the prompt goes once
     segment = d.get("segment", "street")
     msgs = xmas_messages(db, user, arm, segment, today)
-    _send_all(db, phone, msgs)
-    if any(kind == "xmas_share" for kind, _ in msgs):  # only counts once something was shared
+    if msgs and not _send_all(db, phone, msgs):  # only counts once something was shared
         row.diff = {**d, "sent": datetime.now(ZoneInfo("UTC")).isoformat()}
         analytics.track(user, "xmas_share_sent", segment=segment)
 
@@ -566,7 +571,7 @@ def xmas_preview(user: User, rest: str) -> "Reply | None":
     arm = "control" if "CONTROL" in words else "prompt"
     segment = "family" if "FAMILY" in words else "street"
     day = date(2026, 12, 28) if "AFTER" in words else date(2026, 12, 20)
-    return Reply("Nice one \U0001F44D", xmas_preview=(arm, segment, day))
+    return Reply(done_text(day), xmas_preview=(arm, segment, day))
 
 
 def _today_london() -> date:
@@ -610,8 +615,8 @@ def _wants_share(db: Session, user: User, now_utc: datetime | None = None) -> bo
 def share_after_done(db: Session, user: User, phone: str) -> bool:
     """They just tapped Done on a reminder: the product worked, and the chat window is open,
     so the nudge goes now as free text (no template, no charge)."""
-    if not _wants_share(db, user):
-        return False
+    if not _wants_share(db, user) or unasked.why_not(db, phone, "share", 2):
+        return False  # too much already this week: another Done will come
     send_share(db, phone, user, kind="share")
     user.share_nudged_at = datetime.now(ZoneInfo("UTC"))
     return True
@@ -634,8 +639,12 @@ def share_nudges(db: Session, now_utc: datetime | None = None) -> int:
     Binjamin has done its job, when people are messaging and thinking about the week ahead. Goes as the
     META_SHARE_TEMPLATE template; without one (Meta still reviewing it) nobody is sent anything
     and they stay in the queue. Returns how many were sent."""
+    from app.services import inbox
+
     now_utc = now_utc or datetime.now(ZoneInfo("UTC"))
     s = get_settings()
+    if not s.sunday_share:
+        return 0
     can_template = uses_template(s.meta_share_template)
     if not can_template and hasattr(get_provider(), "send_template"):
         return 0  # real WhatsApp but no approved template: free text wouldn't arrive
@@ -644,7 +653,8 @@ def share_nudges(db: Session, now_utc: datetime | None = None) -> int:
                 .where(Reminder.status.in_([ReminderStatus.sent, ReminderStatus.done,
                                             ReminderStatus.snoozed]),
                        Reminder.collection_date < today))
-    users = [u for u in db.scalars(select(User).where(User.id.in_(reminded))) if _wants_share(db, u, now_utc)]
+    users = [u for u in db.scalars(select(User).where(User.id.in_(reminded)))
+             if _wants_share(db, u, now_utc) and not inbox.talking(db, u, now_utc)]
     # Readable copy of the bin_share_sunday template (docs/whatsapp-templates.md, section 4)
     jobs = [(u.phone_e164, [s.brand_name, share_link(u)],
              f"Hope {s.brand_name} made bin day a bit easier this week \U0001F3A9 Know a neighbour "
@@ -727,12 +737,22 @@ def welcome_parts(db: Session, user: User) -> list[str]:
     home, council = home_line(user), council_name(user)
     hello = f"{brand} here! Found you at {home}. Lovely spot." if home else f"{brand} here!"
     if user.property is not None and not user.bin_settings:
-        # Their council didn't answer at sign-up: they left their number for us to fetch the
+        # We couldn't get them at sign-up, whoever's fault it was: they left their number for us to fetch the
         # days later (signup.chase_calendars sends calendar_ready_text when they arrive).
-        who = council or "Your council"
-        return [hello, f"{who}'s website isn't answering right now, so I don't have your bin "
-                       f"days yet. I'll keep trying and send them here the moment I do."]
-    if council:
+        from app.services.own_days import can_wait
+
+        who = council or "your council"
+        if not can_wait(user.property.council):
+            return [hello, f"I can't look up bin days at {who}. Tell me them here and I'll start "
+                           "straight away. It takes a few taps."]
+        return [hello, f"I couldn't get your bin days from {who} just now. I'll keep trying. Once I have them, you'll hear from me the evening before each collection."
+                       "\n\nKnow them already? Tell me and I'll start straight away."]
+    if user.bin_settings and all(b.bin_type_id is None for b in user.bin_settings):
+        # Nobody at the council told us these (Buckinghamshire, 23 Dec 2026: thanked for a chat with
+        # the council about a bin somebody had typed in themselves)
+        hello += ("\n\nI've got your bin days from somebody else on your postcode." if user.lookup_source == "neighbours"
+                  else "\n\nI've saved the bin days you gave me.")
+    elif council:
         hello += (f"\n\nI've had a word with my friends at {council} and got your bin rounds "
                   f"all worked out.")
     parts = [hello]
@@ -743,6 +763,8 @@ def welcome_parts(db: Session, user: User) -> list[str]:
                      f"I'll give you a nudge at {clock} {when}.")
     else:
         parts.append(f"I'll give you a nudge at {clock} {when} each collection.")
+    if re.sub(r"\D", "", get_settings().meta_display_number):
+        parts[-1] += f"\n\n{SAVE_ME}"
     nudge = welcome_share(user)
     if nudge:
         parts.append(nudge)
@@ -845,7 +867,7 @@ def welcome_share(user: User) -> str | None:
 
 
 def binjamin_card() -> dict:
-    """Binjamin's contact card, for people to save (the end of the welcome) or forward. With wa_id set,
+    """Binjamin's contact card, for people to forward. With wa_id set,
     WhatsApp shows it as the business account, with a Message button."""
     s = get_settings()
     d = re.sub(r"\D", "", s.meta_display_number)
@@ -855,25 +877,9 @@ def binjamin_card() -> dict:
             "urls": [{"url": s.public_base_url.rstrip("/"), "type": "WORK"}]}
 
 
-SAVE_ME = "Save me as a contact so you don't lose me \U0001F447"
-
-
-def _send_save_me(db: Session, phone: str, real: bool) -> None:
-    """The end of the welcome: his contact card, to save in a tap. Until Meta approves the name he
-    shows up as a bare number, which nobody finds again. Never at the welcome's expense."""
-    import time
-
-    if not re.sub(r"\D", "", get_settings().meta_display_number):
-        return
-    try:
-        with db.begin_nested():
-            for send in (lambda: send_message(db, phone, SAVE_ME, kind="welcome_save"),
-                         lambda: send_contact(db, phone, binjamin_card(), kind="save_card")):
-                if real:
-                    time.sleep(0.7)
-                send()
-    except Exception:
-        log.exception("contact card failed")
+# Until Meta approves the name he shows up as a bare number, which nobody finds again. A line in the
+# welcome, not a message and a contact card of their own as on 22 and 23 Dec 2026.
+SAVE_ME = "Save this number as a contact so you don't lose me."
 
 
 def tomorrow_note(db: Session, user: User, now: datetime | None = None) -> str | None:
@@ -917,7 +923,10 @@ def send_welcome(db: Session, phone: str, user: User, via: str = "website") -> s
     for i, part in enumerate(parts):
         if i and real:
             time.sleep(0.7)  # WhatsApp doesn't promise order: a beat apart keeps them in sequence
-        send_message(db, phone, part, kind="welcome" if i == 0 else "welcome_more")
+        if i and part is parts[-1] and user.property is not None and not user.bin_settings:
+            send_reply(db, phone, part, kind="welcome_more", buttons=[("give:start", "Tell you my days")])
+        else:
+            send_message(db, phone, part, kind="welcome" if i == 0 else "welcome_more")
         if share and part == share:  # then the message to forward, with their tracked link
             if real:
                 time.sleep(0.7)
@@ -927,7 +936,6 @@ def send_welcome(db: Session, phone: str, user: User, via: str = "website") -> s
         if real:
             time.sleep(0.7)
         send_message(db, phone, note, kind="welcome_more")
-    _send_save_me(db, phone, real)
     from app.services import inbox as _inbox, xmas_lists
 
     xmas_lists.end_welcome(db, user, phone)  # over Christmas: their road's bin days to pass on
@@ -1105,6 +1113,7 @@ def settings_menu(db: Session, user: User) -> Reply:
     last = ("menu:resume", "Turn reminders on", "") if paused else ("menu:pause", "Pause reminders", "")
     rows = [("menu:time", "Reminder time", "When I message you the evening before"),
             ("menu:bins", "My bins", "Turn bins on or off"),
+            ("give:kinds", "Add a bin", "One I don't remind you about yet"),
             ("menu:wrong", "Wrong collection day", "Tell us your days don't match"),
             ("menu:share", f"Share {get_settings().brand_name}"[:24], "Send me to your neighbours"),
             last,
@@ -1192,12 +1201,15 @@ def _set_own_day(db: Session, user: User, b: UserBinSetting, day: str) -> Reply:
 def bins_menu(db: Session, user: User) -> Reply:
     bins = _user_bins(db, user)
     if not bins:
-        return Reply("You don't have any bins set up yet.", buttons=[SETTINGS_BUTTON])
+        return Reply("You don't have any bins set up yet.",
+                     buttons=[("give:start", "Tell you my days"), SETTINGS_BUTTON])
     daily = {b.label for b in _daily_bins(db, user)}
     rows = [(f"bin:{b.id}", b.label[:24],
              "Collected daily, no reminders" if b.label in daily and b.enabled
              else "On, tap to turn off" if b.enabled else "Off, tap to turn on")
             for b in bins[:10]]
+    if len(rows) < 10:  # as many as WhatsApp shows; Settings has it too
+        rows.append(("give:kinds", "Add a bin", "One that isn't here"))
     return Reply("Tap a bin to turn its reminders on or off.", list_button="Your bins",
                  sections=[("Your bins", rows)])
 
@@ -1260,6 +1272,10 @@ def _find_bin(bins: list[UserBinSetting], ref: str) -> list[UserBinSetting]:
 def _tap(db: Session, user: User, tap: str) -> Reply | None:
     """A tapped button or list row: stable ids, never trusted blindly (bins must be the sender's)."""
     kind, _, arg = tap.partition(":")
+    if kind == "give":  # their bin days, from them (services/own_days.py)
+        from app.services import own_days
+
+        return own_days.start(db, user) if arg == "start" and not user.bin_settings else own_days.tap(db, user, arg)
     if kind == "menu":
         analytics.track(user, "menu_tapped", item=arg)
         return {"settings": lambda: settings_menu(db, user), "time": lambda: time_menu(user),
@@ -1292,7 +1308,7 @@ def _tap(db: Session, user: User, tap: str) -> Reply | None:
     return None
 
 
-_TAP_RE = re.compile(r"^(menu|time|time_m|bin|wbin|wday):[A-Za-z0-9:_]+$")
+_TAP_RE = re.compile(r"^(give|menu|time|time_m|bin|wbin|wday):[A-Za-z0-9:_]+$")
 # "turn off garden", "switch the garden bin off", "no garden", "stop garden", "turn on garden"
 _PHRASE_RES = [
     (re.compile(r"^(?:turn|switch)\s+(off|on)\s+(?:the\s+|my\s+)?(.+)$", re.IGNORECASE), None),
@@ -1500,9 +1516,9 @@ def _command(db: Session, user: User, text: str) -> Reply | None:
         if not _evening_ok(asked):
             return _evening_only(user)
         return _set_time(db, user, ReminderMode.night_before, asked)
-    from app.services import xmas_lists
+    from app.services import own_days, xmas_lists
 
-    return (xmas_lists.holiday_reply(db, user, t) or collection_answer(db, user, t)
+    return (own_days.said(db, user, t) or xmas_lists.holiday_reply(db, user, t) or collection_answer(db, user, t)
             or _bin_phrase(db, user, t))
 
 
@@ -1810,8 +1826,7 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
     elif cmd == "DONE" and last:
         last.status = ReminderStatus.done
         last.reply = "done"
-        reply = Reply("Nice one \U0001F44D" if xmas_on(_today_london())
-                      else "Nice one. I'll be in touch before the next one.")
+        reply = Reply(done_text(_today_london()))
     elif cmd == "DONE" and latest is not None and latest.status == ReminderStatus.snoozed:
         # Done after Snooze, before the nudge came: done, and the nudge is called off
         latest.status, latest.reply = ReminderStatus.done, "done"
@@ -1888,18 +1903,18 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
     if reply.xmas_preview:
         arm, segment, day = reply.xmas_preview
         _send_all(db, phone, xmas_lists.preview(db, user) if arm == "list"
-                  else xmas_messages(db, user, arm, segment, day))
+                  else xmas_messages(db, user, arm, segment, day), asked=True)
     if reply.share:
         analytics.track(user, "share_message_sent", trigger="asked")
         real = get_provider().name == "meta"
         import time as _time
         if real:
             _time.sleep(0.7)
-        send_message(db, phone, share_message(user), kind="share")
+        send_message(db, phone, share_message(user), kind="share", asked=True)
         if re.sub(r"\D", "", get_settings().meta_display_number):
             if real:
                 _time.sleep(0.7)
-            send_contact(db, phone, binjamin_card(), kind="share_card")
+            send_contact(db, phone, binjamin_card(), kind="share_card", asked=True)
     if cmd == "DONE" and last and len(words) == 1:
         if xmas_on(_today_london()):
             xmas_after_done(db, user, phone, _today_london())  # instead of the usual share nudge

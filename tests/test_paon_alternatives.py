@@ -82,3 +82,31 @@ def test_our_own_scrapers_get_the_retry_too(monkeypatch):
                        url="", needs_house_number=True)
     got = UKBCDAdapter(spec)._fetch_direct(LookupInput(postcode="SS8 0AA", house_number="26 OLD MUSTARD MILL"))
     assert got and tried == ["26 OLD MUSTARD MILL", "26"]
+
+
+def test_a_house_goes_to_the_council_in_capitals_whoever_found_the_address(monkeypatch):
+    """23 Dec 2026: the address search changed from "WILLOW HOUSE" to "Willow House", and Guildford's
+    list, all in capitals, had no such home. The council's site was fine."""
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "scraper_url", "")
+    a, tried = _adapter(monkeypatch, "WILLOW HOUSE", browser=True)
+    seen = []
+    direct = UKBCDAdapter._fetch_direct
+    monkeypatch.setattr(UKBCDAdapter, "_fetch_direct", lambda self, x: seen.append(x) or direct(self, x))
+    a.fetch(LookupInput(postcode="NR1 2GE", uprn="1", house_number="Willow House",
+                        address_line="Willow House, Elm Road, Norwich, NR1 2GE"))
+    assert tried == ["WILLOW HOUSE"]
+    assert seen[0].address_line == "WILLOW HOUSE, ELM ROAD, NORWICH, NR1 2GE"
+
+
+def test_the_scraper_container_gets_capitals_too(monkeypatch):
+    from app.core.config import get_settings
+    from app.scraper import client
+
+    sent = []
+    monkeypatch.setattr(get_settings(), "scraper_url", "http://scraper")
+    monkeypatch.setattr(client, "remote_fetch", lambda spec, x: sent.append(x) or [])
+    a, _ = _adapter(monkeypatch, "never")
+    a.fetch(LookupInput(postcode="NR1 2GE", house_number="Flat 3, 18a", address_line=None))
+    assert (sent[0].house_number, sent[0].address_line) == ("FLAT 3, 18A", None)

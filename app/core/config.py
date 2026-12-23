@@ -100,8 +100,16 @@ class Settings(BaseSettings):
     # Send a street's Christmas list with nobody looking when every date agrees with the council's own
     # Christmas page (services/xmas_check.py). Off = those wait for a tick in Slack, as before 23 Dec 2026.
     lists_by_page: bool = True
-    # Start Claude's scheduled task the moment a job comes up, instead of at its next hour: the
-    # task's /fire address and token, made on claude.ai under the task's API trigger. Empty = off.
+    # The most messages anybody gets in seven days that they didn't ask for, all kinds together
+    # (services/unasked.py). A street's list is two and the family question one. 0 = none at all.
+    unasked_a_week: int = 3
+    # Each can be switched off for everybody: the street's Christmas list after joining, "Off to family
+    # for Christmas?", and the Sunday evening "share me" (off since 23 Dec 2026: 85 sent, nobody joined).
+    street_lists: bool = True
+    family_question: bool = True
+    sunday_share: bool = False
+    # Start Claude's scheduled task "Answer a resident" as soon as somebody writes, instead of at the next
+    # look: the task's /fire address and token, made on claude.ai under its API trigger. Empty = off.
     claude_fire_url: str = ""
     claude_fire_token: str = ""
     claude_fire_beta: str = "experimental-cc-routine-2026-04-01"
@@ -117,6 +125,9 @@ class Settings(BaseSettings):
     # Dead man's switch: the worker pings this URL after every reminder run (healthchecks.io,
     # Better Stack...), and the service alerts you when the pings stop. Empty = off.
     heartbeat_url: str = ""
+    # Where the daily database backups are, for the worker to check (services/backups.py). Set in
+    # deploy/docker-compose.prod.yml. Empty = off.
+    backups_dir: str = ""
     # Error alerts (sentry.io, EU region). Empty = off.
     sentry_dsn: str = ""
     # Product analytics (PostHog, EU cloud; services/analytics.py). The project API key

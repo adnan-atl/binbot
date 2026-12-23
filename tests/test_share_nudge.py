@@ -19,6 +19,8 @@ def _outside_christmas(monkeypatch):
     changes that reply (tests/test_xmas_share.py), so pin "today" to an ordinary day."""
     from app.services import reminders as R
     monkeypatch.setattr(R, "_today_london", lambda: date(2026, 12, 10))
+    monkeypatch.setenv("SUNDAY_SHARE", "true")  # off since 23 Dec 2026 (test_unasked.py)
+    get_settings.cache_clear()
 
 PHONE = "+447700900123"
 LONDON = ZoneInfo("Europe/London")
@@ -94,6 +96,17 @@ def test_day_after_the_first_collection_if_they_never_tapped_done(client, db):
     [msg] = _shares(db)
     assert msg.body.startswith("Hope Binny made bin day a bit easier this week")
     assert share_nudges(db, now_utc=week_on + timedelta(days=7)) == 0
+
+
+def test_no_nudge_in_the_middle_of_a_conversation(client, db, monkeypatch):
+    from app.services import inbox
+
+    first = _send_first(db, _on(client))
+    week_on = datetime.combine(first.collection_date + timedelta(days=8), time(19, 30), LONDON)
+    with monkeypatch.context() as m:
+        m.setattr(inbox, "talking", lambda db, user, now=None: True)
+        assert share_nudges(db, now_utc=week_on) == 0
+    assert share_nudges(db, now_utc=week_on + timedelta(days=7)) == 1  # the Sunday after
 
 
 def test_nudge_goes_to_people_who_said_no_to_alfred_offers(client, db):

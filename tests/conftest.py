@@ -73,3 +73,11 @@ def _no_christmas_lists(monkeypatch):
     from app.services import xmas_lists
 
     monkeypatch.setattr(xmas_lists, "_today", lambda: date(2026, 12, 10))
+
+
+@pytest.fixture(autouse=True)
+def _nobody_looks_up_a_councils_address(monkeypatch):
+    """Whether a supplier is down is asked of the real internet (services/jobs.supplier_down)."""
+    from app.services import jobs
+
+    monkeypatch.setattr(jobs, "_leads_to", lambda host, target: False)

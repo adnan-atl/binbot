@@ -29,6 +29,7 @@ from app.models import (
 from app.services import analytics, geo, holidays, signup, split
 from app.services.reminders import handle_inbound, rebuild_reminders, send_welcome, start_link
 from app.services.schedule import (
+    bin_week,
     get_or_create_council,
     own_round,
     postcode_round_key,
@@ -108,7 +109,8 @@ def postcode_lookup(postcode: str, request: Request, addresses: bool = False,
         needs_uprn=bool(spec and spec.needs_uprn),
         round_known=known,
         neighbours=nearby,
-        addresses=[S.AddressOut(**a.__dict__) for a in geo.lookup_addresses(info.postcode)]
+        addresses=[S.AddressOut(**a.__dict__) for a in geo.lookup_addresses(  # the pass is one sign-up's own
+            info.postcode, asker=request.headers.get("X-Human-Pass") or client_ip(request))]
         if addresses else [],
     )
 
@@ -251,9 +253,12 @@ def put_bins(user_id: str, body: S.BinsIn, db: Session = Depends(get_db)):
             gss = user.property.council.gss_code if user.property else None
             mine = clean_moves(b.moves) if b.moves is not None else \
                 (s.override_rule or {}).get("moves", {})
-            moves = {**holidays.council_moves(gss, s.category.value), **mine}
-            s.override_rule = {"days": b.days, "frequency": b.frequency or "weekly",
-                               "anchor": b.anchor, "moves": moves}
+            moves = {**holidays.council_moves(gss, s.category.value, often=len(b.days) > 1), **mine}
+            often = b.frequency or "weekly"
+            # Every other week, and they weren't asked which: the council's own dates say
+            week = b.anchor or (bin_week(db, user.property, s.bin_type_id, s.category.value, b.days)
+                                if often != "weekly" else None)
+            s.override_rule = {"days": b.days, "frequency": often, "anchor": week, "moves": moves}
         elif b.moves is not None and s.override_rule:
             s.override_rule = {**s.override_rule, "moves": clean_moves(b.moves)}
         elif b.setting_id is None:

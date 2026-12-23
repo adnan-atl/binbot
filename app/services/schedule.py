@@ -38,7 +38,7 @@ from app.models import (
     now,
 )
 from app.services import checks as checker
-from app.services.holidays import council_moves, has_table, lookup_moves
+from app.services.holidays import CLOSED, council_moves, has_table, lookup_moves, sent_to
 from app.services.profiles import profile_for
 from app.services import geo, sides
 from app.services.normalize import (PURPOSE, categorise, colour_of, colours_text, council_category, council_colour, council_purpose,
@@ -134,6 +134,23 @@ def resolve_property(
         db.flush()
     if prop.uprn and not prop.parent_uprn:
         prop.parent_uprn = geo.cached_parent_uprn(info.postcode, prop.uprn)
+    return prop
+
+
+def exact_home(db: Session, prop: Property) -> Property:
+    """Somebody typed their house in because the address search was down, or hadn't their street yet,
+    and their council can't find it from that. Their exact address, if the search has it now. When
+    somebody else has joined from that home since, theirs is the record to use."""
+    if prop.uprn or not prop.house_number:
+        return prop
+    home = geo.find_home(prop.house_number, geo.lookup_addresses(prop.postcode))
+    if home is None:
+        return prop
+    known = db.scalar(select(Property).where(Property.uprn == home.uprn))
+    if known is not None:
+        return known
+    prop.uprn, prop.parent_uprn = home.uprn, home.parent_uprn
+    prop.house_number, prop.address_line = home.house_number, home.line
     return prop
 
 
@@ -285,6 +302,15 @@ def moves_shown(db: Session, round_key: str, category: str,
                   for new in news} for found in (theirs, mine))
 
 
+def moves_for(db: Session, prop: Property, s: UserBinSetting, today: date) -> dict[str, str | None]:
+    """{usual date: new date, None for no collection} for a bin whose day the resident gave us."""
+    rule, cat = s.override_rule or {}, s.category.value
+    gss = prop.council.gss_code if prop.council else None
+    others, own = moves_shown(db, prop.round_key, cat, today)
+    page = council_moves(gss, cat, often=len(rule.get("days") or []) > 1)
+    return {**({} if has_table(gss) else others), **page, **own, **(rule.get("moves") or {})}
+
+
 def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today: date | None = None,
                    horizon: int = 60) -> list[date]:
     """
@@ -299,14 +325,49 @@ def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today:
     rule = s.override_rule or {}
     if prop is None:
         return expand_rule(rule, today, horizon)
-    cat = s.category.value
-    gss = prop.council.gss_code if prop.council else None
-    others, own = moves_shown(db, prop.round_key, cat, today)
-    moves = {**({} if has_table(gss) else others), **council_moves(gss, cat), **own, **(rule.get("moves") or {})}
-    dates = expand_rule({**rule, "moves": moves}, today, horizon)
+    dates = expand_rule({**rule, "moves": moves_for(db, prop, s, today)}, today, horizon)
     if s.bin_type_id:
         dates = with_council_dates(db, prop.round_key, s.bin_type_id, rule, dates, today)
     return dates
+
+
+def usual_for(gss: str | None, category: str, d: date) -> set[date]:
+    """The usual days a council's date can stand for: itself, and any its Christmas page moves there.
+    Tue 19 Jan in Windsor is a Monday round, a day late. Garden waste often goes with the rest once it's
+    back, whatever the page says about its pause, so both are possible."""
+    found = {d}
+    for kind in {category, BinCategory.general.value}:
+        found |= {date.fromisoformat(u) for u, to in council_moves(gss, kind).items() if to == d.isoformat()}
+    return found
+
+
+def week_of(gss: str | None, category: str, dates, days=(), today: date | None = None) -> date | None:
+    """The Monday of a week this bin goes out in, read off the council's own dates: which week a
+    fortnightly bin is on. days: what the resident calls its day. None when the dates don't say, and
+    then it isn't for us to guess. 23 Dec 2026, Windsor: the council's only garden date was four weeks
+    off, further than the site offers, so nobody was asked and we made it the wrong week."""
+    today = today or date.today()
+    stands_for = {d: usual_for(gss, category, d) for d in dates}
+    usual = {_DAY_NUM[d] for d in days if d in _DAY_NUM} or usual_days([u for us in stands_for.values() for u in us])
+    for d in [*sorted(d for d in stands_for if d >= today), *sorted((d for d in stands_for if d < today), reverse=True)]:
+        us = {u for u in stands_for[d] if u.weekday() in usual} or stands_for[d]
+        mondays = {u - timedelta(days=u.weekday()) for u in us}
+        if len(mondays) == 1:
+            return mondays.pop()
+    return None
+
+
+def bin_week(db: Session, prop: Property | None, bin_type_id: str | None, category: str, days=(),
+             today: date | None = None) -> str | None:
+    """week_of for a council bin of this home, as the "anchor" of a resident's rule."""
+    if prop is None or not bin_type_id:
+        return None
+    today = today or date.today()
+    dates = db.scalars(select(CollectionEvent.date).where(
+        CollectionEvent.round_key == prop.round_key, CollectionEvent.bin_type_id == bin_type_id,
+        CollectionEvent.date >= today - timedelta(days=70))).all()
+    monday = week_of(prop.council.gss_code if prop.council else None, category, dates, days, today)
+    return monday.isoformat() if monday else None
 
 
 def follows_council_days(db: Session, round_key: str, bin_type_id: str, rule: dict,
@@ -316,9 +377,13 @@ def follows_council_days(db: Session, round_key: str, bin_type_id: str, rule: di
     picked a different day has told us the council is wrong for their home: their day stands."""
     today = today or date.today()
     mine = {_DAY_NUM[d] for d in rule.get("days", []) if d in _DAY_NUM}
-    council = usual_days(db.scalars(select(CollectionEvent.date).where(
+    dates = db.scalars(select(CollectionEvent.date).where(
         CollectionEvent.round_key == round_key, CollectionEvent.bin_type_id == bin_type_id,
-        CollectionEvent.date >= today - timedelta(days=70))).all())
+        CollectionEvent.date >= today - timedelta(days=70))).all()
+    bt = db.get(BinType, bin_type_id)
+    if bt is not None and bt.council is not None:  # a day moved over Christmas isn't the bin's own day
+        dates = [u for d in dates for u in usual_for(bt.council.gss_code, bt.category.value, d)]
+    council = usual_days(dates)
     return bool(mine) and bool(council) and mine <= council
 
 
@@ -365,6 +430,9 @@ def _adapters_for(council: Council) -> list[UKBCDAdapter]:
     return [UKBCDAdapter(spec) for spec in candidates(council.gss_code, council.name)]
 
 
+NO_LOOKUP = "no adapter for council"
+
+
 def fetch_collections(council: Council, prop: Property) -> list[RawCollection]:
     """
     The council's calendar for this home. Fallbacks, in order, before giving up:
@@ -383,22 +451,36 @@ def fetch_collections(council: Council, prop: Property) -> list[RawCollection]:
         raise AdapterError("council blocks automated lookups", retryable=False)
     adapters = _adapters_for(council)
     if not adapters:
-        raise AdapterError("no adapter for council", retryable=False)
+        raise AdapterError(NO_LOOKUP, retryable=False)
     full = LookupInput(postcode=prop.postcode, uprn=prop.uprn, house_number=prop.house_number,
                        parent_uprn=getattr(prop, "parent_uprn", None),
                        address_line=getattr(prop, "address_line", None))
     if getattr(council, "gss_code", None) in CUSTOM_FIRST and len(adapters) > 1:
-        return lookup_moves(council.gss_code, _hedged(adapters[0], adapters[1], full))
+        return lookup_moves(council.gss_code, _still_to_come(_hedged(adapters[0], adapters[1], full)))
     first: AdapterError | None = None
     for adapter in adapters:
         try:
-            return lookup_moves(getattr(council, "gss_code", None), _fetch_one(adapter, full))
+            return lookup_moves(getattr(council, "gss_code", None), _still_to_come(_fetch_one(adapter, full)))
         except AdapterError as e:
             first = first or e
             log.info("fetch: %s failed for %s: %s", adapter.name, prop.postcode, e)
             if unreachable(str(e)):
                 break  # the council's site isn't answering: another scraper hits the same site
     raise first
+
+
+LONG_GONE = timedelta(days=7)
+
+
+def _still_to_come(items: list[RawCollection]) -> list[RawCollection]:
+    """A lookup that only knows days gone by has stopped working, however well it answers: people in
+    Edinburgh and Epping Forest got no days and nobody heard (Dec 2026: one's dates were worked out up
+    to that November, the other's map was two years old). A few days old is only a council that hasn't
+    put the next one up yet."""
+    last = max((i.date for i in items), default=None)
+    if last is not None and last < date.today() - LONG_GONE:
+        raise AdapterError(f"its dates have all passed, the last one was {last:%-d %b %Y}", retryable=False)
+    return items
 
 
 HEDGE_AFTER_SECONDS = 8
@@ -687,6 +769,8 @@ def refresh_round(db: Session, prop: Property, source: str = "council",
         db.commit()
         return RefreshResult(snapshot=snap, changed=False, diff={}, error=str(e))
 
+    if any(i.usual and i.usual.isoformat() in CLOSED for i in items):
+        remember_left_out(db, prop.round_key)
     items = _in_window(items, today)
     homes = COVER_HOMES
     if waiting:
@@ -744,6 +828,16 @@ def _keep_going(db: Session, prop: Property) -> None:
         project_round(db, prop)
 
 
+LEFT_OUT = "left_christmas_out"
+
+
+def remember_left_out(db: Session, round_key: str, moved: list[dict] | None = None) -> None:
+    """This round's lookup still had a bin on Christmas Day. By January nothing it gives shows that
+    any more, and Fri 8 Jan needs moving just the same (put_right.py)."""
+    if moved or db.scalar(select(ChangeLog.id).where(ChangeLog.kind == LEFT_OUT, ChangeLog.scope_id == round_key).limit(1)) is None:
+        db.add(ChangeLog(scope="round", scope_id=round_key, kind=LEFT_OUT, diff={"moved": moved or []}))
+
+
 def _apply_events(db: Session, round_key: str, council: Council, items: list[RawCollection],
                   snap: Snapshot, keep: set[str] | frozenset = frozenset()) -> dict:
     """Upsert future events for the round; return {added, removed, moved}. `keep`: bins that
@@ -768,6 +862,17 @@ def _apply_events(db: Session, round_key: str, council: Council, items: list[Raw
     for key in want.keys() & borrowed.keys():
         borrowed[key].snapshot_id = snap.id
         have[key] = borrowed[key]
+    for key in want.keys() & have.keys():
+        have[key].moved_from = have[key].moved_from or want[key].usual
+    # Moved by the council's Christmas page, and its lookup never heard: it goes on giving the usual
+    # day (Fri 1 Jan), or once that's gone, nothing (on Boxing Day, no word of Fri 25 Dec's bins being
+    # on Mon 28 Dec). They're still coming, on the day the page says.
+    for key, e in [*have.items(), *borrowed.items()]:
+        usual = e.moved_from
+        if key not in want and usual and (usual <= today < e.date or (key[0], usual) in want) and sent_to(
+                council.gss_code, e.bin_type.council_label, e.bin_type.category.value, usual) == e.date:
+            want.pop((key[0], usual), None)
+            have.pop(key, None), borrowed.pop(key, None)
     # Dates we projected while the council was quiet give way to the council's own, up to as
     # far ahead as this fetch tells us about that bin; beyond that they stay until it does.
     projected = set(db.scalars(select(Snapshot.id).where(Snapshot.round_key == round_key,
@@ -783,17 +888,22 @@ def _apply_events(db: Session, round_key: str, council: Council, items: list[Raw
             db.delete(e)
 
     added, removed, moved = [], [], []
-    for key in want.keys() - have.keys():
+    for key in sorted(want.keys() - have.keys(), key=lambda k: k[1]):
         bt_id, d = key
-        ev = CollectionEvent(round_key=round_key, bin_type_id=bt_id, date=d, snapshot_id=snap.id)
+        ev = CollectionEvent(round_key=round_key, bin_type_id=bt_id, date=d, snapshot_id=snap.id,
+                             moved_from=want[key].usual)
         # Detect a move: same bin, a date within +-7 days that disappeared. Not today's: a site
         # that only shows the next date drops today's once it's been collected (Brighton, Dec
         # 2026: "moved Fri 11 Dec -> Fri 18 Dec" went to 7 people the evening it was emptied).
-        gone = [k for k in have.keys() - want.keys()
-                if k[0] == bt_id and k[1] > today and abs((k[1] - d).days) <= 7]
+        # In order, and each once: a weekly bin has others within the week (Fri 25 Dec -> Mon 28 Dec
+        # was put to people as "Fri 1 Jan -> Mon 28 Dec").
+        told = {(m["bin_type_id"], m["from"]) for m in moved}
+        gone = sorted(k[1] for k in have.keys() - want.keys()
+                      if k[0] == bt_id and k[1] > today and (k[0], k[1].isoformat()) not in told
+                      and (k[1] == want[key].usual if want[key].usual else abs((k[1] - d).days) <= 7))
         if gone:
-            ev.moved_from = gone[0][1]
-            moved.append({"bin_type_id": bt_id, "from": gone[0][1].isoformat(), "to": d.isoformat()})
+            ev.moved_from = gone[0]
+            moved.append({"bin_type_id": bt_id, "from": gone[0].isoformat(), "to": d.isoformat()})
         else:
             added.append({"bin_type_id": bt_id, "date": d.isoformat()})
         db.add(ev)
@@ -942,7 +1052,8 @@ def schedule_for(db: Session, prop: Property, with_checks: bool = False):
         if not evs:
             continue
         bt = evs[0].bin_type
-        rule = describe_rule([e.date for e in all_evs])
+        gss, kind = prop.council.gss_code if prop.council else None, bt.category.value
+        rule = describe_rule([e.date for e in all_evs], lambda d, k=kind, g=gss: usual_for(g, k, d))
         rule["next"] = evs[0].date.isoformat()
         colour = known_colour(db, bt, prop.round_key)
         parts = recycling_containers(db, bt, prop.round_key, categories)

@@ -298,9 +298,12 @@ def posthog_day(start: datetime, end: datetime) -> dict | None:
         # Which version of the site (design: oat = binjamin.uk, og = /d/og): visits from each,
         # and switch-ons by the version the person signed up on (person property signup_design;
         # empty for people who signed up entirely in WhatsApp)
-        site_visits = _hogql(f"SELECT toString(properties.design), uniq(properties.$session_id) "
+        # Anyone in the home page test was at binjamin.uk, whichever page they were given: the test has
+        # its own private page and stays out of Slack (services/homepage_test.py)
+        site_visits = _hogql(f"SELECT if(empty(ifNull(toString(properties.home_test), '')), toString(properties.design), 'oat'), uniq(properties.$session_id) "
                              f"FROM events WHERE event = '$pageview' AND {span} GROUP BY 1")
-        site_on = _hogql(f"SELECT toString(person.properties.signup_design), count() FROM events "
+        site_on = _hogql(f"SELECT if(empty(ifNull(toString(person.properties.signup_home_test), '')), "
+                         f"toString(person.properties.signup_design), 'oat'), count() FROM events "
                          f"WHERE event = 'reminders_switched_on' AND {span} GROUP BY 1")
         # A/B test: pink vs green WhatsApp buttons (oat's cta_variant): visits, how many got
         # past the home page to the postcode step, and switch-ons by the variant they signed up with

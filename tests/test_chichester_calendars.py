@@ -102,7 +102,7 @@ def test_seeded_calendar_reaches_a_real_sign_up(client, db):
 
 def test_council_moves_fill_in_when_a_resident_saves(client, db, monkeypatch):
     monkeypatch.setattr(holidays, "council_moves",
-                        lambda gss, cat: {"2026-12-25": "2026-12-28"} if cat == "food" else {})
+                        lambda gss, cat, often=False: {"2026-12-25": "2026-12-28"} if cat == "food" else {})
     uid = client.post("/api/signup/start", json={"postcode": "E8 3PB", "uprn": "10000002"}).json()["user_id"]
     out = client.put(f"/api/users/{uid}/bins", json={"bins": [
         {"label": "Food waste", "category": "food", "days": ["FRI"], "frequency": "weekly"}]}).json()

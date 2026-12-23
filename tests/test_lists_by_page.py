@@ -4,10 +4,10 @@ moment it does agree."""
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from app.models import ChangeLog, Outbox, User
-from app.services import holidays, jobs, put_right, xmas_check as C, xmas_lists as X
+from app.models import ChangeLog, CollectionEvent, Outbox, User
+from app.services import holidays, jobs, put_right, schedule, xmas_check as C, xmas_lists as X
 from app.services.demo import demo_postcode
 from tests.test_inbox import _on, react, say, slack  # noqa: F401
 from tests.test_xmas_lists import TODAY, _round, family, xmas  # noqa: F401
@@ -82,10 +82,62 @@ def test_a_list_that_agrees_goes_5_minutes_after_sign_up_with_nobody_looking(cli
     assert _row(db).diff == {"list": "sent", "how": "page"} and slack.posts == [] and jobs.open_jobs(db) == []
 
 
+def _answered(db, client, slack, at):
+    """They asked something, and a tick answered it at `at`."""
+    react(slack.human_reply(slack.posts[-1]["ts"], "Hackney does."))
+    db.expire_all()
+    for o in db.scalars(select(Outbox).where(Outbox.kind == "team_reply")):
+        o.created_at = at
+    db.commit()
+
+
+def test_a_list_waits_until_theyve_had_their_answer_and_a_quiet_half_hour(client, db, slack, xmas, monkeypatch):
+    """23 Dec 2026: the family question landed 11 seconds after our answer, in the middle of a conversation."""
+    _calendar(monkeypatch), _page(monkeypatch)
+    _on(client)
+    say(client, "do you do bulky waste?")
+    now, sent = datetime.now(timezone.utc), lambda: _sent(db, "xmas_list", "xmas_family")
+    assert X.send_due(db, now + timedelta(minutes=6)) == 0 and sent() == []
+    _answered(db, client, slack, now + timedelta(minutes=7))
+    assert X.send_due(db, now + timedelta(minutes=8)) == 0 and sent() == []
+    assert X.send_due(db, now + timedelta(minutes=38)) == 1 and len(sent()) == 3
+
+
+def test_a_held_list_doesnt_interrupt_either(client, db, slack, xmas, monkeypatch):
+    _calendar(monkeypatch)
+    _on(client)
+    _joined(db, NOON)
+    say(client, "do you do bulky waste?")
+    jobs.add_page(db, PAGE)
+    assert X.release(db, NOON + timedelta(minutes=10)) == {"sent": 0, "held": 1, "gave_up": 0}
+    _answered(db, client, slack, NOON + timedelta(minutes=15))
+    assert X.release(db, NOON + timedelta(minutes=20))["sent"] == 0
+    assert X.release(db, NOON + timedelta(minutes=50))["sent"] == 1
+
+
 def test_a_council_that_only_publishes_the_next_date_says_so_far(client, db, slack, xmas, monkeypatch):
     _calendar(monkeypatch, {"recycling": "1223", "general": "1231"}), _page(monkeypatch)
     _on(client), _due(db)
     assert _sent(db, "xmas_list")[1].startswith("*Elm Road bins over Christmas, so far*")
+
+
+def test_a_list_leaves_off_the_days_that_could_be_short_of_a_bin(client, db, slack, xmas, monkeypatch):
+    _calendar(monkeypatch, {"recycling": "1228", "general": "1228", "garden": "0104"})
+    _page(monkeypatch, {**PAGE, "categories": {"garden": {}}})
+    _on(client), _due(db)
+    said = _sent(db, "xmas_list")[1]
+    assert "Mon 28 Dec: " in said and "4 Jan" not in said  # the other two could go out that day as well
+
+
+def test_a_list_with_no_whole_day_in_it_is_held_and_says_why(client, db, slack, xmas, monkeypatch):
+    """23 Dec 2026, Cornwall: "Thu 31 Dec: Recycling bin", and food went that day too."""
+    monkeypatch.setattr(X, "_today", lambda: _d("1223"))
+    _calendar(monkeypatch, {"recycling": "1231", "general": "1223"})
+    _page(monkeypatch, {**PAGE, "moves": {"2026-12-25": "2026-12-28", "2026-12-30": "2026-12-31"}})
+    monkeypatch.setattr(X, "SHOWS_CHRISTMAS", {GSS})
+    _on(client)
+    assert _row(db).diff["list"] == "held" and _due(db) == 0
+    assert _row(db).diff["why"] == ["Not every bin has its next date out yet: from Thu 31 Dec a day could be short of one."]
 
 
 def test_a_page_nobody_has_read_holds_the_list_and_becomes_a_job(client, db, slack, xmas, monkeypatch):
@@ -135,20 +187,33 @@ def test_nobody_is_woken_up_by_a_list(client, db, slack, xmas, monkeypatch):
     _page(monkeypatch)
     assert X.release(db, late + timedelta(minutes=20))["sent"] == 1  # they've only just signed up
     _row(db).diff = {"list": "held"}
+    db.execute(delete(Outbox))  # as if it hadn't: nobody gets a second one
     db.commit()
-    assert X.release(db, late + timedelta(hours=2)) == {"sent": 0, "held": 1, "gave_up": 0}
-    assert X.release(db, datetime(2026, 12, 23, 8, 1, tzinfo=timezone.utc))["sent"] == 1
+    assert X.release(db, late + timedelta(minutes=45)) == {"sent": 0, "held": 1, "gave_up": 0}
+    assert X.release(db, datetime(2026, 12, 23, 8, 1, tzinfo=timezone.utc)) == {"sent": 0, "held": 0, "gave_up": 1}
 
 
-def test_a_list_that_never_agrees_lets_the_family_question_go_before_whatsapp_closes(client, db, slack, xmas, monkeypatch):
+def test_an_hour_after_joining_nobody_is_chased(client, db, slack, xmas, monkeypatch):
+    """Adnan, 23 Dec 2026: nobody who missed the list or the family question gets them later."""
     _calendar(monkeypatch)
     _on(client)
     _joined(db, NOON)
-    assert X.release(db, NOON + timedelta(hours=8))["held"] == 1
-    assert X.release(db, NOON + timedelta(hours=22))["held"] == 1  # 10 in the morning: two hours left
-    assert X.release(db, NOON + timedelta(hours=22, minutes=50))["gave_up"] == 1
-    assert _sent(db, "xmas_list") == [] and len(_sent(db, "xmas_family")) == 1
-    assert _row(db).diff["list"] == "none"
+    assert X.release(db, NOON + timedelta(minutes=55))["held"] == 1
+    assert X.release(db, NOON + timedelta(minutes=65))["gave_up"] == 1 and _row(db).diff["list"] == "none"
+    # Nobody has read the page still, and the next person to join there needs it
+    assert [j.scope_id for j in jobs.open_jobs(db)] == [f"page:{GSS}"]
+    jobs.add_page(db, PAGE)
+    for hours in (2, 8, 21, 22.9):
+        assert X.release(db, NOON + timedelta(hours=hours)) == {"sent": 0, "held": 0, "gave_up": 0}
+    assert jobs.open_jobs(db) == [] and _sent(db, "xmas_list", "xmas_family") == []
+
+
+def test_nor_when_the_worker_was_down_or_they_were_talking(client, db, slack, xmas, monkeypatch):
+    _calendar(monkeypatch), _page(monkeypatch)
+    _on(client)
+    assert X.send_due(db, datetime.now(timezone.utc) + timedelta(minutes=61)) == 0
+    assert _sent(db, "xmas_list", "xmas_family") == [] and _row(db).diff["list"] == "none"
+    assert _due(db) == 0
 
 
 def test_someone_who_told_us_their_own_days_isnt_kept_waiting(client, db, slack, xmas, monkeypatch):
@@ -158,34 +223,15 @@ def test_someone_who_told_us_their_own_days_isnt_kept_waiting(client, db, slack,
     assert _sent(db, "xmas_list") == [] and len(_sent(db, "xmas_family")) == 1 and _row(db).diff["list"] == "none"
 
 
-def test_a_deploy_gives_yesterdays_people_a_second_look(client, db, slack, xmas, monkeypatch):
-    monkeypatch.setattr(X.get_settings(), "lists_by_page", False)
-    monkeypatch.setattr(X, "confident", lambda *a: False)
-    _calendar(monkeypatch)
-    _on(client), _due(db)
-    assert _row(db).diff == {"list": "none"} and len(_sent(db, "xmas_family")) == 1
-    monkeypatch.setattr(X.get_settings(), "lists_by_page", True)
-    _joined(db, NOON)
-    _page(monkeypatch)
-    assert X.second_look(db, NOON + timedelta(hours=1)) == 1 and _row(db).diff["list"] == "held"
-    assert X.release(db, NOON + timedelta(hours=1))["sent"] == 1
-    assert len(_sent(db, "xmas_list")) == 2 and len(_sent(db, "xmas_family")) == 1  # never asked twice
-    assert X.second_look(db, NOON + timedelta(hours=2)) == 0
-
-
-def test_a_card_still_waiting_for_a_tick_goes_by_itself_and_cant_go_twice(client, db, slack, xmas, monkeypatch):
+def test_a_tick_an_hour_later_doesnt_send_a_streets_list(client, db, slack, xmas, monkeypatch):
     monkeypatch.setattr(X.get_settings(), "lists_by_page", False)
     _calendar(monkeypatch)
     _on(client)
     assert _row(db).diff == {"list": "waiting"}
     card = slack.posts[-1]
-    monkeypatch.setattr(X.get_settings(), "lists_by_page", True)
-    _joined(db, NOON)
-    _page(monkeypatch)
-    X.second_look(db, NOON + timedelta(hours=1)), X.release(db, NOON + timedelta(hours=1))
-    assert len(_sent(db, "xmas_list")) == 2
+    _joined(db, datetime.now(timezone.utc) - timedelta(hours=2), inbound=datetime.now(timezone.utc))
     react(card["ts"])
-    assert len(_sent(db, "xmas_list")) == 2
+    assert _sent(db, "xmas_list", "xmas_family") == [] and "more than an hour ago" in slack.posts[-1]["text"]
 
 
 def test_a_page_nobody_has_read_waits_even_if_that_councils_calendar_is_usually_right(client, db, slack, xmas, monkeypatch):
@@ -225,10 +271,47 @@ def test_a_relatives_road_that_cant_go_waits_two_hours_before_anyone_is_asked(cl
     held.detected_at = NOON
     db.commit()
     X.release(db, NOON + timedelta(minutes=30))
-    assert len(slack.posts) == asked and [j.scope_id for j in jobs.open_jobs(db)] == [f"page:{GSS}"]
+    assert len(slack.posts) == asked and {j.scope_id.split(":")[0] for j in jobs.open_jobs(db)} == {"page", "reply"}
+    [job] = jobs.open_jobs(db, "reply")  # they were told "Give me a little while": Claude's on it meanwhile
+    assert job.diff["title"] == "Waiting for a relative's bins" and job.diff["lines"] == ["For E8"]
     X.release(db, NOON + timedelta(hours=2, minutes=5))
     assert slack.posts[-1]["text"].startswith("*Not confirmed: bins for Mill Lane, E8 ")
     assert not any("relative" in w for j in jobs.open_jobs(db) for w in j.diff["who"])
+
+
+def test_a_relatives_road_that_goes_later_is_answered(client, db, slack, family, monkeypatch):
+    monkeypatch.setattr(X.get_settings(), "lists_by_page", True)
+    _round(db)
+    say(client, "E8 4QA")
+    assert len(jobs.open_jobs(db, "reply")) == 1
+    monkeypatch.setattr(X, "agrees", lambda *a, **k: C.Verdict(C.OK))
+    X.release(db, NOON + timedelta(minutes=30))
+    db.expire_all()
+    assert _sent(db, "xmas_list")[-1].startswith("*Mill Lane bins over Christmas*") and jobs.open_jobs(db, "reply") == []
+
+
+def test_a_relatives_road_answered_by_hand_isnt_sent_again(client, db, slack, family, monkeypatch):
+    """23 Dec 2026, Swansea: the list was written in the thread and ticked. When its page went in and the
+    dates agreed, the same road would have gone a second time."""
+    monkeypatch.setattr(X.get_settings(), "lists_by_page", True)
+    _round(db)
+    say(client, "E8 4QA")
+    db.expire_all()
+    [held] = db.scalars(select(ChangeLog).where(ChangeLog.kind == X.FAMILY_HELD)).all()
+    phone = db.get(User, held.scope_id).phone_e164
+    held.detected_at = NOON
+    db.add(Outbox(to_phone=phone, provider="stub", kind="team_reply", body="Which road is it?", created_at=NOON + timedelta(minutes=5)))
+    db.commit()
+    X.release(db, NOON + timedelta(minutes=10))
+    db.expire_all()
+    assert "done" not in held.diff  # any other reply leaves it waiting
+    db.add(Outbox(to_phone=phone, provider="stub", kind="team_reply", body="Here you go.\n\n*Mill Lane bins over Christmas*\nSat 2 Jan: Green bin",
+                  created_at=NOON + timedelta(minutes=20)))
+    db.commit()
+    monkeypatch.setattr(X, "agrees", lambda *a, **k: C.Verdict(C.OK))
+    X.release(db, NOON + timedelta(minutes=30))
+    db.expire_all()
+    assert held.diff["done"] == "by hand" and _sent(db, "xmas_list") == []
 
 
 # ---- putting a calendar right ------------------------------------------------------------------
@@ -249,10 +332,11 @@ def test_a_bin_the_page_says_isnt_collected_comes_off_and_so_does_its_reminder(c
     booked = lambda: [b["label"] for r in db.scalars(select(Reminder).where(Reminder.collection_date == soon)) for b in r.bins]
     assert "Garden waste" in booked()
     stop = {"garden": {"paused": [date.today().isoformat(), (soon + timedelta(days=3)).isoformat()]}}
+    monkeypatch.setattr(holidays, "CLOSED", ("2030-12-25", "2031-01-01"))  # an ordinary day, whenever this is run
     _page(monkeypatch, {**PAGE, "moves": {}, "categories": stop})
-    assert put_right.drop_not_collected(db) == 0  # its lookup may know better, unless we've seen that it doesn't
+    assert put_right.put_changes_in(db) == 0  # its lookup may know better, unless we've seen that it doesn't
     _page(monkeypatch, {**PAGE, "moves": {}, "categories": stop, "lookup": ["garden"]})
-    assert put_right.drop_not_collected(db) == 1 and put_right.drop_not_collected(db) == 0
+    assert put_right.put_changes_in(db) == 1 and put_right.put_changes_in(db) == 0
     top_up_reminders(db)
     db.expire_all()
     assert "Garden waste" not in booked()
@@ -264,3 +348,25 @@ def test_what_we_read_while_running_never_changes_a_date(db):
     assert holidays.council_moves(GSS, "general") == {} and holidays.pages(GSS) == []
     assert holidays.pages(GSS, jobs.read_pages(db))[0].moves("general")[0][date(2026, 12, 25)] == date(2026, 12, 28)
     assert jobs.add_page(db, {**PAGE, "moves": {"2026-12-28": "2026-12-29"}}).endswith("what happens to Christmas Day's bins.")
+
+
+def test_a_relatives_road_short_of_a_weekly_bin_waits(client, db, slack, family, monkeypatch):
+    """23 Dec 2026: "Thu 31 Dec: Recycling bin" went to somebody's family in Cornwall. Food goes every week there,
+    and all its lookup gave was the next one, on Wed 23 Dec."""
+    monkeypatch.setattr(X, "_today", lambda: _d("1223"))
+    monkeypatch.setattr(X, "SHOWS_CHRISTMAS", {GSS})
+    _page(monkeypatch, {**PAGE, "moves": {"2026-12-25": "2026-12-28", "2026-12-30": "2026-12-31"}})
+    p = _round(db)
+    db.execute(delete(CollectionEvent).where(CollectionEvent.round_key == p.round_key))
+    for label, d in (("Food waste", "1223"), ("Blue bin", "1231")):
+        bt = schedule.get_or_create_bin_type(db, p.council, label)
+        db.add(CollectionEvent(round_key=p.round_key, bin_type_id=bt.id, date=_d(d)))
+    db.commit()
+    before = len(_sent(db, "xmas_list"))
+    say(client, "E8 4QA")
+    assert len(_sent(db, "xmas_list")) == before
+    db.add(CollectionEvent(round_key=p.round_key, date=_d("1231"), bin_type_id=schedule.get_or_create_bin_type(
+        db, p.council, "Food waste").id))
+    db.commit()  # the council's next one is out
+    X.release(db, NOON + timedelta(minutes=30))
+    assert "Thu 31 Dec: " in _sent(db, "xmas_list")[-1] and " and " in _sent(db, "xmas_list")[-1].split("31 Dec")[1].splitlines()[0]

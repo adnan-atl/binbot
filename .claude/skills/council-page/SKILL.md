@@ -37,7 +37,7 @@ About four looks a council. After that, leave the job open and say what you trie
 
 `python -c "import json,app.services.holidays as h; print(h.unsound(json.load(open('entry.json'))) or 'sound')"`
 
-Then, so the list that's waiting can go within minutes, add it to its letter's file on the branch
+Then, so the next person to join there gets their list, add it to its letter's file on the branch
 `claude/council-facts` and push. The server reads that branch every two minutes:
 
     git fetch origin && git checkout -B claude/council-facts origin/claude/council-facts 2>/dev/null || git checkout -B claude/council-facts origin/main
@@ -53,11 +53,13 @@ One of the two is wrong. Work out which, in this order:
 1. Did we read the page right? Look again, at the day in question and the kind of bin.
 2. Has the council's lookup got its changes in? `ops council <name>` shows what it last gave. If it still
    has the usual days on days its page moves, add `"lookup"` for the kinds of bin it's true for. That
-   lets the page change residents' dates, so it goes in a pull request with the evidence in it.
+   lets the page change residents' dates, so it goes in a pull request with the evidence in it. A home
+   down for Christmas Day itself is put right without it. Don't take the council's word: Rochford's
+   says its dates "take account of Christmas collection changes", and on 23 Dec they didn't.
 3. Is it one home? Their round may really be different. Leave it, and say so.
 
 ## When it isn't clear
 
-A list that's waiting because the council has only published one date, or its page leaves a day open,
+A job that's open because the council has only published one date, or its page leaves a day open,
 may just have to wait. Don't talk yourself into an entry. If the page will never say, leave the job
 open: the family question goes without the list, and that's fine.

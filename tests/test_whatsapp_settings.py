@@ -82,7 +82,7 @@ def test_parse_time_rejects_nonsense(raw):
     assert parse_time(raw, ReminderMode.night_before) is None
 
 
-MENU = ("\nSettings:\n- Reminder time (When I message you the evening before)\n- My bins (Turn bins on or off)\n"
+MENU = ("\nSettings:\n- Reminder time (When I message you the evening before)\n- My bins (Turn bins on or off)\n- Add a bin (One I don't remind you about yet)\n"
         "- Wrong collection day (Tell us your days don't match)\n- Share Binny (Send me to your neighbours)\n- {}\n"
         "- Delete my data (Remove your account for good)")
 
@@ -155,7 +155,8 @@ def test_typed_time_shortcuts_still_work(client, db, uid):
 def test_bins_list_has_a_row_per_bin(client, db, uid):
     assert say(client, "menu:bins") == "Tap a bin to turn its reminders on or off."
     assert last_sent(db) == ("Tap a bin to turn its reminders on or off.\nYour bins:\n"
-                             + "\n".join(f"- {b} (On, tap to turn off)" for b in BINS))
+                             + "\n".join(f"- {b} (On, tap to turn off)" for b in BINS)
+                             + "\n- Add a bin (One that isn't here)")
 
 
 def test_tapping_a_bin_toggles_it(client, db, uid):
@@ -301,7 +302,7 @@ def test_menu_goes_out_as_an_interactive_list(client, db, uid, meta):
     i = meta[-1]["interactive"]
     assert i["type"] == "list" and i["action"]["button"] == "Settings"
     assert [r["id"] for r in i["action"]["sections"][0]["rows"]] == [
-        "menu:time", "menu:bins", "menu:wrong", "menu:share", "menu:pause", "menu:delete"]
+        "menu:time", "menu:bins", "give:kinds", "menu:wrong", "menu:share", "menu:pause", "menu:delete"]
 
 
 def test_wrong_collection_day_in_the_menu_is_a_wrong_vote(client, db, uid):
@@ -321,6 +322,7 @@ def test_time_and_bins_go_out_as_interactive_lists(client, db, uid, meta):
     assert i["action"]["sections"][0]["rows"][3] == {"id": "time:19:00", "title": "7pm", "description": "Current"}
     _hook(client, {"type": "interactive", "interactive": {"list_reply": {"id": "menu:bins"}}})
     rows = meta[-1]["interactive"]["action"]["sections"][0]["rows"]
+    assert rows.pop()["id"] == "give:kinds"
     assert len(rows) == 4 and all(r["id"].startswith("bin:") and len(r["title"]) <= 24 for r in rows)
 
 

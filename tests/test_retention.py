@@ -145,3 +145,17 @@ def test_delete_from_the_settings_menu_and_typed_yes(client, db, uid):  # noqa: 
     assert user(db, uid)
     assert say(client, "delete yes") == DELETED
     assert user(db, uid) is None
+
+
+def test_the_addresses_somebody_didnt_pick_are_forgotten_in_a_day(db):
+    """Ideal Postcodes' rule: only the address they chose is ours to keep."""
+    street = [{"uprn": str(i), "line": f"{i}, ELM ROAD", "house_number": str(i)} for i in (1, 2)]
+    choosing = User(referral_code="a", wa_step="address", wa_data={"postcode": "E8 3PB", "addresses": street})
+    chosen = User(referral_code="b", wa_step="consent", wa_data={"address": street[0], "addresses": street})
+    db.add_all([choosing, chosen])
+    db.commit()
+    purge_inactive(db, now_utc=datetime.now(timezone.utc) + timedelta(hours=20))
+    assert choosing.wa_data["addresses"] and chosen.wa_data["addresses"]
+    purge_inactive(db, now_utc=datetime.now(timezone.utc) + timedelta(hours=26))
+    assert (choosing.wa_step, choosing.wa_data) == ("postcode", {})
+    assert (chosen.wa_step, chosen.wa_data) == ("consent", {"address": street[0]})

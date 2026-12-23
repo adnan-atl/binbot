@@ -331,8 +331,7 @@ def test_they_are_not_in_the_christmas_share_test(client, db, slack, xmas, monke
     _trust(monkeypatch), _calendar(monkeypatch)
     uid = _on(client)
     _send_first(db, uid)
-    assert say(client, "DONE") == "Nice one \U0001F44D"
-    assert _sent(db, "xmas_signoff") == ["Enjoy Christmas, I've got the bin days covered \U0001F384"]
+    assert say(client, "DONE") == "Nice one \U0001F44D Enjoy Christmas, I've got the bin days covered \U0001F384"
     assert _sent(db, "xmas_share", "share") == []
     assert db.scalar(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)) is None
 
@@ -357,7 +356,7 @@ def family(client, db, slack, xmas, monkeypatch):
     _trust(monkeypatch), _calendar(monkeypatch)
     uid = _on(client)
     _later(db)
-    monkeypatch.setattr(geo, "lookup_addresses", lambda pc, paid_ok=True: [
+    monkeypatch.setattr(geo, "lookup_addresses", lambda pc, paid_ok=True, asker="": [
         geo.AddressHit("99", f"3, MILL LANE, LONDON, {pc}", "3"), geo.AddressHit("98", f"5, MILL LANE, LONDON, {pc}", "5")])
     db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
     db.commit()
@@ -418,13 +417,19 @@ def test_a_list_with_christmas_day_on_it_cant_be_sent_even_with_a_tick(client, d
     assert _sent(db, "team_reply") == ["*Mill Lane bins over Christmas*\nSat 2 Jan: Green bin"]
 
 
-def test_a_council_that_doesnt_answer_goes_to_a_person_with_what_they_need(client, db, slack, family, monkeypatch):
+@pytest.mark.parametrize("error, why", [
+    ("ConnectError: timed out", "Its site isn't answering us."),
+    ("ValueError: Could not find results table wrapper", "That's ours to mend, not the council's"),
+    ("adapter returned no collections", "nothing for the address we asked about")])
+def test_a_council_that_doesnt_answer_goes_to_a_person_with_what_they_need(client, db, slack, family, monkeypatch, error, why):
     from app.adapters.base import AdapterError
+    from app.services import jobs
 
-    monkeypatch.setattr(schedule, "fetch_collections", lambda c, p: (_ for _ in ()).throw(AdapterError("down")))
+    monkeypatch.setattr(schedule, "fetch_collections", lambda c, p: (_ for _ in ()).throw(AdapterError(error)))
     assert say(client, "E8 4QA") == X.ON_IT
     last = slack.posts[-1]["text"]
-    assert last.startswith("*No list yet for E8") and "didn't answer" in last and "/r/" in last
+    assert last.startswith("*No list yet for E8") and why in last and "/r/" in last
+    assert [j.scope_id for j in jobs.open_jobs(db, "lookup")]  # and it's a job, not only this person's bad luck
     assert _sent(db, "xmas_list")[2:] == []
 
 

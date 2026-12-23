@@ -30,8 +30,8 @@ from app.models import (
 )
 from app.services.normalize import describe_rule, display_label, is_daily
 from app.services.reminders import credit_referral, rebuild_reminders
-from app.services.schedule import (council_is_quick, lapsed_bins, own_bins, refresh_round,
-                                   resolve_property, round_has_calendar, schedule_for,
+from app.services.schedule import (NO_LOOKUP, bin_week, council_is_quick, exact_home, get_or_create_council, lapsed_bins,
+                                   own_bins, refresh_round, resolve_property, round_has_calendar, schedule_for,
                                    resident_dates)
 from app.services.verify import rescue_round, verify_round
 
@@ -129,10 +129,11 @@ def start_signup(db: Session, postcode: str, uprn: str | None = None,
         from app.services import prefetch
 
         prefetch.start(prop.id)
-    if not shared and (error or secs > SLOW_LOOKUP_SECONDS):
+    missing = council.status == CouncilStatus.unsupported and council.gss_code not in BLOCKED
+    if not shared and (error or missing or secs > SLOW_LOOKUP_SECONDS):
         from app.services import inbox  # Slack: we look into it
 
-        inbox.alert_slow_lookup(prop, secs, source, error)
+        inbox.alert_slow_lookup(prop, secs, source, error or (NO_LOOKUP if missing else None))
     return StartResult(user=user, prop=prop, source=source if not error else "manual",
                        error=error, shared=shared)
 
@@ -362,6 +363,7 @@ def bins_out(db: Session, user: User, now: datetime | None = None) -> list[S.Bin
             upcoming = [d for d in cb["dates"] if d >= first][:4]
             colour, manual, options = cb["colour"], False, cb.get("colour_options", [])
             colours = cb.get("colours", [])
+            rule["anchor"] = bin_week(db, user.property, s.bin_type_id, s.category.value)
         else:
             rule, colour, manual, options = {"days": [], "frequency": "irregular", "next": None}, None, True, []
             upcoming = []
@@ -391,6 +393,14 @@ def waiting_for_calendar(db: Session, user: User) -> bool:
     return not db.scalar(select(UserBinSetting.id).where(UserBinSetting.user_id == user.id).limit(1))
 
 
+def chat_open(user: User) -> bool:
+    """WhatsApp takes our own words for a day after somebody last wrote to us, then only its templates."""
+    at = user.last_inbound_at
+    if at is None:
+        return True  # not recorded: worth a try
+    return datetime.now(timezone.utc) - (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) < timedelta(hours=24)
+
+
 def chase_calendars(db: Session) -> dict:
     """Every few minutes: for each resident still waiting (waiting_for_calendar), ask their
     council again (or take a neighbour's calendar when only their address fails). The moment
@@ -411,6 +421,8 @@ def chase_calendars(db: Session) -> dict:
         stats["waiting"] += 1
         prop = user.property
         council = prop.council
+        if council and council.status == CouncilStatus.unsupported:  # its lookup may be newer than they are
+            council = get_or_create_council(db, council.gss_code, council.name)
         if not round_has_calendar(db, prop.round_key) and prop.round_key not in asked:
             if (not council or council.status == CouncilStatus.unsupported
                     or council.gss_code in BLOCKED):
@@ -424,6 +436,7 @@ def chase_calendars(db: Session) -> dict:
             asked.add(prop.round_key)
             stats["asked"] += 1
             try:
+                prop = user.property = exact_home(db, prop)
                 res = refresh_round(db, prop, source="council")
                 if res.error and not unreachable(res.error):
                     rescue_round(db, prop, wide=True)
@@ -437,9 +450,13 @@ def chase_calendars(db: Session) -> dict:
         seed_settings(db, user, prop)
         rebuild_reminders(db, user)
         db.flush()
-        send_message(db, user.phone_e164, calendar_ready_text(db, user), kind="calendar_ready")
+        if chat_open(user):  # after that WhatsApp won't take it, and their first reminder tells them
+            send_message(db, user.phone_e164, calendar_ready_text(db, user), kind="calendar_ready")
         db.commit()
         stats["ready"] += 1
+        from app.services import inbox
+
+        inbox.announce_days(db, user, "council")
     if stats["ready"]:
         log.info("chase_calendars: %s", stats)
     return stats
