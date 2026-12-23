@@ -189,6 +189,13 @@ def test_it_tries_another_home_until_one_has_bins(db, council):
     assert ask()["asked"] == 0  # not again tonight
 
 
+def test_an_address_the_council_has_nothing_for_isnt_its_fault(db, council):
+    council[0]["1"] = AdapterError("MoleValley: ValueError: No collection data found for UPRN provided.")
+    council[0]["2"] = {"Refuse": days(3, 17, 31)}
+    waiting_rows(db)
+    assert ask() == {"asked": 2, "answered": 1, "failed": 0}
+
+
 def test_one_date_is_asked_about_again_sooner(db, council):
     council[0]["1"] = {"Refuse": days(3)}
     waiting_rows(db)
@@ -234,6 +241,16 @@ def test_switched_off_it_does_nothing(db, monkeypatch):
     monkeypatch.setattr(saved_days.get_settings(), "save_ahead", False)
     monkeypatch.setattr(saved_days, "fill", lambda db: pytest.fail("off"))
     assert saved_days.collect(db) == {}
+
+
+def test_it_waits_for_christmas_where_that_is_all_a_council_can_say(db, monkeypatch):
+    asked = []
+    monkeypatch.setattr(saved_days, "fill", lambda db: 0)
+    monkeypatch.setattr(saved_days, "_ask_council", lambda gss, until, now: asked.append(gss))
+    saved_days.collect(db, datetime(2026, 12, 28, 0, 15, tzinfo=UTC))
+    assert asked == ["E06000054"]  # Wiltshire says two months
+    saved_days.collect(db, datetime(2027, 1, 10, 0, 15, tzinfo=UTC))
+    assert sorted(asked[1:]) == sorted(saved_days.AREAS)
 
 
 def test_a_council_that_goes_by_name_lists_its_own_homes(db, council, monkeypatch):

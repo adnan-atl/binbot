@@ -100,13 +100,13 @@ class Area:
     region: str  # its part of the ONS directory
     only: tuple[str, ...] = ()  # the first half of a postcode, when it isn't the whole council
     homes: Callable[[str], list[str]] | None = None  # None: it takes an address's reference number
-    start: date = date.min  # one date at a time says nothing about the pattern until Christmas is over
+    start: date = date.min  # a council that only says the next few weeks has no usual ones to give before then
 
 
 AFTER_CHRISTMAS = CHRISTMAS[1] + timedelta(days=1)
 AREAS = {
-    "E07000207": Area("Elmbridge", "SE"),
-    "E07000216": Area("Waverley", "SE", homes=waverley_homes),
+    "E07000207": Area("Elmbridge", "SE", start=AFTER_CHRISTMAS),
+    "E07000216": Area("Waverley", "SE", homes=waverley_homes, start=AFTER_CHRISTMAS),
     "E07000210": Area("Mole Valley", "SE", start=AFTER_CHRISTMAS),
     "E07000240": Area("St Albans", "EE", start=AFTER_CHRISTMAS),
     "E07000079": Area("Cotswold", "SW", homes=cotswold_homes, start=AFTER_CHRISTMAS),
@@ -225,6 +225,10 @@ def _home(area: Area, row: SavedRound, home: str) -> SimpleNamespace:
                            address_line=home if by_name else row.postcode)
 
 
+# How a scraper that didn't tell us in our own words says that an address has no bins (Mole Valley's)
+_NOTHING_THERE = re.compile(r"no (collection|bin)s?( data)? (were |was )?found", re.IGNORECASE)
+
+
 def _shares_bins(items: list[RawCollection]) -> bool:
     return any("communal" in i.label.lower() for i in items)
 
@@ -245,7 +249,7 @@ def ask(row: SavedRound, today: date) -> tuple[int, Exception | None]:
             try:
                 items = fetch_collections(council, _home(area, row, home))
             except AdapterError as e:
-                if not lookup_check.about_the_address(e):
+                if not (lookup_check.about_the_address(e) or _NOTHING_THERE.search(str(e))):
                     raise
                 items = []
             if items and not _shares_bins(items):

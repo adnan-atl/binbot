@@ -50,7 +50,7 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   Binjamin, and three failures running end that council's night. No paid address searches: the postcodes are
   from the free ONS UPRN Directory, read once for each new area. Nothing goes to anybody's calendar, and
   nobody is shown days until only one pattern fits everything their council said. `ops saved` says how far
-  it's got; `SAVE_AHEAD=false` stops the asking. The holidays in `BREAKS` run to August 2027.
+  it's got; Wiltshire starts at once and the others on 10 January. `SAVE_AHEAD=false` stops the asking. The holidays in `BREAKS` run to August 2027.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
   old builds, says when the disk is filling (`deploy/autoupdate.sh`).
 
