@@ -97,8 +97,8 @@ class Settings(BaseSettings):
     # Send a street's Christmas list with nobody looking when every date agrees with the council's own
     # Christmas page (services/xmas_check.py). Off = those wait for a tick in Slack, as before 23 Dec 2026.
     lists_by_page: bool = True
-    # Start Claude's scheduled task the moment a job comes up, instead of at its next hour: the
-    # task's /fire address and token, made on claude.ai under the task's API trigger. Empty = off.
+    # Start Claude's scheduled task "Answer a resident" as soon as somebody writes, instead of at the next
+    # look: the task's /fire address and token, made on claude.ai under its API trigger. Empty = off.
     claude_fire_url: str = ""
     claude_fire_token: str = ""
     claude_fire_beta: str = "experimental-cc-routine-2026-04-01"

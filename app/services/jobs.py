@@ -57,7 +57,9 @@ JOB, BOARD, PAGE = "job", "job_board", "council_page"  # ChangeLog kinds
 SHOWN = 8  # jobs listed on the board before "and 4 more"
 SLACK_EDIT = 3900  # Slack edits a message up to 4,000 characters
 STILL_FAILING = timedelta(hours=2)  # a lookup that failed this recently isn't mended yet
-WAKE_EVERY = timedelta(minutes=30)  # Claude is woken at most this often
+QUIET = timedelta(seconds=30)  # people write in bursts: Claude is woken once they've stopped
+WAKE_AGAIN = timedelta(minutes=5)  # waking Claude didn't work: when to try again
+TOO_LONG = timedelta(minutes=20)  # nobody has written an answer in this long: Adnan is told
 ASK_AGAIN = timedelta(minutes=15)  # how often we see whether the address search is back
 NO_ADDRESS = "needs uprn"  # a lookup that couldn't be tried without the exact address (adapters/base.py)
 
@@ -101,8 +103,6 @@ def raise_job(db: Session, key: str, title: str, lines: list[str] = (), who: lis
         "last": now, "times": 1, **more}))
     db.commit()
     log.info("job: %s (%s)", key, title)
-    if needs == "claude":
-        wake_claude(db, f"{key}: {title}")
     return True
 
 
@@ -441,19 +441,36 @@ def undelivered(db: Session, now: datetime | None = None) -> int:
 MISSED = "nobody answered in time"  # WhatsApp takes a free reply for a day after they write
 
 
-def asked(db: Session, thread: InboxThread, ts: str) -> None:
+def asked(db: Session, thread: InboxThread, ts: str, family: list[str] = ()) -> None:
     """A resident's message is in the inbox. Claude writes the answer in the thread; then it's Adnan's,
-    to tick (drafts). A second message starts that again: the answer has to cover it too."""
+    to tick (drafts). A second message starts that again: the answer has to cover it too.
+    family: the postcode districts of the relatives' roads they're waiting for, when that's what they asked."""
     from app.services import inbox
 
     user = db.scalar(select(User).where(User.phone_e164 == thread.phone_e164))
     name = who(user) if user is not None else f"…{thread.phone_e164[-4:]} · not signed up"
     link = inbox._get("chat.getPermalink", channel=thread.channel, message_ts=thread.thread_ts).get("permalink", "")
-    raise_job(db, f"reply:{thread.id}", "Waiting for an answer", who=[name], link=link, at=ts, told=None)
+    raise_job(db, f"reply:{thread.id}", "Waiting for a relative's bins" if family else "Waiting for an answer",
+              ["For " + ", ".join(family)] if family else [], who=[name], link=link, at=ts, told=None, family=list(family))
 
 
 def answered(db: Session, thread: InboxThread, how: str = "answered") -> bool:
     return settle(db, f"reply:{thread.id}", how)
+
+
+def family_sent(db: Session, thread: InboxThread | None, district: str) -> None:
+    """A relative's list went by itself. Another they asked for, or a question since, is still open."""
+    for r in open_jobs(db, "reply"):
+        if thread is not None and r.scope_id == f"reply:{thread.id}" and district in r.diff.get("family", []):
+            left = [f for f in r.diff["family"] if f != district]
+            if left:
+                r.diff = {**r.diff, "family": left, "lines": ["For " + ", ".join(left)]}
+                db.commit()
+            else:
+                answered(db, thread)
+
+
+_NOTE = re.compile(r"\W*note for (the )?team", re.I)  # beside an answer, not one (skill resident-reply)
 
 
 def drafts(db: Session, now: datetime | None = None) -> None:
@@ -471,9 +488,54 @@ def drafts(db: Session, now: datetime | None = None) -> None:
         elif r.diff["needs"] == "claude":
             said = inbox._get("conversations.replies", channel=thread.channel, ts=thread.thread_ts, limit=100)
             if any(float(m["ts"]) > float(r.diff["at"]) and not inbox.ours(m) and (m.get("text") or m.get("files"))
+                   and not _NOTE.match(m.get("text") or "")
                    for m in said.get("messages") or []):
                 r.diff = {**r.diff, "needs": "adnan"}
                 db.commit()
+
+
+_seen: set = set()  # the replies as they were when the board was last brought up to date
+
+
+def replies(db: Session, now: datetime | None = None) -> int:
+    """The worker, every 30 seconds: somebody is waiting. Wake Claude to write the answer, say it's ready
+    the moment it is, and say so if nobody has written one. Returns how many are waiting."""
+    global _seen
+    now = now or _now()
+    drafts(db, now)
+    rows = open_jobs(db, "reply")
+    seen = {(r.scope_id, r.diff["needs"], r.diff["at"]) for r in rows}
+    if seen != _seen:  # the board first: it's what Claude reads
+        show_board(db, now)
+        _seen = seen
+    waiting = [r for r in open_jobs(db, "reply") if r.diff["needs"] == "claude"]
+    new = [r for r in waiting if r.diff.get("woken_for") != r.diff["at"] and now - _at(r.diff["last"]) >= QUIET
+           and not (r.diff.get("tried") and now - _at(r.diff["tried"]) < WAKE_AGAIN)]
+    if new and can_wake(now):
+        woke = wake_claude(db, new)
+        for r in new:
+            r.diff = {**r.diff, **({"woken_for": r.diff["at"], "woken": now.isoformat()} if woke else {"tried": now.isoformat()})}
+        db.commit()
+    if 7 <= _london(now).hour < 22:
+        _too_long(db, waiting, now)
+    return len(waiting)
+
+
+def _too_long(db: Session, waiting: list[ChangeLog], now: datetime) -> None:
+    """Nobody has written them an answer, Claude included: once, with Adnan's name on it."""
+    from app.services import inbox
+
+    s = get_settings()
+    late = [r for r in waiting if r.diff.get("late_for") != r.diff["at"]
+            and now - _at(r.diff["woken"] if r.diff.get("woken_for") == r.diff["at"] else r.diff["last"]) > TOO_LONG]
+    if not late or not inbox.enabled() or not s.slack_alerts_channel:
+        return
+    if inbox._api("chat.postMessage", channel=s.slack_alerts_channel, unfurl_links=False, text="\n".join([
+            f"*{_n(len(late), 'person is', 'people are')} still waiting, and nobody has written an answer* {s.slack_alert_mention}".rstrip(),
+            *(f"• {_links([r])}" for r in late)])).get("ok"):
+        for r in late:
+            r.diff = {**r.diff, "late_for": r.diff["at"]}
+        db.commit()
 
 
 # ---- pages read since the last deploy ----------------------------------------------------------
@@ -569,7 +631,17 @@ def details(db: Session) -> str:
     return text if len(text) <= SLACK_EDIT else text[:SLACK_EDIT - 80].rsplit("\n\n", 1)[0] + "\n\n…and more: write `ops board` in this thread."
 
 
+_board = threading.Lock()  # tend and replies both keep it: two at once would post two
+
+
 def show_board(db: Session, now: datetime | None = None) -> None:
+    with _board:
+        db.commit()
+        db.expire_all()  # what the other one has just written
+        _show_board(db, now)
+
+
+def _show_board(db: Session, now: datetime | None) -> None:
     """One post a day in the inbox, from 7am, edited as things change, with the details in its thread.
     An edit doesn't ping anyone; what needs Adnan is also said once in a post of its own."""
     from app.services import inbox
@@ -623,29 +695,30 @@ def _tell(db: Session, rows: list[ChangeLog], now: datetime) -> None:
 
 # ---- waking Claude -----------------------------------------------------------------------------
 
-def wake_claude(db: Session, why: str) -> bool:
-    """Start Claude's scheduled task now, instead of at its next hour. Off until its address and
-    token are set (CLAUDE_FIRE_URL, CLAUDE_FIRE_TOKEN). What we send is only which job it is: the
-    task's own prompt says what to do, and nothing a resident wrote goes with it."""
+def can_wake(now: datetime) -> bool:
+    """Off until the task's address and token are set. At night an answer would only wait for a tick, so
+    whoever writes then is picked up at seven."""
     s = get_settings()
-    if not s.claude_fire_url or not s.claude_fire_token or not 7 <= _london().hour < 23:
-        return False
-    last = db.scalar(select(ChangeLog).where(ChangeLog.kind == "claude_woken").order_by(ChangeLog.detected_at.desc()))
-    if last is not None:
-        at = last.detected_at if last.detected_at.tzinfo else last.detected_at.replace(tzinfo=timezone.utc)
-        if _now() - at < WAKE_EVERY:
-            return False
+    return bool(s.claude_fire_url and s.claude_fire_token) and 7 <= _london(now).hour < 23
+
+
+def wake_claude(db: Session, waiting: list[ChangeLog]) -> bool:
+    """Start Claude's scheduled task "Answer a resident" now: a run of its own for whoever has just written
+    (CLAUDE_FIRE_URL, CLAUDE_FIRE_TOKEN; up to 30 an hour). What we send is who, by their last four digits,
+    and where in Slack: nothing a resident wrote goes with it. Other jobs wait for the next look."""
+    s = get_settings()
+    who_ = [f"{r.diff['who'][-1].split(' ')[0]} {r.diff.get('link', '')}".strip() for r in waiting]
     try:
-        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": f"New job on the board: {why}"[:500]}, headers={
+        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": "Waiting for an answer:\n" + "\n".join(who_)}, headers={
             "Authorization": f"Bearer {s.claude_fire_token}", "anthropic-version": "2023-06-01",
             "anthropic-beta": s.claude_fire_beta})
-        ok = r.status_code < 300
-    except httpx.HTTPError:
-        ok = False
+        ok, said = r.status_code < 300, str(r.status_code)
+    except httpx.HTTPError as e:
+        ok, said = False, type(e).__name__
     if not ok:
-        log.warning("waking Claude didn't work; it'll see the job at its next run")
+        log.warning("waking Claude didn't work (%s); trying again in a few minutes", said)
         return False
-    db.add(ChangeLog(scope="job", scope_id="claude", kind="claude_woken", diff={"why": why[:200]}))
+    db.add(ChangeLog(scope="job", scope_id="claude", kind="claude_woken", diff={"for": [r.scope_id for r in waiting]}))
     db.commit()
     return True
 

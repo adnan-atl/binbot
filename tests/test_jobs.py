@@ -208,24 +208,97 @@ def test_one_supplier_down_is_one_job_not_one_a_council(db):
     assert [r.scope_id for r in jobs.open_jobs(db)] == ["lookup:E07000042"]
 
 
-def test_claude_is_woken_for_a_new_job_at_most_every_half_hour(db, monkeypatch):
-    calls = []
+@pytest.fixture
+def wakes(monkeypatch, slack):  # noqa: F811
+    """Claude's scheduled task: what it was started with. status: what it answers."""
+    from types import SimpleNamespace
 
-    class Ok:
-        status_code = 200
-
-    monkeypatch.setattr(jobs.httpx, "post", lambda url, **kw: calls.append((url, kw)) or Ok())
+    calls = SimpleNamespace(sent=[], status=200)
+    monkeypatch.setattr(jobs.httpx, "post", lambda url, **kw: calls.sent.append((url, kw)) or SimpleNamespace(status_code=calls.status))
+    monkeypatch.setattr(jobs, "_seen", set())
     monkeypatch.setattr(jobs, "_london", lambda at=None: NOON)
-    jobs.raise_job(db, "page:E1", "Fife: nobody has read its Christmas page")
-    assert calls == []  # off until it's set up
     monkeypatch.setattr(get_settings(), "claude_fire_url", "https://api.anthropic.com/v1/claude_code/routines/trig_1/fire")
     monkeypatch.setattr(get_settings(), "claude_fire_token", "t")
-    jobs.raise_job(db, "page:E2", "Moray: nobody has read its Christmas page", who=["\u20261234 \u00B7 Elm Road, IV30"])
-    jobs.raise_job(db, "page:E3", "Angus: nobody has read its Christmas page")
-    jobs.raise_job(db, "dates:1", "Which is right?", needs="adnan")
-    [(url, kw)] = calls
-    assert url.endswith("/fire") and kw["json"] == {"text": "New job on the board: page:E2: Moray: nobody has read its Christmas page"}
-    assert kw["headers"]["Authorization"] == "Bearer t"
+    return calls
+
+
+def _in(**ago):
+    return datetime.now(timezone.utc) + timedelta(**ago)
+
+
+def test_claude_is_woken_once_theyve_stopped_typing_and_again_when_they_write_again(client, db, slack, wakes):
+    _on(client)
+    say(client, "do you do bulky waste?")
+    jobs.replies(db)
+    assert wakes.sent == []  # still typing, maybe
+    jobs.replies(db, _in(seconds=40)), jobs.replies(db, _in(seconds=70))
+    [(url, kw)] = wakes.sent
+    card = next(p for p in slack.posts if "bulky" in p["text"])
+    assert url.endswith("/fire") and kw["headers"]["Authorization"] == "Bearer t"
+    assert kw["json"]["text"] == f"Waiting for an answer:\n\u20260123 https://slack.test/{card['ts']}"  # nothing they wrote
+    say(client, "and garden waste?")
+    jobs.replies(db, _in(seconds=40))
+    assert len(wakes.sent) == 2
+
+
+def test_other_jobs_dont_wake_claude_and_nor_does_a_reply_thats_written(client, db, slack, wakes):
+    jobs.raise_job(db, "page:E2", "Moray: nobody has read its Christmas page")
+    _on(client)
+    say(client, "do you do bulky waste?")
+    slack.human_reply(slack.posts[-1]["ts"], "Hackney does.")
+    jobs.replies(db, _in(seconds=40))
+    assert wakes.sent == []
+
+
+@pytest.mark.parametrize("off", ["night", "no token"])
+def test_claude_isnt_woken_at_night_or_until_its_set_up(client, db, slack, wakes, monkeypatch, off):
+    if off == "night":
+        monkeypatch.setattr(jobs, "_london", lambda at=None: NOON.replace(hour=3))
+    else:
+        monkeypatch.setattr(get_settings(), "claude_fire_token", "")
+    _on(client)
+    say(client, "do you do bulky waste?")
+    jobs.replies(db, _in(minutes=1))
+    assert wakes.sent == []
+    monkeypatch.setattr(jobs, "_london", lambda at=None: NOON)
+    monkeypatch.setattr(get_settings(), "claude_fire_token", "t")
+    jobs.replies(db, _in(minutes=2))
+    assert len(wakes.sent) == 1
+
+
+def test_a_wake_that_fails_is_tried_again_in_five_minutes(client, db, slack, wakes):
+    wakes.status = 429
+    _on(client)
+    say(client, "do you do bulky waste?")
+    for m in (1, 2, 3):
+        jobs.replies(db, _in(minutes=m))
+    assert len(wakes.sent) == 1
+    wakes.status = 200
+    jobs.replies(db, _in(minutes=7)), jobs.replies(db, _in(minutes=15))
+    assert len(wakes.sent) == 2
+
+
+def test_the_tag_comes_with_the_answer_and_not_with_a_note_beside_it(client, db, slack, wakes):
+    _on(client)
+    say(client, "do you do bulky waste?")
+    card = slack.posts[-1]["ts"]
+    slack.human_reply(card, "Note for the team, not for them: checked on Hackney's site.")
+    jobs.replies(db, _in(seconds=40))
+    tags = lambda: [p["text"] for p in slack.posts if "<@U0C2FMB5RHD>" in p["text"]]
+    assert tags() == [] and _open(db) == [("Waiting for an answer", "claude")]
+    slack.human_reply(card, "Hackney collects them.")
+    jobs.replies(db, _in(seconds=70)), jobs.replies(db, _in(seconds=100))
+    assert len(tags()) == 1 and "1 reply is ready to go" in tags()[0]
+
+
+def test_adnan_is_told_once_when_nobody_has_written_an_answer(client, db, slack, wakes):
+    _on(client)
+    say(client, "do you do bulky waste?")
+    late = lambda: [p["text"] for p in slack.posts if "still waiting" in p["text"]]
+    jobs.replies(db, _in(minutes=1)), jobs.replies(db, _in(minutes=20))
+    assert late() == []  # woken a minute in, so it has until 21
+    jobs.replies(db, _in(minutes=22)), jobs.replies(db, _in(minutes=40))
+    assert len(late()) == 1 and "\u20260123" in late()[0] and "bulky" not in late()[0]
 
 
 def test_deleting_an_account_takes_them_off_the_board(client, db):
