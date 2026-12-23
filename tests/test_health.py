@@ -55,7 +55,7 @@ def test_all_good(db, server, uid):
     lines = said(db)
     assert lines[0] == "All good." and not [x for x in lines[1:] if x[0] in "✗?"], lines
     assert "✓ Version: aaaaaaa, everything merged is live" in lines
-    assert "✓ Sign-ups: 1 switched on from the last 24 hours, nobody stuck" in lines
+    assert "✓ Sign-ups: 1 switched on from the last 24 hours, nobody newly stuck" in lines
 
 
 @pytest.mark.parametrize("github,mark,words", [
@@ -130,6 +130,9 @@ def test_somebody_who_asked_to_start_and_isnt_on(db, server, uid):
     u.status, u.wa_step, u.last_active_at = UserStatus.pending, "confirm", NOW - timedelta(minutes=20)
     db.commit()
     assert "✗ Sign-ups: 1 person asked to start and aren't on. …0123 · Elm Road, E8" in said(db)
+    u.last_active_at = NOW - timedelta(hours=5)  # known about: it mustn't make every check look bad
+    db.commit()
+    assert "· Stuck since before, on the board: …0123 · Elm Road, E8" in said(db) and said(db)[0] == "All good."
 
 
 def test_a_backup_that_stopped(db, server):

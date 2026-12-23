@@ -29,6 +29,7 @@ BEAT = "worker_beat"  # ChangeLog kind, one row: when the worker last ran, and w
 QUIET_FOR = timedelta(minutes=3)  # it writes every minute
 GOING_LIVE = timedelta(minutes=20)  # tests and a rebuild take about 8
 OVERDUE = timedelta(minutes=5)  # reminders go every minute
+JUST_NOW = timedelta(hours=3)  # stuck for longer is on the board already, and would hide what a merge broke
 MOVES = Path(__file__).resolve().parents[2] / ".git/logs/HEAD"  # copied into the image (.dockerignore)
 GITHUB = "https://api.github.com/repos/adnan-atl/binbot/compare/{}...main"
 # Every service in deploy/docker-compose.prod.yml but caddy, which the site check goes through. The worker
@@ -177,13 +178,17 @@ def delivery(db: Session, now: datetime) -> Line:
 
 
 def joining(db: Session, now: datetime) -> list[Line]:
-    stuck = jobs.not_started(db, now)
+    stuck, recent = jobs.not_started(db, now), now - JUST_NOW
+    fresh = [u for u in stuck if (u.last_active_at if u.last_active_at.tzinfo else u.last_active_at.replace(tzinfo=UTC)) > recent]
+    before = [u for u in stuck if u not in fresh]
     new = db.scalars(select(User).where(User.created_at > now - timedelta(days=1), User.phone_e164.is_not(None),
                                         User.status == UserStatus.active).order_by(User.created_at)).all()
     booked = set(db.scalars(select(Reminder.user_id).where(Reminder.status == ReminderStatus.scheduled)))
     without = [u for u in new if u.id not in booked]
-    out = [(BAD, f"Sign-ups: {jobs._n(len(stuck), 'person', 'people')} asked to start and aren't on. {_names(stuck)}")
-           if stuck else (GOOD, f"Sign-ups: {len(new)} switched on from the last 24 hours, nobody stuck")]
+    out = [(BAD, f"Sign-ups: {jobs._n(len(fresh), 'person', 'people')} asked to start and aren't on. {_names(fresh)}")
+           if fresh else (GOOD, f"Sign-ups: {len(new)} switched on from the last 24 hours, nobody newly stuck")]
+    if before:
+        out.append((NOTE, f"Stuck since before, on the board: {_names(before)}"))
     if without:
         out.append((NOTE, f"On, with nothing booked yet: {_names(without)}"))
     return out

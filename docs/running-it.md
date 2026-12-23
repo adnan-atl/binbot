@@ -101,13 +101,13 @@ task. Without it, 2 and 3 still work, and Claude sees the message at its next lo
 
 ## After a merge
 
-`ops health`, about 10 minutes later. One command, about a second, and it only reads. The first line is the
+`ops health`, about 10 minutes later. One command, a few seconds, and it only reads. The first line is the
 answer: "All good.", or how many things need a look. Then a line each (`app/services/health.py`):
 
 - which version is live, and whether that's everything merged. "Still going live" means ask again in a few minutes
 - every part of the server running, the worker on the same version, and the site answering
 - the last hour's reminders gone, none late, nothing refused by WhatsApp, and none missing in the next two days
-- nobody who asked to start left waiting
+- nobody left waiting who asked to start in the last three hours. Longer than that is on the board already
 
 ✗ needs a look, ? couldn't be told yet, · is only worth knowing.
 
