@@ -10,11 +10,12 @@ from app.adapters.base import RawCollection
 from app.models import BinCategory, ChangeLog, CollectionEvent, Outbox, Reminder, Snapshot, User, UserBinSetting
 from app.services import holidays, put_right, schedule
 from app.services.reminders import top_up_reminders
-from app.services.xmas_check import OK, SO_FAR, Bin, check
+from app.services.xmas_check import DIFFERS, OK, SO_FAR, Bin, check
 from tests.test_lists_by_page import GSS, PAGE, _d, _page
 from tests.test_xmas_check import HOMES, TODAY, _bins
 
-HAMMERSMITH, WESTMINSTER, ROCHFORD, CHICHESTER, CORNWALL = "E09000013", "E09000033", "E07000075", "E07000225", "E06000052"
+HAMMERSMITH, WESTMINSTER, ROCHFORD, CHICHESTER, CORNWALL, CHELTENHAM = (
+    "E09000013", "E09000033", "E07000075", "E07000225", "E06000052", "E07000078")
 EVE = date(2026, 12, 23)
 
 
@@ -52,6 +53,18 @@ def test_rochford_says_its_lookup_has_the_changes_in_and_it_doesnt():
     # Once it does have them in, nothing moves twice. Friday's go on Monday 28 Dec, and Monday's on the 29th
     assert _days(ROCHFORD, "1228 0104 0109 0115", bin="Food Waste") == "1228 0104 0109 0115"
     assert _days(ROCHFORD, "0102 0114 0128") == "0102 0114 0128"
+
+
+def test_cheltenham_counts_garden_waste_in_fortnights_through_its_break():
+    """None from 19 Dec to 17 Jan, and its lookup had Thu 7 Jan. Its other bins come with the changes in."""
+    assert _days(CHELTENHAM, "1223 0107 0121 0204", bin="Garden Waste Bin") == "0121 0204"
+    assert _days(CHELTENHAM, "1223 0107 0121", bin="Refuse Bin") == "1223 0107 0121"
+    assert _days(CHELTENHAM, "1231 0107 0114", _d("1228"), bin="Food Waste Bin") == "1231 0107 0114"
+    assert _days(CHELTENHAM, "0102 0115 0129", bin="Recycling Bin") == "0102 0115 0129"
+    garden = Bin("Garden Waste Bin", "garden", {_d(x) for x in "1223 0107 0121 0204 0218".split()})
+    assert check([garden], CHELTENHAM, EVE).state == DIFFERS
+    garden.dates.discard(_d("0107"))
+    assert check([garden], CHELTENHAM, EVE).state == OK
 
 
 def test_any_home_still_down_for_christmas_day_gets_what_its_councils_page_says():
@@ -147,6 +160,33 @@ def test_a_stored_calendar_is_put_right_once_and_its_reminder_follows(client, db
     assert not [o for o in db.scalars(select(Outbox)) if o.kind == "change"]
     [row] = db.scalars(select(ChangeLog).where(ChangeLog.kind == schedule.LEFT_OUT))
     assert row.diff["moved"][0]["from"] == shut.isoformat() and row.diff["moved"][0]["to"] == to.isoformat()
+
+
+def test_a_garden_bin_booked_in_the_middle_of_its_break_comes_off_and_the_rest_stay(client, db, monkeypatch):
+    """Cheltenham: general waste and garden waste both booked for Thu 7 Jan. Nobody is messaged about it."""
+    today = date.today()
+    before, stopped, back = (today + timedelta(days=n) for n in (-14, 14, 28))
+    _page(monkeypatch, {**PAGE, "moves": {}, "lookup": ["garden"], "categories": {
+        "garden": {"paused": [today.isoformat(), (stopped + timedelta(days=5)).isoformat()]}}})
+    u, key, snap = _home(client, db, [before, stopped, back])
+    bt = schedule.get_or_create_bin_type(db, u.property.council, "Garden Waste Bin")
+    for d in (before, stopped, back):
+        db.add(CollectionEvent(round_key=key, bin_type_id=bt.id, date=d, snapshot_id=snap.id))
+    db.add(UserBinSetting(user_id=u.id, bin_type_id=bt.id, label="Garden Waste Bin", category=BinCategory.garden, enabled=True))
+    db.commit()
+    top_up_reminders(db)
+
+    def booked():
+        db.expire_all()
+        return {r.collection_date: sorted(b["label"] for b in r.bins)
+                for r in db.scalars(select(Reminder).where(Reminder.user_id == u.id)) if r.collection_date in (stopped, back)}
+
+    both = ["Black bin", "Garden Waste Bin"]
+    assert booked() == {stopped: both, back: both}
+    assert put_right.put_changes_in(db) == 1 and put_right.put_changes_in(db) == 0
+    top_up_reminders(db)
+    assert booked() == {stopped: ["Black bin"], back: both}
+    assert not [o for o in db.scalars(select(Outbox)) if o.kind == "change"]
 
 
 def test_a_stored_day_that_has_moved_already_stays_where_it_is(client, db, monkeypatch):
