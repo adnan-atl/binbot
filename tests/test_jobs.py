@@ -159,6 +159,11 @@ def test_sync_opens_whats_wrong_now_and_closes_the_rest(db):
     ("DacorumBoroughCouncil: TimeoutException: Message: \nStacktrace:\n#0 0x60fda7cd81a2", "its site didn't answer in time"),
     ("403 Client Error: Forbidden for url: https://webforms.rochdale.gov.uk", "its site refuses our server"),
     ("SSLError: certificate verify failed", "its site has a broken security certificate"),
+    ("SSLError: HTTPSConnectionPool(host='x.gov.uk', port=443): Max retries exceeded with url: /authapi (Caused by "
+     "SSLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1011)')))",
+     "its site is turning every connection away, so it's probably offline"),
+    ("WebDriverException: Message: unknown error: net::ERR_SSL_VERSION_OR_CIPHER_MISMATCH",
+     "its site is turning every connection away, so it's probably offline"),
     ("Max retries exceeded: NameResolutionError", "its site is down"),
     ("UPRN 100 not found", "it couldn't find that address"), (None, "it gave an answer we couldn't read"),
 ])

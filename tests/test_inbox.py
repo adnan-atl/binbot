@@ -289,9 +289,23 @@ def test_sign_up_card_says_how_the_checker_went():
     def card(secs, source):
         u = N(property=N(council=N(name="Glasgow City")), lookup_seconds=secs, lookup_source=source)
         return signup_card(Q(), u, "website").split("\n")[1]
-    assert card(12.4, "manual") == "Glasgow City · checker failed after 12s, bins added by hand"
+    assert card(12.4, "manual") == "Glasgow City · checker failed after 12s, no bin days yet"
     assert card(0.3, "neighbours") == "Glasgow City · instant (a neighbour's calendar)"
     assert card(34.6, "council") == "Glasgow City · checker took 35s"
+
+
+def test_sign_up_card_only_says_bins_were_added_when_they_were(client, db, slack):
+    # 23 Dec 2026: three people joined while their council was offline, added nothing, and Slack said they had
+    from app.models import User, UserBinSetting
+    from app.services.inbox import signup_card
+    u = User(referral_code="nobins", lookup_seconds=0.2, lookup_source="manual")
+    db.add(u)
+    db.commit()
+    assert signup_card(db, u, "website").endswith("checker failed after 0s, no bin days yet")
+    db.add(UserBinSetting(user_id=u.id, label="Garden", category="garden",
+                          override_rule={"days": ["TUE"], "frequency": "weekly"}))
+    db.commit()
+    assert signup_card(db, u, "website").endswith("checker failed after 0s, bins added by hand")
 
 
 def test_sign_up_card_flags_bins_changed_by_hand(client, db, slack, monkeypatch):

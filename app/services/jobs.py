@@ -134,6 +134,9 @@ def sync(db: Session, kind: str, found: dict[str, dict]) -> None:
 _PLAIN = (  # what a scraper says -> what it means
     (("dates have all passed",), "every date it gives has passed"),
     (("403", "forbidden", "blocked", "blocks", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
+    # Refused before any certificate is shown. 22 Dec 2026: the supplier behind 32 councils' forms went offline
+    (("handshake_failure", "handshake failure", "err_ssl_version_or_cipher_mismatch"),
+     "its site is turning every connection away, so it's probably offline"),
     (("ssl", "certificate"), "its site has a broken security certificate"),
     (("timeout", "timed out", "took too long"), "its site didn't answer in time"),
     (("connection", "resol", "max retries", "unreachable", "502", "503", "504", "500", "server error"), "its site is down"),

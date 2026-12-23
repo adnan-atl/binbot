@@ -240,14 +240,18 @@ def signup_card(db: Session, user: User, via: str) -> str:
     lines = [f":tada: New sign-up! That's {total} on {get_settings().brand_name}."]
     council = user.property.council.name if user.property and user.property.council else ""
     secs, source = user.lookup_seconds, user.lookup_source
+    from app.models import UserBinSetting
+
+    has_bins = bool(getattr(user, "id", None) and db.scalar(
+        select(func.count()).select_from(UserBinSetting).where(UserBinSetting.user_id == user.id)))
     wait = ("" if secs is None else
-            f"checker failed after {secs:.0f}s, bins added by hand" if source == "manual" else
+            f"checker failed after {secs:.0f}s, " + ("bins added by hand" if has_bins else "no bin days yet")
+            if source == "manual" else
             f"instant (a neighbour's calendar)" if source == "neighbours" and secs < 2 else
             f"checker took {secs:.0f}s")
     # What they did by hand, most worth a look first: a bin the council didn't list, a day
     # they changed (they disagree with the council), or only how often (the council publishes
     # just the next date, so every resident there is asked: routine).
-    from app.models import UserBinSetting
     from app.services.schedule import follows_council_days
 
     added = changed = often = 0
