@@ -19,7 +19,7 @@ def pick(homes: list[dict], uprn: str | None, house: str | None) -> dict | None:
     for home in homes:
         if uprn and str(home.get("uprn") or "").lstrip("0") == uprn.lstrip("0"):
             return home
-    starts = re.compile(rf"{re.escape(house.strip())}(?![\w-])", re.I) if (house or "").strip() else None
+    starts = re.compile(rf"{re.escape(house.strip())}(?![\w-])", re.IGNORECASE) if (house or "").strip() else None
     found = [h for h in homes if starts and starts.match(h.get("name") or "")]
     return found[0] if len(found) == 1 else None
 
