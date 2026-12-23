@@ -1,3 +1,4 @@
+import hmac
 import html
 import json
 import logging
@@ -15,6 +16,8 @@ from app.api.routes import router as api_router
 from app.api.webhooks import router as webhook_router
 from app import seo
 from app.core.config import get_settings
+from app.core.guard import allowlisted, client_ip
+from app.services import homepage_test
 
 logging.basicConfig(level=logging.INFO)
 # httpx logs every request URL at INFO, query string included, and some providers take the API
@@ -50,7 +53,7 @@ PREVIEW_TAGS = """<meta name="description" content="{desc}">
                 "collection. Works with 300+ UK councils.")
 
 
-def render_index(page: Path | None = None) -> str:
+def render_index(page: Path | None = None, home_test: str | None = None) -> str:
     """The page with the brand and links filled in. Read on every request, so edits to web/
     (mounted into the container) show on refresh. {{BRAND}}, {{PARENT_NAME}}, {{PARENT_URL}},
     {{PRIVACY_URL}}, {{TERMS_URL}}, {{PUBLIC_URL}} and {{WA_HI_LINK}} are for HTML text and attributes; {{BRAND_JSON}} is a JS
@@ -66,6 +69,8 @@ def render_index(page: Path | None = None) -> str:
     # (oat and og; each tags its events with design). null = off.
     ph = {"key": s.posthog_key, "host": s.posthog_web_host,
           "ui": s.posthog_host.replace(".i.posthog.com", ".posthog.com")} if s.posthog_key else None
+    # Which side of the home page test this visitor is on (services/homepage_test.py). null = not in it.
+    page = page.replace("{{HOME_TEST_JSON}}", json.dumps(home_test))
     page = page.replace("{{POSTHOG_JSON}}", json.dumps(ph).replace("<", "\\u003c"))
     from app.services.reminders import start_link
 
@@ -91,9 +96,15 @@ if WEB.exists():
     def index(request: Request):
         path = request.url.path if request.url.path in seo.PAGES else "/"
         home = _home_page()
+        side = None
+        if request.method == "GET" and get_settings().home_design == homepage_test.USUAL:
+            ip = client_ip(request)
+            side = homepage_test.page_for(ip, request.headers.get("user-agent", ""), ours=allowlisted(ip))
+        if side == homepage_test.TRY:
+            home = WEB / "designs" / f"{homepage_test.TRY}.html"
         # Off the public address (the server's IP, a test copy) the page stays out of search.
         headers = {} if seo.is_canonical_host(request.url.hostname) else {"X-Robots-Tag": "noindex"}
-        return HTMLResponse(seo.apply(render_index(home), path, seo.lastmod_iso(home)), headers=headers)
+        return HTMLResponse(seo.apply(render_index(home, side), path, seo.lastmod_iso(home)), headers=headers)
 
     def _home_page() -> Path:
         """The page the public site serves: a design in web/designs (HOME_DESIGN), else index.html."""
@@ -160,6 +171,16 @@ if WEB.exists():
             raise HTTPException(404, "No such design")
         # previews of the same site: never indexed, so they can't compete with the real pages
         return HTMLResponse(render_index(page), headers={"X-Robots-Tag": "noindex, nofollow"})
+
+    @app.get("/check/{token}", include_in_schema=False)
+    def homepage_test_results(token: str):
+        """The home page test's numbers, for whoever has the link. Anything else is a plain 404."""
+        right = homepage_test.token()
+        page = homepage_test.results_page() if right and hmac.compare_digest(token.encode(), right.encode()) else None
+        if page is None:
+            raise HTTPException(404, "Not Found")
+        return HTMLResponse(page, headers={"X-Robots-Tag": "noindex, nofollow, noarchive",
+                                           "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
     HOSTED = Path(__file__).resolve().parent.parent / "hosted"
 

@@ -42,6 +42,10 @@ report has a "Button test" line: visits → reached the postcode step → switch
 Every server event carries `source: server`, `council` and
 `referred` (joined from someone's link).
 
+A visitor in a home page test (`app/services/homepage_test.py`) also carries `home_test`: `og` or `oat`,
+and `signup_home_test` on the person. Its numbers are on a private page and never in the nightly
+report, which counts all of them as binjamin.uk. `app/tools/homepage_test.py` starts and stops one.
+
 ### Website: visit and sign-up funnel
 
 | Event | When | Properties |
