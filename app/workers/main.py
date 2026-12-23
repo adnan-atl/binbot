@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import backups, daily_report, jobs, put_right, signup, xmas_lists
+from app.services import backups, daily_report, geo, jobs, put_right, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -47,6 +47,7 @@ def main():
     from app.services import ask
 
     init_errors("worker")
+    geo.ASKED_BY = "worker"
     sched = BlockingScheduler(timezone="Europe/London")
     sched.add_job(_with_db(monitor.dispatch), "interval", minutes=1, id="dispatch")
     sched.add_job(_with_db(refresh_then_book), "interval", hours=1, id="refresh",

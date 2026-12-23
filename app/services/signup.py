@@ -30,8 +30,8 @@ from app.models import (
 )
 from app.services.normalize import describe_rule, display_label, is_daily
 from app.services.reminders import credit_referral, rebuild_reminders
-from app.services.schedule import (council_is_quick, lapsed_bins, own_bins, refresh_round,
-                                   resolve_property, round_has_calendar, schedule_for,
+from app.services.schedule import (NO_LOOKUP, council_is_quick, exact_home, lapsed_bins, own_bins,
+                                   refresh_round, resolve_property, round_has_calendar, schedule_for,
                                    resident_dates)
 from app.services.verify import rescue_round, verify_round
 
@@ -129,10 +129,11 @@ def start_signup(db: Session, postcode: str, uprn: str | None = None,
         from app.services import prefetch
 
         prefetch.start(prop.id)
-    if not shared and (error or secs > SLOW_LOOKUP_SECONDS):
+    missing = council.status == CouncilStatus.unsupported and council.gss_code not in BLOCKED
+    if not shared and (error or missing or secs > SLOW_LOOKUP_SECONDS):
         from app.services import inbox  # Slack: we look into it
 
-        inbox.alert_slow_lookup(prop, secs, source, error)
+        inbox.alert_slow_lookup(prop, secs, source, error or (NO_LOOKUP if missing else None))
     return StartResult(user=user, prop=prop, source=source if not error else "manual",
                        error=error, shared=shared)
 
@@ -424,6 +425,7 @@ def chase_calendars(db: Session) -> dict:
             asked.add(prop.round_key)
             stats["asked"] += 1
             try:
+                prop = user.property = exact_home(db, prop)
                 res = refresh_round(db, prop, source="council")
                 if res.error and not unreachable(res.error):
                     rescue_round(db, prop, wide=True)

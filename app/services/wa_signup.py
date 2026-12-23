@@ -261,7 +261,7 @@ def _on_postcode(db: Session, user: User, t: str) -> Reply:
         return Reply(TOO_MANY.format(site=_site()))
     try:
         info = geo.lookup_postcode(pc)
-        hits = geo.lookup_addresses(pc)
+        hits = geo.lookup_addresses(pc, asker=user.phone_e164 or user.id)
     except geo.BadPostcode:
         return Reply(BAD_POSTCODE)
     except Exception:

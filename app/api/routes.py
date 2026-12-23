@@ -108,7 +108,8 @@ def postcode_lookup(postcode: str, request: Request, addresses: bool = False,
         needs_uprn=bool(spec and spec.needs_uprn),
         round_known=known,
         neighbours=nearby,
-        addresses=[S.AddressOut(**a.__dict__) for a in geo.lookup_addresses(info.postcode)]
+        addresses=[S.AddressOut(**a.__dict__) for a in geo.lookup_addresses(  # the pass is one sign-up's own
+            info.postcode, asker=request.headers.get("X-Human-Pass") or client_ip(request))]
         if addresses else [],
     )
 
