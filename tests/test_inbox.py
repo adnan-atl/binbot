@@ -269,6 +269,8 @@ def test_unreachable_spots_sites_that_dont_answer():
     from app.adapters.base import unreachable
     assert unreachable("glasgow.gov.uk: The read operation timed out")
     assert unreachable("X: timed out after 90s") and unreachable("403 Forbidden")
+    assert unreachable("SSLError: Max retries exceeded (Caused by SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] handshake failure'))")
+    assert not unreachable("SSLError: certificate verify failed: unable to get local issuer certificate")  # another scraper may cope
     assert not unreachable("adapter returned no collections") and not unreachable(None)
 
 
@@ -289,7 +291,7 @@ def test_sign_up_card_says_how_the_checker_went():
     def card(secs, source):
         u = N(property=N(council=N(name="Glasgow City")), lookup_seconds=secs, lookup_source=source)
         return signup_card(Q(), u, "website").split("\n")[1]
-    assert card(12.4, "manual") == "Glasgow City · checker failed after 12s, bins added by hand"
+    assert card(12.4, "manual") == "Glasgow City · their council isn't answering, so their days come later"
     assert card(0.3, "neighbours") == "Glasgow City · instant (a neighbour's calendar)"
     assert card(34.6, "council") == "Glasgow City · checker took 35s"
 
@@ -303,6 +305,9 @@ def test_sign_up_card_flags_bins_changed_by_hand(client, db, slack, monkeypatch)
                           override_rule={"days": ["TUE"], "frequency": "weekly"}))
     db.commit()
     assert "1 bin added by hand" in signup_card(db, db.get(User, uid), "website")
+    db.get(User, uid).lookup_source = "manual"
+    assert "checker failed after" in signup_card(db, db.get(User, uid), "website")
+    db.get(User, uid).lookup_source = "council"
     # Only "how often" on a council bin (same day as the council's) is routine, and says so;
     # a different day is a disagreement.
     theirs = db.scalars(select(UserBinSetting).where(UserBinSetting.user_id == uid,

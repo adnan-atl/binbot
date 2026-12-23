@@ -392,6 +392,14 @@ def waiting_for_calendar(db: Session, user: User) -> bool:
     return not db.scalar(select(UserBinSetting.id).where(UserBinSetting.user_id == user.id).limit(1))
 
 
+def chat_open(user: User) -> bool:
+    """WhatsApp takes our own words for a day after somebody last wrote to us, then only its templates."""
+    at = user.last_inbound_at
+    if at is None:
+        return True  # not recorded: worth a try
+    return datetime.now(timezone.utc) - (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) < timedelta(hours=24)
+
+
 def chase_calendars(db: Session) -> dict:
     """Every few minutes: for each resident still waiting (waiting_for_calendar), ask their
     council again (or take a neighbour's calendar when only their address fails). The moment
@@ -441,7 +449,8 @@ def chase_calendars(db: Session) -> dict:
         seed_settings(db, user, prop)
         rebuild_reminders(db, user)
         db.flush()
-        send_message(db, user.phone_e164, calendar_ready_text(db, user), kind="calendar_ready")
+        if chat_open(user):  # after that WhatsApp won't take it, and their first reminder tells them
+            send_message(db, user.phone_e164, calendar_ready_text(db, user), kind="calendar_ready")
         db.commit()
         stats["ready"] += 1
     if stats["ready"]:

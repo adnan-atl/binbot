@@ -134,6 +134,7 @@ def sync(db: Session, kind: str, found: dict[str, dict]) -> None:
 _PLAIN = (  # what a scraper says -> what it means
     (("dates have all passed",), "every date it gives has passed"),
     (("403", "forbidden", "blocked", "blocks", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
+    (("handshake",), "its site is down"),
     (("ssl", "certificate"), "its site has a broken security certificate"),
     (("timeout", "timed out", "took too long"), "its site didn't answer in time"),
     (("connection", "resol", "max retries", "unreachable", "502", "503", "504", "500", "server error"), "its site is down"),
@@ -147,11 +148,29 @@ def plain(error: str | None) -> str:
     return next((say for needles, say in _PLAIN if any(n in e for n in needles)), "it gave an answer we couldn't read")
 
 
+# About 36 of the lookups are one supplier's online forms, each on its council's own address: when it goes
+# down they all do (Granicus, for days from 22 Dec 2026). That's one job, and nobody here can mend it.
+_GRANICUS = re.compile(r"authapi/|apibroker|achieveforms|achieveservice", re.I)
+
+
 def lookup_failed(db: Session, council: Council, district: str, error: str) -> None:
+    from app.adapters.base import unreachable
+    from app.adapters.registry import candidates
     from app.services.schedule import NO_LOOKUP
 
     if NO_ADDRESS in error and open_jobs(db, "addresses"):
         return  # with no address search there's nothing to ask them with, and that's a job already
+    urls = " ".join(s.url for s in candidates(council.gss_code, council.name))
+    if unreachable(error) and _GRANICUS.search(f"{error} {urls}"):
+        key = "lookup:granicus"
+        known = next((r.diff.get("councils") or {} for r in open_jobs(db, "lookup") if r.scope_id == key), {})
+        councils = dict(sorted({**known, council.gss_code: council.name}.items(), key=lambda c: c[1]))
+        raise_job(db, key, "Granicus is down, and councils' lookups with it",
+                  [f"{', '.join(councils.values())} so far. It runs the online forms of about 36 councils, so there's nothing "
+                   "to mend here. People there are switched on, told their days will follow, and we keep asking."],
+                  who=[district], councils=councils, raw=error[:300])
+        settle(db, f"lookup:{council.gss_code}", "it's the supplier")
+        return
     title, said = "lookups are failing", f"Last one: {plain(error)}"
     if NO_LOOKUP in error:
         title, said = "we have no lookup for it", "Nobody has built one"
@@ -164,9 +183,10 @@ def lookups_mended(db: Session) -> None:
     """A council that has answered since it last failed, with nothing failing for a while."""
     for r in open_jobs(db, "lookup"):
         last = _at(r.diff["last"])
-        council = db.scalar(select(Council).where(Council.gss_code == r.scope_id.split(":", 1)[1]))
-        if council is not None and _now() - last > STILL_FAILING and db.scalar(select(Snapshot.id).where(
-                Snapshot.council_id == council.id, Snapshot.ok.is_(True), Snapshot.source.in_(("council", "prefetch")),
+        ids = db.scalars(select(Council.id).where(Council.gss_code.in_(
+            list(r.diff.get("councils") or [r.scope_id.split(":", 1)[1]])))).all()
+        if ids and _now() - last > STILL_FAILING and db.scalar(select(Snapshot.id).where(
+                Snapshot.council_id.in_(ids), Snapshot.ok.is_(True), Snapshot.source.in_(("council", "prefetch")),
                 Snapshot.fetched_at > last).limit(1)):
             settle(db, r.scope_id, "it's answering again")
 
