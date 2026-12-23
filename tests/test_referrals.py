@@ -1,6 +1,6 @@
 """Referrals count when the friend's reminders go on, and the referrer hears about them on their
 next reminder (batched), never in a message of its own."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -202,8 +202,31 @@ def test_share_link_counts_people_not_link_previews_and_opens_the_site(client, d
 
 def test_home_page_has_a_link_preview(client):
     page = client.get("/").text
-    assert 'property="og:image" content="http://localhost:8000/static/og.jpg?v=4"' in page
+    assert page.count('property="og:image" content="http://localhost:8000/static/og') == 1
+    assert "{{" not in page.split("</head>")[0].split("<style>")[0]
     assert "free WhatsApp assistant that reminds you which bin" in page
+
+
+def test_the_christmas_link_picture_is_square_for_whatsapp_and_ends_with_the_banner(client, monkeypatch):
+    from app import main
+
+    before, after = main.XMAS_PICTURE_ENDS - timedelta(seconds=1), main.XMAS_PICTURE_ENDS
+    assert "2027-01-11T00:00:00Z" in (main.WEB / "designs" / "oat.html").read_text(encoding="utf-8")
+    assert after == datetime(2027, 1, 11, tzinfo=UTC)
+    facebook = main.link_picture("facebookexternalhit/1.1", before)
+    assert "/static/og-xmas.jpg?v=1" in facebook and 'height" content="630"' in facebook
+    whatsapp = main.link_picture("WhatsApp/2.24.1 A", before)
+    assert "/static/og-xmas-square.jpg?v=1" in whatsapp and 'height" content="1200"' in whatsapp
+    for agent in ("facebookexternalhit/1.1", "WhatsApp/2.24.1 A"):
+        assert "/static/og.jpg?v=4" in main.link_picture(agent, after)
+    for name in ("og.jpg", "og-xmas.jpg", "og-xmas-square.jpg"):  # WhatsApp wants under 600 KB
+        assert client.get(f"/static/{name}").status_code == 200
+        assert (main.WEB / name).stat().st_size < 600_000
+
+    # An invite link leads to the same picture, whichever app fetches it.
+    monkeypatch.setattr(main, "XMAS_PICTURE_ENDS", datetime.now(UTC) + timedelta(days=1))
+    for agent, name in (("WhatsApp/2.24.1 A", "og-xmas-square.jpg"), ("facebookexternalhit/1.1", "og-xmas.jpg")):
+        assert name in client.get("/r/Abcd1234", headers={"user-agent": agent}).text
 
 
 def test_every_home_design_has_the_link_preview_and_answers_head(client, monkeypatch):

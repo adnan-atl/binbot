@@ -3,6 +3,7 @@ import html
 import json
 import logging
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -44,24 +45,45 @@ PREVIEW_TAGS = """<meta name="description" content="{desc}">
 <meta property="og:title" content="{{{{BRAND}}}}: bin day reminders on WhatsApp">
 <meta property="og:description" content="{desc}">
 <meta property="og:url" content="{{{{PUBLIC_URL}}}}/">
-<meta property="og:image" content="{{{{PUBLIC_URL}}}}/static/og.jpg?v=4">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="1200">
-<meta property="og:image:alt" content="{{{{BRAND}}}}, a blue bin with a yellow lid, giving a thumbs up">
-<meta name="twitter:card" content="summary">
+{{{{LINK_PICTURE}}}}
 """.format(desc="A free WhatsApp assistant that reminds you which bin to put out the night before "
                 "collection. Works with 300+ UK councils.")
 
 
-def render_index(page: Path | None = None, home_test: str | None = None) -> str:
+# The Christmas link picture goes when the website's Christmas banner does (the script at the end of
+# web/designs/oat.html), then og.jpg is back by itself.
+XMAS_PICTURE_ENDS = datetime(2027, 1, 11, tzinfo=UTC)
+
+
+def link_picture(agent: str = "", now: datetime | None = None) -> str:
+    """The picture tags for a shared link. Apps keep the picture they first fetched from an address, so a
+    new picture needs a new file name or ?v=. WhatsApp can cut a wide picture down to a small square,
+    which would chop the words, so its fetcher gets a square one."""
+    if (now or datetime.now(UTC)) >= XMAS_PICTURE_ENDS:
+        name, height, card = "og.jpg?v=4", 1200, "summary"
+        alt = "{{BRAND}}, a blue bin with a yellow lid, giving a thumbs up"
+    else:
+        square = "whatsapp/" in agent.lower()
+        name, height = ("og-xmas-square.jpg?v=1", 1200) if square else ("og-xmas.jpg?v=1", 630)
+        card = "summary_large_image"
+        alt = "Don't miss your Christmas bin collection. {{BRAND}}.uk. Three wheelie bins in the snow, with holly."
+    return f"""<meta property="og:image" content="{{{{PUBLIC_URL}}}}/static/{name}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="{height}">
+<meta property="og:image:alt" content="{alt}">
+<meta name="twitter:card" content="{card}">"""
+
+
+def render_index(page: Path | None = None, home_test: str | None = None, agent: str = "") -> str:
     """The page with the brand and links filled in. Read on every request, so edits to web/
     (mounted into the container) show on refresh. {{BRAND}}, {{PARENT_NAME}}, {{PARENT_URL}},
     {{PRIVACY_URL}}, {{TERMS_URL}}, {{PUBLIC_URL}} and {{WA_HI_LINK}} are for HTML text and attributes; {{BRAND_JSON}} is a JS
     string literal, safe inside <script>."""
     s = get_settings()
     page = (page or WEB / "index.html").read_text(encoding="utf-8")
-    if 'property="og:image"' not in page:  # every design gets the link preview (WhatsApp etc.)
+    if "{{LINK_PICTURE}}" not in page:  # every design gets the link preview (WhatsApp etc.)
         page = re.sub(r"(</title>\n?)", lambda m: m.group(1) + PREVIEW_TAGS, page, count=1)
+    page = page.replace("{{LINK_PICTURE}}", link_picture(agent))
     brand_json = json.dumps(s.brand_name).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     page = page.replace("{{BRAND_JSON}}", brand_json)
     page = page.replace("{{TURNSTILE_SITE_KEY_JSON}}", json.dumps(s.turnstile_site_key).replace("<", "\\u003c"))
@@ -97,14 +119,15 @@ if WEB.exists():
         path = request.url.path if request.url.path in seo.PAGES else "/"
         home = _home_page()
         side = None
+        agent = request.headers.get("user-agent", "")
         if request.method == "GET" and get_settings().home_design == homepage_test.USUAL:
             ip = client_ip(request)
-            side = homepage_test.page_for(ip, request.headers.get("user-agent", ""), ours=allowlisted(ip))
+            side = homepage_test.page_for(ip, agent, ours=allowlisted(ip))
         if side == homepage_test.TRY:
             home = WEB / "designs" / f"{homepage_test.TRY}.html"
         # Off the public address (the server's IP, a test copy) the page stays out of search.
         headers = {} if seo.is_canonical_host(request.url.hostname) else {"X-Robots-Tag": "noindex"}
-        return HTMLResponse(seo.apply(render_index(home, side), path, seo.lastmod_iso(home)), headers=headers)
+        return HTMLResponse(seo.apply(render_index(home, side, agent), path, seo.lastmod_iso(home)), headers=headers)
 
     def _home_page() -> Path:
         """The page the public site serves: a design in web/designs (HOME_DESIGN), else index.html."""
