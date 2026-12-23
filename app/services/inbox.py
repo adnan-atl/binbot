@@ -241,6 +241,7 @@ def signup_card(db: Session, user: User, via: str) -> str:
     council = user.property.council.name if user.property and user.property.council else ""
     secs, source = user.lookup_seconds, user.lookup_source
     wait = ("" if secs is None else
+            "their council isn't answering, so their days come later" if source == "manual" and not getattr(user, "bin_settings", 0) else
             f"checker failed after {secs:.0f}s, bins added by hand" if source == "manual" else
             f"instant (a neighbour's calendar)" if source == "neighbours" and secs < 2 else
             f"checker took {secs:.0f}s")
