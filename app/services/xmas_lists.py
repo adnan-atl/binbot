@@ -475,7 +475,7 @@ def release(db: Session, now: datetime | None = None) -> dict:
 def second_look(db: Session, now: datetime | None = None) -> int:
     """After a deploy: whoever joined in the last day and got no list, because we couldn't check it
     then or it was waiting for a tick, is held like anyone else, so a page or a fix that came with
-    the deploy reaches them too."""
+    the deploy reaches them too. So does whoever's days came too late for their welcome (days_at_last)."""
     now, again = now or datetime.now(timezone.utc), 0
     if not get_settings().lists_by_page:
         return 0
@@ -489,6 +489,11 @@ def second_look(db: Session, now: datetime | None = None) -> int:
             continue  # they typed their own days: nothing to check them against
         row.diff = {**row.diff, "list": "held", "looked": now.isoformat()}
         again += 1
+    for user in db.scalars(select(User).where(User.status == UserStatus.active, User.phone_e164.is_not(None),
+                                              User.created_at >= now - timedelta(hours=23))).all():
+        if user.bin_settings and row_for(db, user) is None:  # their days came later, and this never did
+            days_at_last(db, user)
+            again += row_for(db, user) is not None
     db.commit()
     return again
 
@@ -529,6 +534,17 @@ def end_welcome(db: Session, user: User, phone: str) -> None:
             _in_background(_street_draft, user.id)
     except Exception:
         log.exception("Christmas list failed")
+
+
+def days_at_last(db: Session, user: User) -> None:
+    """Their days came after the welcome: the council answered, or they told us. What follows a welcome
+    follows this instead, once: there was nothing to say it about before. (23 Dec 2026: nobody whose council
+    was down got their road's list, or was asked about family.)"""
+    from app.services.signup import chat_open
+
+    joined = user.created_at
+    if user.status == UserStatus.active and joined and joined.date() >= FROM and chat_open(user):
+        end_welcome(db, user, user.phone_e164)
 
 
 def offer_family(db: Session, user: User) -> None:
@@ -754,17 +770,19 @@ def _offered(db: Session, user: User) -> bool:
 
 
 def handle(db: Session, user: User, phone: str, text: str) -> str | None:
-    """Their answer to the family line: a postcode, or a yes. None when it's anything else (their
-    own postcode, or a house move, which is a different question)."""
+    """Their answer to the family line: a postcode, a yes, or "can you add my mum's bins too?". None when
+    it's anything else (their own postcode, or a house move, which is a different question)."""
     from app.services import inbox
+    from app.services.own_days import FAMILYS
 
     t = re.sub(r"[\s.!]+$", "", (text or "").strip())
     found = list(dict.fromkeys(" ".join(m.upper().split()) for m in _PC_RE.findall(t)))
-    if not (found or _YES_RE.fullmatch(t)) or not inbox.enabled() or not _offered(db, user):
+    asks = bool(FAMILYS.search(t))
+    if not (found or asks or _YES_RE.fullmatch(t)) or not inbox.enabled() or not _offered(db, user):
         return None
     if not found:
         last = db.scalar(select(Outbox).where(Outbox.to_phone == phone).order_by(Outbox.created_at.desc()))
-        if last is None or last.kind != FAMILY_KIND:
+        if not asks and (last is None or last.kind != FAMILY_KIND):
             return None  # yes to something else
         send_reply(db, phone, ASK_POSTCODE, kind="reply")
         db.commit()
