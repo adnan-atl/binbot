@@ -159,11 +159,6 @@ def test_sync_opens_whats_wrong_now_and_closes_the_rest(db):
     ("DacorumBoroughCouncil: TimeoutException: Message: \nStacktrace:\n#0 0x60fda7cd81a2", "its site didn't answer in time"),
     ("403 Client Error: Forbidden for url: https://webforms.rochdale.gov.uk", "its site refuses our server"),
     ("SSLError: certificate verify failed", "its site has a broken security certificate"),
-    ("SSLError: HTTPSConnectionPool(host='x.gov.uk', port=443): Max retries exceeded with url: /authapi (Caused by "
-     "SSLError(SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1011)')))",
-     "its site is turning every connection away, so it's probably offline"),
-    ("WebDriverException: Message: unknown error: net::ERR_SSL_VERSION_OR_CIPHER_MISMATCH",
-     "its site is turning every connection away, so it's probably offline"),
     ("Max retries exceeded: NameResolutionError", "its site is down"),
     ("UPRN 100 not found", "it couldn't find that address"), (None, "it gave an answer we couldn't read"),
 ])
@@ -185,6 +180,32 @@ def test_a_lookup_is_mended_once_its_answered_and_stopped_failing(client, db):
     db.commit()
     jobs.lookups_mended(db)
     assert jobs.open_jobs(db) == []
+
+
+DOWN = {"E07000042": ("Mid Devon", "MidDevonCouncil: SSLError: HTTPSConnectionPool(host='my.middevon.gov.uk', port=443): Max "
+                      "retries exceeded with url: /authapi/isauthenticated?uri=x (Caused by SSLError(SSLError(1, '[SSL: "
+                      "SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1011)')))"),
+        "E09000031": ("Waltham Forest", "portal.walthamforest.gov.uk: ConnectError: [SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls "
+                      "alert handshake failure (_ssl.c:1011)")}
+
+
+def test_one_supplier_down_is_one_job_not_one_a_council(db):
+    from app.services.schedule import get_or_create_council
+
+    got = {g: get_or_create_council(db, g, name) for g, (name, _) in DOWN.items()}
+    jobs.raise_job(db, "lookup:E07000042", "Mid Devon: lookups are failing")
+    for g, (_, error) in DOWN.items():
+        jobs.lookup_failed(db, got[g], "E4", error)
+    [r] = jobs.open_jobs(db)
+    assert r.scope_id == "lookup:granicus" and r.diff["lines"][0].startswith("Mid Devon, Waltham Forest so far.")
+    # one of them refusing a home is its own trouble, supplier or not
+    jobs.lookup_failed(db, got["E07000042"], "EX16", "No bin collections found")
+    assert {r.scope_id for r in jobs.open_jobs(db)} == {"lookup:granicus", "lookup:E07000042"}
+    r.diff = {**r.diff, "last": (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()}
+    db.add(Snapshot(round_key="x", council_id=got["E09000031"].id, content_hash="", raw={}))
+    db.commit()
+    jobs.lookups_mended(db)
+    assert [r.scope_id for r in jobs.open_jobs(db)] == ["lookup:E07000042"]
 
 
 def test_claude_is_woken_for_a_new_job_at_most_every_half_hour(db, monkeypatch):

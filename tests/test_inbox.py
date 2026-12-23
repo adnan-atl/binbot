@@ -269,6 +269,8 @@ def test_unreachable_spots_sites_that_dont_answer():
     from app.adapters.base import unreachable
     assert unreachable("glasgow.gov.uk: The read operation timed out")
     assert unreachable("X: timed out after 90s") and unreachable("403 Forbidden")
+    assert unreachable("SSLError: Max retries exceeded (Caused by SSLError(1, '[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] handshake failure'))")
+    assert not unreachable("SSLError: certificate verify failed: unable to get local issuer certificate")  # another scraper may cope
     assert not unreachable("adapter returned no collections") and not unreachable(None)
 
 
@@ -289,23 +291,25 @@ def test_sign_up_card_says_how_the_checker_went():
     def card(secs, source):
         u = N(property=N(council=N(name="Glasgow City")), lookup_seconds=secs, lookup_source=source)
         return signup_card(Q(), u, "website").split("\n")[1]
-    assert card(12.4, "manual") == "Glasgow City · checker failed after 12s, no bin days yet"
+    assert card(12.4, "manual") == "Glasgow City · their council isn't answering, so their days come later"
     assert card(0.3, "neighbours") == "Glasgow City · instant (a neighbour's calendar)"
     assert card(34.6, "council") == "Glasgow City · checker took 35s"
 
 
-def test_sign_up_card_only_says_bins_were_added_when_they_were(client, db, slack):
-    # 23 Dec 2026: three people joined while their council was offline, added nothing, and Slack said they had
-    from app.models import User, UserBinSetting
+def test_sign_up_card_for_a_council_we_never_ask():
+    # Buckinghamshire, 23 Dec 2026: "checker failed after 0s", when there was no checker to fail
+    from types import SimpleNamespace as N
     from app.services.inbox import signup_card
-    u = User(referral_code="nobins", lookup_seconds=0.2, lookup_source="manual")
-    db.add(u)
-    db.commit()
-    assert signup_card(db, u, "website").endswith("checker failed after 0s, no bin days yet")
-    db.add(UserBinSetting(user_id=u.id, label="Garden", category="garden",
-                          override_rule={"days": ["TUE"], "frequency": "weekly"}))
-    db.commit()
-    assert signup_card(db, u, "website").endswith("checker failed after 0s, bins added by hand")
+
+    class Q:
+        def scalar(self, *a): return 7
+        def scalars(self, *a): return []
+    def card(bins):
+        u = N(property=N(council=N(name="Buckinghamshire", gss_code="E06000060")), lookup_seconds=0.0,
+              lookup_source="manual", bin_settings=bins)
+        return signup_card(Q(), u, "website").split("\n")[1]
+    assert card(["Recycling"]) == "Buckinghamshire · their council doesn't let us look, so they typed their bins in"
+    assert card([]) == "Buckinghamshire · their council doesn't let us look, and they haven't typed any bins in"
 
 
 def test_sign_up_card_flags_bins_changed_by_hand(client, db, slack, monkeypatch):
@@ -317,6 +321,9 @@ def test_sign_up_card_flags_bins_changed_by_hand(client, db, slack, monkeypatch)
                           override_rule={"days": ["TUE"], "frequency": "weekly"}))
     db.commit()
     assert "1 bin added by hand" in signup_card(db, db.get(User, uid), "website")
+    db.get(User, uid).lookup_source = "manual"
+    assert "checker failed after" in signup_card(db, db.get(User, uid), "website")
+    db.get(User, uid).lookup_source = "council"
     # Only "how often" on a council bin (same day as the council's) is routine, and says so;
     # a different day is a disagreement.
     theirs = db.scalars(select(UserBinSetting).where(UserBinSetting.user_id == uid,

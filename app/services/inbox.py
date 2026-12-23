@@ -235,23 +235,25 @@ def signup_card(db: Session, user: User, via: str) -> str:
     """The alert, the running total, their council and how long the checker made them wait."""
     from sqlalchemy import func
 
+    from app.adapters.registry import BLOCKED
+
     total = db.scalar(select(func.count()).select_from(User)
                       .where(User.status == UserStatus.active)) or 0
     lines = [f":tada: New sign-up! That's {total} on {get_settings().brand_name}."]
     council = user.property.council.name if user.property and user.property.council else ""
     secs, source = user.lookup_seconds, user.lookup_source
-    from app.models import UserBinSetting
-
-    has_bins = bool(getattr(user, "id", None) and db.scalar(
-        select(func.count()).select_from(UserBinSetting).where(UserBinSetting.user_id == user.id)))
+    never_asked = source == "manual" and getattr(getattr(user.property, "council", None), "gss_code", None) in BLOCKED
     wait = ("" if secs is None else
-            f"checker failed after {secs:.0f}s, " + ("bins added by hand" if has_bins else "no bin days yet")
-            if source == "manual" else
+            "their council doesn't let us look, " + ("so they typed their bins in" if getattr(user, "bin_settings", 0)
+                                                     else "and they haven't typed any bins in") if never_asked else
+            "their council isn't answering, so their days come later" if source == "manual" and not getattr(user, "bin_settings", 0) else
+            f"checker failed after {secs:.0f}s, bins added by hand" if source == "manual" else
             f"instant (a neighbour's calendar)" if source == "neighbours" and secs < 2 else
             f"checker took {secs:.0f}s")
     # What they did by hand, most worth a look first: a bin the council didn't list, a day
     # they changed (they disagree with the council), or only how often (the council publishes
     # just the next date, so every resident there is asked: routine).
+    from app.models import UserBinSetting
     from app.services.schedule import follows_council_days
 
     added = changed = often = 0
