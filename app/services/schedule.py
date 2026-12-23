@@ -38,7 +38,7 @@ from app.models import (
     now,
 )
 from app.services import checks as checker
-from app.services.holidays import council_moves, has_table, lookup_moves
+from app.services.holidays import CLOSED, council_moves, has_table, lookup_moves, sent_to
 from app.services.profiles import profile_for
 from app.services import geo, sides
 from app.services.normalize import (PURPOSE, categorise, colour_of, colours_text, council_category, council_colour, council_purpose,
@@ -302,7 +302,8 @@ def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today:
     cat = s.category.value
     gss = prop.council.gss_code if prop.council else None
     others, own = moves_shown(db, prop.round_key, cat, today)
-    moves = {**({} if has_table(gss) else others), **council_moves(gss, cat), **own, **(rule.get("moves") or {})}
+    page = council_moves(gss, cat, often=len(rule.get("days") or []) > 1)
+    moves = {**({} if has_table(gss) else others), **page, **own, **(rule.get("moves") or {})}
     dates = expand_rule({**rule, "moves": moves}, today, horizon)
     if s.bin_type_id:
         dates = with_council_dates(db, prop.round_key, s.bin_type_id, rule, dates, today)
@@ -687,6 +688,8 @@ def refresh_round(db: Session, prop: Property, source: str = "council",
         db.commit()
         return RefreshResult(snapshot=snap, changed=False, diff={}, error=str(e))
 
+    if any(i.usual and i.usual.isoformat() in CLOSED for i in items):
+        remember_left_out(db, prop.round_key)
     items = _in_window(items, today)
     homes = COVER_HOMES
     if waiting:
@@ -744,6 +747,16 @@ def _keep_going(db: Session, prop: Property) -> None:
         project_round(db, prop)
 
 
+LEFT_OUT = "left_christmas_out"
+
+
+def remember_left_out(db: Session, round_key: str, moved: list[dict] | None = None) -> None:
+    """This round's lookup still had a bin on Christmas Day. By January nothing it gives shows that
+    any more, and Fri 8 Jan needs moving just the same (put_right.py)."""
+    if moved or db.scalar(select(ChangeLog.id).where(ChangeLog.kind == LEFT_OUT, ChangeLog.scope_id == round_key).limit(1)) is None:
+        db.add(ChangeLog(scope="round", scope_id=round_key, kind=LEFT_OUT, diff={"moved": moved or []}))
+
+
 def _apply_events(db: Session, round_key: str, council: Council, items: list[RawCollection],
                   snap: Snapshot, keep: set[str] | frozenset = frozenset()) -> dict:
     """Upsert future events for the round; return {added, removed, moved}. `keep`: bins that
@@ -768,6 +781,17 @@ def _apply_events(db: Session, round_key: str, council: Council, items: list[Raw
     for key in want.keys() & borrowed.keys():
         borrowed[key].snapshot_id = snap.id
         have[key] = borrowed[key]
+    for key in want.keys() & have.keys():
+        have[key].moved_from = have[key].moved_from or want[key].usual
+    # Moved by the council's Christmas page, and its lookup never heard: it goes on giving the usual
+    # day (Fri 1 Jan), or once that's gone, nothing (on Boxing Day, no word of Fri 25 Dec's bins being
+    # on Mon 28 Dec). They're still coming, on the day the page says.
+    for key, e in [*have.items(), *borrowed.items()]:
+        usual = e.moved_from
+        if key not in want and usual and (usual <= today < e.date or (key[0], usual) in want) and sent_to(
+                council.gss_code, e.bin_type.council_label, e.bin_type.category.value, usual) == e.date:
+            want.pop((key[0], usual), None)
+            have.pop(key, None), borrowed.pop(key, None)
     # Dates we projected while the council was quiet give way to the council's own, up to as
     # far ahead as this fetch tells us about that bin; beyond that they stay until it does.
     projected = set(db.scalars(select(Snapshot.id).where(Snapshot.round_key == round_key,
@@ -783,17 +807,22 @@ def _apply_events(db: Session, round_key: str, council: Council, items: list[Raw
             db.delete(e)
 
     added, removed, moved = [], [], []
-    for key in want.keys() - have.keys():
+    for key in sorted(want.keys() - have.keys(), key=lambda k: k[1]):
         bt_id, d = key
-        ev = CollectionEvent(round_key=round_key, bin_type_id=bt_id, date=d, snapshot_id=snap.id)
+        ev = CollectionEvent(round_key=round_key, bin_type_id=bt_id, date=d, snapshot_id=snap.id,
+                             moved_from=want[key].usual)
         # Detect a move: same bin, a date within +-7 days that disappeared. Not today's: a site
         # that only shows the next date drops today's once it's been collected (Brighton, Dec
         # 2026: "moved Fri 11 Dec -> Fri 18 Dec" went to 7 people the evening it was emptied).
-        gone = [k for k in have.keys() - want.keys()
-                if k[0] == bt_id and k[1] > today and abs((k[1] - d).days) <= 7]
+        # In order, and each once: a weekly bin has others within the week (Fri 25 Dec -> Mon 28 Dec
+        # was put to people as "Fri 1 Jan -> Mon 28 Dec").
+        told = {(m["bin_type_id"], m["from"]) for m in moved}
+        gone = sorted(k[1] for k in have.keys() - want.keys()
+                      if k[0] == bt_id and k[1] > today and (k[0], k[1].isoformat()) not in told
+                      and (k[1] == want[key].usual if want[key].usual else abs((k[1] - d).days) <= 7))
         if gone:
-            ev.moved_from = gone[0][1]
-            moved.append({"bin_type_id": bt_id, "from": gone[0][1].isoformat(), "to": d.isoformat()})
+            ev.moved_from = gone[0]
+            moved.append({"bin_type_id": bt_id, "from": gone[0].isoformat(), "to": d.isoformat()})
         else:
             added.append({"bin_type_id": bt_id, "date": d.isoformat()})
         db.add(ev)
