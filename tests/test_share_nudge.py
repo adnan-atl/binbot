@@ -96,6 +96,17 @@ def test_day_after_the_first_collection_if_they_never_tapped_done(client, db):
     assert share_nudges(db, now_utc=week_on + timedelta(days=7)) == 0
 
 
+def test_no_nudge_in_the_middle_of_a_conversation(client, db, monkeypatch):
+    from app.services import inbox
+
+    first = _send_first(db, _on(client))
+    week_on = datetime.combine(first.collection_date + timedelta(days=8), time(19, 30), LONDON)
+    with monkeypatch.context() as m:
+        m.setattr(inbox, "talking", lambda db, user, now=None: True)
+        assert share_nudges(db, now_utc=week_on) == 0
+    assert share_nudges(db, now_utc=week_on + timedelta(days=7)) == 1  # the Sunday after
+
+
 def test_nudge_goes_to_people_who_said_no_to_alfred_offers(client, db):
     """The sign-up tick box is about other Alfred services; sharing Binjamin isn't one."""
     uid = _on(client, marketing=False)
