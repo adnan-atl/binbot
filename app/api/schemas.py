@@ -52,6 +52,21 @@ class BinOut(BaseModel):
     daily: bool = False
 
 
+class QuickBinOut(BaseModel):
+    category: str
+    label: str
+    frequency: str
+    colour: str | None = None
+    colour_options: list[str] = Field(default_factory=list)
+    moves: dict[str, str | None] = Field(default_factory=dict)  # usual day -> the day it goes instead
+    goes_with: str | None = None  # garden waste that goes out the same day as this kind of bin
+
+
+class QuickOut(BaseModel):
+    bins: list[QuickBinOut]
+    garden: QuickBinOut | None = None
+
+
 class StartOut(BaseModel):
     user_id: str
     property_id: str
@@ -64,6 +79,8 @@ class StartOut(BaseModel):
     # The council blocks automated lookups: its own bin-day page, for the resident to check
     # their days on before typing them in.
     checker_url: str | None = None
+    # ...and the bins it collects and how often, so they only give their day and the next dates
+    quick: QuickOut | None = None
 
 
 class OwnCalendarIn(BaseModel):

@@ -38,6 +38,8 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
 - `app/data/christmas/` — what each council's own Christmas page says (its README has the format).
   `app/services/xmas_check.py` checks calendars against it, `xmas_lists.py` sends a street's list when
   they agree, `put_right.py` corrects our own dates.
+- `app/services/basics.py` + `app/data/bin_basics.json` — for councils that block lookups: which bins and how
+  often, in the council's words, so people joining only give their day and the next dates.
 - `docs/` — running it, inbox playbook, WhatsApp templates, analytics events.
 
 ## Product rules (don't break these)
