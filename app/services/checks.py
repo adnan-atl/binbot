@@ -46,11 +46,13 @@ def observe(dates: list[date], days_per_week: int = 1) -> tuple[int | None, int]
         return None, 0
     if days_per_week > 1:  # twice-weekly: the pattern is weekly, evidence = weeks seen
         return 7, max(0, len(ds) // days_per_week - 1)
-    snapped = [_snap((b - a).days) for a, b in zip(ds, ds[1:])]
-    counted = Counter(s for s in snapped if s)
+    snapped = [s for a, b in zip(ds, ds[1:]) if (s := _snap((b - a).days))]
+    counted = Counter(snapped)
     if not counted:
         return None, 0
-    interval, n = counted.most_common(1)[0]
+    # Even: the latest gap. Wed 23 Dec, Mon 11 and Mon 25 Jan is a fortnightly bin after Christmas,
+    # not a three-weekly one.
+    interval, n = max(counted.items(), key=lambda c: (c[1], len(snapped) - snapped[::-1].index(c[0])))
     return interval, n
 
 
