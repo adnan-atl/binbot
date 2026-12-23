@@ -155,8 +155,12 @@ def runs_out(b: Bin, moves: dict, today: date) -> date | None:
     only Wed 23 Dec published, so a list gave Thu 31 Dec as recycling alone, and food goes that day too."""
     past = sorted(d for d in b.dates if SINCE <= d <= today and _calm(d, moves))
     ahead = sorted(d for d in b.dates if today < d <= UNTIL)
-    if not ahead and (b.category == "garden" or not past):
+    if not ahead and b.category == "garden":
         return None  # garden waste stops for the winter, and the council says so by giving no dates
+    # Its only date so far may be one the page touches: Brighton's food on Wed 23 Dec, when Christmas Eve's moves there
+    past = past or ([] if ahead else sorted(d for d in b.dates if SINCE <= d <= today)[-1:])
+    if not past and not ahead:
+        return None
     after = (ahead[-1] if ahead else today) + timedelta(days=1)
     fits = []
     if len(past[-2:]) + len(ahead) > 1:
