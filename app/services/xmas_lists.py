@@ -424,7 +424,7 @@ def release(db: Session, now: datetime | None = None) -> dict:
         prop = user.property
         v = agrees(db, prop.council, prop.round_key, today, user, read)
         since = now - inbox._aware(row.detected_at)
-        up = _awake(now) or since < timedelta(minutes=30)
+        up = (_awake(now) or since < timedelta(minutes=30)) and not inbox.talking(db, user, now)
         if v.sure and up and since >= STREET_AFTER and in_window(own_days(db, user), today):
             row.diff = {**{k: x for k, x in row.diff.items() if k == "looked"}, "list": "sent", "how": "page"}
             user.share_nudged_at = now  # their one thing to pass on
@@ -628,10 +628,12 @@ def send_due(db: Session, now: datetime | None = None) -> int:
     for row in rows:
         if not (row.diff or {}).get("due") or _due_at(row) > now:
             continue
+        user = db.get(User, row.scope_id)
+        if user is not None and user.phone_e164 and inbox.talking(db, user, now):
+            continue  # it goes once they've had their answer
         queue = row.diff.get("queue") or []
         row.diff = {k: v for k, v in row.diff.items() if k not in ("due", "queue")}
         db.commit()  # before sending, so nothing can go twice
-        user = db.get(User, row.scope_id)
         if user is None or not user.phone_e164 or user.status != UserStatus.active:
             continue  # deleted, or said STOP in the meantime
         try:

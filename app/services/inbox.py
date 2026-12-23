@@ -30,13 +30,14 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import session_factory
-from app.models import ChangeLog, InboxReply, InboxThread, Reminder, ReminderStatus, User, UserStatus
+from app.models import ChangeLog, InboxReply, InboxThread, Outbox, Reminder, ReminderStatus, User, UserStatus
 from app.providers.messaging import send_image, send_message
 
 log = logging.getLogger(__name__)
 
 THREAD_DAYS = 7  # a new message after this long starts a new thread
 WINDOW = timedelta(hours=24)  # WhatsApp's free-reply window
+TALK_OVER = timedelta(minutes=30)  # this long after our last answer, the conversation has ended
 APPROVE = {"white_check_mark", "heavy_check_mark", "ballot_box_with_check"}  # ✅ ✔️ ☑️
 NO_ANSWER = {"ok_hand"}  # 👌 on a resident's thread: nothing to add, so nobody's waiting (jobs.answered)
 ASKS = {"unrecognised", "human", "wrong_day", "signup", "xmas_ask"}  # what's posted that someone has to answer
@@ -153,6 +154,20 @@ def in_conversation(db: Session, phone: str) -> bool:
     return bool(db.scalar(select(InboxReply.id).join(InboxThread,
                                                      InboxReply.thread_id == InboxThread.id)
                           .where(InboxThread.phone_e164 == phone, InboxReply.sent_at >= since)))
+
+
+def talking(db: Session, user: User, now: datetime | None = None) -> bool:
+    """They're waiting for an answer, or had one in the last half hour: not the moment for anything they
+    didn't ask for (a street list, the family question, "share me"). It waits until they're done."""
+    from app.services import jobs
+
+    now, waiting = now or _now(), {r.scope_id.split(":", 1)[1] for r in jobs.open_jobs(db, "reply")}
+    if waiting and db.scalar(select(InboxThread.id).where(InboxThread.phone_e164 == user.phone_e164,
+                                                          InboxThread.id.in_(waiting)).limit(1)):
+        return True
+    return bool(db.scalar(select(Outbox.id).where(
+        Outbox.to_phone == user.phone_e164, Outbox.kind == "team_reply", Outbox.error.is_(None),
+        Outbox.created_at > now - TALK_OVER).limit(1)))
 
 
 def post(db: Session, phone: str, text: str, reason: str = "unrecognised") -> None:

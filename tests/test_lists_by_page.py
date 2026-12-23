@@ -82,6 +82,40 @@ def test_a_list_that_agrees_goes_5_minutes_after_sign_up_with_nobody_looking(cli
     assert _row(db).diff == {"list": "sent", "how": "page"} and slack.posts == [] and jobs.open_jobs(db) == []
 
 
+def _answered(db, client, slack, at):
+    """They asked something, and a tick answered it at `at`."""
+    react(slack.human_reply(slack.posts[-1]["ts"], "Hackney does."))
+    db.expire_all()
+    for o in db.scalars(select(Outbox).where(Outbox.kind == "team_reply")):
+        o.created_at = at
+    db.commit()
+
+
+def test_a_list_waits_until_theyve_had_their_answer_and_a_quiet_half_hour(client, db, slack, xmas, monkeypatch):
+    """23 Dec 2026: the family question landed 11 seconds after our answer, in the middle of a conversation."""
+    _calendar(monkeypatch), _page(monkeypatch)
+    _on(client)
+    say(client, "do you do bulky waste?")
+    now, sent = datetime.now(timezone.utc), lambda: _sent(db, "xmas_list", "xmas_family")
+    assert X.send_due(db, now + timedelta(minutes=6)) == 0 and sent() == []
+    _answered(db, client, slack, now + timedelta(minutes=7))
+    assert X.send_due(db, now + timedelta(minutes=8)) == 0 and sent() == []
+    assert X.send_due(db, now + timedelta(minutes=38)) == 1 and len(sent()) == 3
+
+
+def test_a_held_list_doesnt_interrupt_either(client, db, slack, xmas, monkeypatch):
+    _calendar(monkeypatch)
+    _on(client)
+    _joined(db, NOON)
+    say(client, "do you do bulky waste?")
+    jobs.add_page(db, PAGE)
+    assert X.release(db, NOON + timedelta(minutes=10)) == {"sent": 0, "held": 1, "gave_up": 0}
+    assert X.release(db, NOON + timedelta(hours=23, minutes=20))["gave_up"] == 0  # nor at the last minute
+    _answered(db, client, slack, NOON + timedelta(minutes=15))
+    assert X.release(db, NOON + timedelta(minutes=20))["sent"] == 0
+    assert X.release(db, NOON + timedelta(minutes=50))["sent"] == 1
+
+
 def test_a_council_that_only_publishes_the_next_date_says_so_far(client, db, slack, xmas, monkeypatch):
     _calendar(monkeypatch, {"recycling": "1223", "general": "1231"}), _page(monkeypatch)
     _on(client), _due(db)

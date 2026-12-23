@@ -634,6 +634,8 @@ def share_nudges(db: Session, now_utc: datetime | None = None) -> int:
     Binjamin has done its job, when people are messaging and thinking about the week ahead. Goes as the
     META_SHARE_TEMPLATE template; without one (Meta still reviewing it) nobody is sent anything
     and they stay in the queue. Returns how many were sent."""
+    from app.services import inbox
+
     now_utc = now_utc or datetime.now(ZoneInfo("UTC"))
     s = get_settings()
     can_template = uses_template(s.meta_share_template)
@@ -644,7 +646,8 @@ def share_nudges(db: Session, now_utc: datetime | None = None) -> int:
                 .where(Reminder.status.in_([ReminderStatus.sent, ReminderStatus.done,
                                             ReminderStatus.snoozed]),
                        Reminder.collection_date < today))
-    users = [u for u in db.scalars(select(User).where(User.id.in_(reminded))) if _wants_share(db, u, now_utc)]
+    users = [u for u in db.scalars(select(User).where(User.id.in_(reminded)))
+             if _wants_share(db, u, now_utc) and not inbox.talking(db, u, now_utc)]
     # Readable copy of the bin_share_sunday template (docs/whatsapp-templates.md, section 4)
     jobs = [(u.phone_e164, [s.brand_name, share_link(u)],
              f"Hope {s.brand_name} made bin day a bit easier this week \U0001F3A9 Know a neighbour "
