@@ -603,3 +603,11 @@ def test_deleting_the_account_forgets_the_drafts(client, db, slack, family):
     assert db.scalars(select(ChangeLog).where(ChangeLog.kind.in_((X.GOT, X.DRAFT)))).all() == []
 
 
+
+
+def test_a_council_we_know_is_failing_is_said_so_when_they_ask(client, db, slack, family):
+    from app.services import jobs
+
+    jobs.raise_job(db, "lookup:E09000012", "Hackney: lookups are failing")
+    said = say(client, "E8 4QA")
+    assert said == X.SLOWER.format(council="Hackney") and "Hackney's bin calendar" in said

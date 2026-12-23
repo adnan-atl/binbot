@@ -99,6 +99,7 @@ SHOWS_CHRISTMAS = {
 STREET_DRAFTS_A_DAY = 10
 
 ON_IT = "On it. Give me a little while."
+SLOWER = "I can't read {council}'s bin calendar at the moment, so this one will take longer. I'll message you here when I have it."
 ASK_POSTCODE = "Lovely. What's their postcode?"
 BAD_POSTCODE = "That doesn't look like a UK postcode. Try again, like E8 1AA."
 FAMILY_INTRO = "Here you go. One for whoever's on bin duty."
@@ -773,10 +774,12 @@ def handle(db: Session, user: User, phone: str, text: str) -> str | None:
     wanted = [pc for pc in map(geo.normalise_postcode, found) if pc != own]
     if not wanted or _THEIRS_RE.search(t):
         return None
-    good = []
+    good, failing = [], []
     for pc in wanted[:3]:
         try:
-            geo.lookup_postcode(pc)
+            place = geo.lookup_postcode(pc)
+            if jobs.lookup_is_failing(db, place.gss_code):
+                failing.append(place.district)
         except geo.BadPostcode:
             continue
         except Exception:  # the postcode service is down: a person can still look it up
@@ -786,11 +789,13 @@ def handle(db: Session, user: User, phone: str, text: str) -> str | None:
         send_reply(db, phone, BAD_POSTCODE, kind="reply")
         db.commit()
         return BAD_POSTCODE
-    send_reply(db, phone, ON_IT, kind="reply")
+    # Only when it's true of everything they asked for: with two postcodes, one may be quick
+    said = SLOWER.format(council=failing[0]) if len(good) == 1 and failing else ON_IT
+    send_reply(db, phone, said, kind="reply")
     db.commit()
     analytics.track(user, "family_postcode_sent", postcodes=len(good))
     _in_background(_family_drafts, user.id, text, good)
-    return ON_IT
+    return said
 
 
 # ---- drafts in Slack ---------------------------------------------------------------------------

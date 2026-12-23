@@ -202,6 +202,14 @@ def lookup_failed(db: Session, council: Council, district: str, error: str, supp
               raw=" ".join(f"{council.adapter or ''} {error}".split())[:300])
 
 
+def lookup_is_failing(db: Session, gss: str) -> bool:
+    """We know, before asking, that this council's calendar can't be read."""
+    from app.adapters.registry import BLOCKED
+
+    return gss in BLOCKED or any(r.scope_id == f"lookup:{gss}" or gss in (r.diff.get("councils") or {})
+                                 for r in open_jobs(db, "lookup"))
+
+
 def lookups_mended(db: Session) -> None:
     """A council that has answered since it last failed, with nothing failing for a while."""
     for r in open_jobs(db, "lookup"):
