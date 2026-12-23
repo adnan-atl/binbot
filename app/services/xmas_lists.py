@@ -850,7 +850,7 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
     today, council = _today(), ""
     try:
         council = geo.lookup_postcode(pc).district
-        hits = [a for a in geo.lookup_addresses(pc) if a.uprn or a.house_number]
+        hits = [a for a in geo.lookup_addresses(pc, asker=user.phone_e164 or user.id) if a.uprn or a.house_number]
         if not hits:
             return _post_failed(db, user, pc, council, "There's no address list for that postcode.")
         prop = resolve_property(db, pc, hits[0].uprn, hits[0].house_number, hits[0].line)
