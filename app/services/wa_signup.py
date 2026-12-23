@@ -418,7 +418,7 @@ def _run_check(user_id: str) -> None:
         user.wa_step = "bins"
         _save(user, seen_days=True)  # the welcome needn't say it all again (_switch_on)
         db.refresh(user, ["bin_settings"])  # the lookup has only just added them
-        _send(db, user.phone_e164, _bins_reply(_days_from(user), bins, source=res.source))
+        _send(db, user.phone_e164, _bins_reply(_days_from(user, _short(a.get("line", ""))), bins, source=res.source))
         if res and res.prop:
             signup.confirm_round(res.prop.id)  # already off the webhook's clock
     except Exception:
@@ -447,14 +447,16 @@ def _daily_words(days: list[str]) -> str:
     return "Collected most days"
 
 
-def _days_from(user: User) -> str:
-    """The line above their bins. It only says we checked with the council when the council gave us them."""
+def _days_from(user: User, where: str) -> str:
+    """The line above their bins. It names the home, so a wrong match gets noticed,
+    and only says we checked with the council when the council gave us them."""
+    yours = "Here's your bin collection schedule" + (f" for {where}" if where else "")
     if any(b.bin_type_id for b in user.bin_settings):
         council = council_name(user)
-        return (f"I've checked in with {council}. " if council else "") + "Here's your bin collection schedule:"
+        return (f"I've checked in with {council}. " if council else "") + f"{yours}:"
     if user.lookup_source == "neighbours":
-        return "Here's your bin collection schedule, from somebody else on your postcode:"
-    return "Here's your bin collection schedule:"  # the council's map or saved days: _bins_reply says so below
+        return f"{yours}, from somebody else on your postcode:"
+    return f"{yours}:"  # the council's map or saved days: _bins_reply says so below
 
 
 def _bins_reply(head: str, bins, source: str = "") -> Reply:

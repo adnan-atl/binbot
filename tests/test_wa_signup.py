@@ -44,7 +44,7 @@ def test_full_sign_up_in_whatsapp(client, db):
     msgs = to_bins(client, db)
     assert any(m == "On it, checking…" for m in msgs)
     bins = msgs[-1]
-    assert bins.startswith("I've checked in with Hackney Council. Here's your bin collection schedule:\n\n")
+    assert bins.startswith("I've checked in with Hackney Council. Here's your bin collection schedule for 12, Elm Road:\n\n")
     assert "*Blue recycling bin*: Every 2 weeks on Tuesday. Next: Tue" in bins and "[Looks right] [Something's off]" in bins
     u = me(db)
     assert u.status == UserStatus.pending and u.property.uprn == "10000002"
@@ -200,11 +200,12 @@ def test_days_a_neighbour_typed_in_are_never_put_down_to_the_council():
 
     from app.services.wa_signup import _days_from
 
-    def head(source, bin_type_id=None):
+    def head(source, bin_type_id=None, where="Manor Farm, Little Somerford"):
         return _days_from(N(lookup_source=source, bin_settings=[N(bin_type_id=bin_type_id)],
-                            property=N(council=N(name="Wiltshire"))))
-    assert head("neighbours") == "Here's your bin collection schedule, from somebody else on your postcode:"
-    assert head("map") == head("saved") == "Here's your bin collection schedule:"
+                            property=N(council=N(name="Wiltshire"))), where)
+    yours = "Here's your bin collection schedule for Manor Farm, Little Somerford"
+    assert head("neighbours") == f"{yours}, from somebody else on your postcode:"
+    assert head("map") == head("saved") == f"{yours}:"
     # A neighbour's round that the council itself gave us is still the council's word
-    assert head("neighbours", "bt1") == ("I've checked in with Wiltshire Council. "
-                                         "Here's your bin collection schedule:")
+    assert head("neighbours", "bt1") == f"I've checked in with Wiltshire Council. {yours}:"
+    assert head("map", where="") == "Here's your bin collection schedule:"
