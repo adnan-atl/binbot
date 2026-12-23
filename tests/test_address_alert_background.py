@@ -1,24 +1,39 @@
-"""A background address lookup (prefetching for a neighbour's calendar) that times out doesn't
-page the team: nobody is waiting on it. A resident's own lookup failing still does."""
+"""Every address lookup costs money, so only somebody who needs one gets one: the weekly check on every
+street would have come to 4p a street a week. And only their lookups can raise the alarm."""
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 from app.services import geo
 
 
-def _settings():
-    return SimpleNamespace(address_provider="os_places", address_fallback="none",
-                           os_places_api_key="", os_places_per_minute=45)
+@pytest.fixture
+def asked(monkeypatch):
+    calls = []
+
+    def answer(s, pc):
+        calls.append(pc)
+        if pc == "SW16 1LP":
+            raise httpx.ReadTimeout("The read operation timed out")
+        return [geo.AddressHit(uprn="1", line="1 A Street", house_number="1")]
+
+    monkeypatch.setitem(geo._PROVIDERS, "ideal_postcodes", answer)
+    monkeypatch.setattr(geo, "get_settings", lambda: SimpleNamespace(
+        demo_mode=False, address_provider="ideal_postcodes", address_fallback="none", ideal_postcodes_api_key="ip"))
+    geo._cache.clear()
+    yield calls
+    geo._cache.clear()
 
 
-def test_background_timeout_sends_no_alert(monkeypatch):
-    sent = []
-    monkeypatch.setattr("app.services.jobs.address_search_failed", lambda pc, e, refused: sent.append(pc))
-    def boom(s, pc):
-        raise httpx.ReadTimeout("The read operation timed out")
-    monkeypatch.setitem(geo._PROVIDERS, "os_places", boom)
-    assert geo._fetch_addresses(_settings(), "SW16 1LP", paid_ok=False, background=True) == []
-    assert sent == []
-    assert geo._fetch_addresses(_settings(), "SW16 1LP") == []
-    assert sent == ["SW16 1LP"]
+def test_a_routine_check_never_pays(asked):
+    assert geo.lookup_addresses("E8 3PB", paid_ok=False) == [] and asked == []
+    geo.lookup_addresses("E8 3PB")  # somebody joins there
+    assert geo.lookup_addresses("E8 3PB", paid_ok=False)[0].uprn == "1" and asked == ["E8 3PB"]
+
+
+def test_only_somebody_joining_raises_the_alarm(asked, monkeypatch):
+    told = []
+    monkeypatch.setattr("app.services.jobs.address_search_failed", lambda pc, e, refused: told.append(pc))
+    assert geo.lookup_addresses("SW16 1LP", paid_ok=False) == [] and told == []
+    assert geo.lookup_addresses("SW16 1LP") == [] and told == ["SW16 1LP"]

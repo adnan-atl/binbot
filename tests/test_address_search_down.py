@@ -6,12 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services import geo, jobs
+from app.services import geo, jobs, schedule
 from tests.test_fallbacks import _Resp
 from tests.test_inbox import slack  # noqa: F401
 
-OUT = {"fault": {"faultstring": "Rate limit quota violation. Quota limit exceeded. Identifier : sekret",
-                 "detail": {"errorcode": "policies.ratelimit.QuotaViolation"}}}
+OUT = {"fault": {"faultstring": "Free Trial allowance exceeded", "detail": {"errorcode": "TooManyRequests"}}}
 OK = {"results": [{"DPA": {"UPRN": 1, "BUILDING_NUMBER": "92", "ADDRESS": "92, X ROAD, E8 3PB"}}]}
 
 
@@ -21,14 +20,13 @@ def service(monkeypatch):
     it = SimpleNamespace(says=_Resp(200, OK), asked=[])
 
     def get(url, params=None, **kw):
-        it.asked.append(params["postcode"])
+        it.asked.append(params.get("postcode", url))
         return it.says
 
     settings = SimpleNamespace(demo_mode=False, address_provider="os_places", address_fallback="ideal_postcodes",
                                os_places_api_key="sekret", ideal_postcodes_api_key="", os_places_per_minute=45)
     monkeypatch.setattr(geo.httpx, "get", get)
     monkeypatch.setattr(geo, "get_settings", lambda: settings)
-    monkeypatch.setattr(geo, "_refused_at", float("-inf"))
     geo._cache.clear(), geo._os_calls.clear()
     yield it
     geo._cache.clear(), geo._os_calls.clear()
@@ -45,8 +43,9 @@ def test_being_turned_away_is_one_job_that_says_why(service, db, slack):  # noqa
         assert geo.lookup_addresses(pc) == []
     [job] = _open(db)
     assert job.diff["title"] == "Address search is failing" and job.diff["who"] == ["W4", "GL7"] and job.diff["needs"] == "adnan"
-    assert "429 Rate limit quota violation" in job.diff["lines"][0] and "osdatahub.os.uk" in job.diff["lines"][0]
-    assert "sekret" not in str(job.diff) and "1AA" not in str(job.diff)  # not our key, and only the district
+    [line] = job.diff["lines"]
+    assert 'Ordnance Survey says "429 Free Trial allowance exceeded".' in line and jobs.ADDRESS_HELP in line
+    assert "1AA" not in str(job.diff)  # only the district
     assert slack.posts == []  # it's on the board, and he's told once from there
 
 
@@ -84,16 +83,44 @@ def test_a_fallback_that_answers_is_enough(service, monkeypatch):
     assert geo.address_search_says() == ""
 
 
-def test_background_lookups_stay_off_a_service_thats_turned_us_away(service):
+def test_our_key_never_gets_out(service, db):
+    service.says = _Resp(403, {"error": {"message": "Key sekret isn't for this"}})
+    geo.lookup_addresses("E8 3PB")
+    [job] = _open(db)
+    assert "sekret" not in str(job.diff) and "Key *** isn't for this" in job.diff["lines"][0]
+
+
+def test_the_job_names_whoever_turned_us_away(service, db):
+    geo.get_settings().address_provider, geo.get_settings().ideal_postcodes_api_key = "ideal_postcodes", "ak_x"
+    service.says = _Resp(402, {"code": 4020, "message": "Key balance depleted"})
+    assert geo.lookup_addresses("E8 3PB") == []
+    [job] = _open(db)
+    assert 'Ideal Postcodes says "402 Key balance depleted".' in job.diff["lines"][0]
+    assert "Ordnance" not in job.diff["lines"][0] and job.diff["needs"] == "adnan"
+
+
+def test_councils_held_up_by_it_arent_jobs_of_their_own(service, db, monkeypatch):
+    """23 Dec: Falkirk, Cornwall, Adur and two more were on the board as failing lookups. Nothing was wrong
+    with any of them."""
+    council = schedule.get_or_create_council(db, "S12000014", "Falkirk")
+    jobs.lookup_failed(db, council, "FK5", "adapter needs uprn")
+    assert [j.scope_id for j in jobs.open_jobs(db, "lookup")] == ["lookup:S12000014"]
     service.says = _Resp(429, OUT)
-    geo.lookup_addresses("W4 1AA")
+    geo.lookup_addresses("FK5 1AA")
+    other = schedule.get_or_create_council(db, "E06000052", "Cornwall")
+    jobs.lookup_failed(db, other, "PL30", "adapter needs uprn")
+    jobs.lookup_failed(db, other, "PL30", "website is down")  # this one's its own trouble
+    db.expire_all()
+    assert {j.scope_id for j in jobs.open_jobs(db, "lookup")} == {"lookup:S12000014", "lookup:E06000052"}
     service.says = _Resp(200, OK)
-    assert geo.lookup_addresses("W4 1AB", paid_ok=False) == [] and service.asked == ["W4 1AA"]
-    assert geo.lookup_addresses("W4 1AC")[0].uprn == "1"  # somebody joining always gets a try
+    monkeypatch.setattr(jobs, "ASK_AGAIN", timedelta(0))
+    jobs.addresses_mended(db)
+    db.expire_all()
+    assert [j.scope_id for j in jobs.open_jobs(db)] == ["lookup:E06000052"]
 
 
 def test_using_up_the_minute_says_so(service, db, monkeypatch):
-    monkeypatch.setattr(geo, "os_slot", lambda background=False, wait=3.0: False)
+    monkeypatch.setattr(geo, "os_slot", lambda wait=3.0: False)
     assert geo.lookup_addresses("E8 3PB") == [] and service.asked == []
     [job] = _open(db)
     assert "used up this minute's lookups" in job.diff["lines"][0] and job.diff["needs"] == "adnan"
