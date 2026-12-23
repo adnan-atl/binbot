@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 ASKED = "ops_asked"  # ChangeLog kind, one row: which board, how far we've read, what's been answered
 A_QUESTION = re.compile(r"^\W*ops\b\W*(.*?)\W*$", re.I)
 HELP = ("*Look something up*: write `ops resident 1234` in this thread and the answer turns up here within a "
-        "minute. Also `ops check hounslow`, `ops council elmbridge`, `ops try elmbridge`, `ops lists`, "
+        "minute. Also `ops health`, `ops check hounslow`, `ops council elmbridge`, `ops try elmbridge`, `ops lists`, "
         "`ops typed`, `ops checked 1234`, `ops board`.")
 
 

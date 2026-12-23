@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import backups, daily_report, geo, jobs, lookup_check, put_right, signup, xmas_lists
+from app.services import backups, daily_report, geo, health, jobs, lookup_check, put_right, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -50,6 +50,8 @@ def main():
     geo.ASKED_BY = "worker"
     sched = BlockingScheduler(timezone="Europe/London")
     sched.add_job(_with_db(monitor.dispatch), "interval", minutes=1, id="dispatch")
+    # So "ops health" can tell that this process is running, and on which version
+    sched.add_job(_with_db(health.beat), "interval", minutes=1, id="beat", next_run_time=datetime.now(timezone.utc))
     sched.add_job(_with_db(refresh_then_book), "interval", hours=1, id="refresh",
                   next_run_time=datetime.now(timezone.utc))
     # Book any collection that has no reminder yet (calendars grow after sign-up). At once after a
