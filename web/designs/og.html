@@ -822,7 +822,7 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 <li>The messages you send {{BRAND}}, and the reminders we send you.</li>
 <li>Whether you've asked us not to tell you about other {{PARENT_NAME}} services.</li>
 <li>Who invited you, if you joined from a friend's link.</li>
-<li>Your IP address when you use the website, to stop spam and abuse, and to guess roughly which council area you're in for the map on the home page. That guess happens on our own server and isn't stored.</li>
+<li>Your IP address when you use the website, to stop spam and abuse, to keep you on the same version of the home page when we're trying two, and to guess roughly which council area you're in for the map on the home page. That guess happens on our own server and isn't stored.</li>
 </ul>
 
 <h2 class="h2">How we use it</h2>
@@ -1113,6 +1113,8 @@ Share to WhatsApp
   // Which version of the site this is, on every event: oat (binjamin.uk) or og (/d/og). Also
   // saved once on the person (signup_design), so their WhatsApp events can be split by it too.
   var DESIGN = 'og';
+  // The home page test (app/services/homepage_test.py): 'og' or 'oat' for a visitor in it, null for everyone else
+  var HOME_TEST = {{HOME_TEST_JSON}};
   var phQueue = [], phUser = null;
   function ph() { return PH && window.posthog && window.posthog.__loaded ? window.posthog : null; }
   function track(name, props) {
@@ -1122,7 +1124,7 @@ Share to WhatsApp
   function trackUser(id) {
     if (!PH || !id || id === phUser) return;
     phUser = id;
-    try { if (ph()) ph().identify(id, {}, { signup_design: DESIGN }); } catch (e) {}
+    try { if (ph()) ph().identify(id, {}, { signup_design: DESIGN, signup_home_test: HOME_TEST || undefined }); } catch (e) {}
   }
   if (PH) {
     var phScript = document.createElement('script');
@@ -1138,8 +1140,8 @@ Share to WhatsApp
           disable_session_recording: true, disable_surveys: true, capture_exceptions: false,
           capture_pageview: 'history_change', capture_pageleave: true,
           loaded: function (p) {
-            p.register({ design: DESIGN });
-            if (phUser) p.identify(phUser, {}, { signup_design: DESIGN });
+            p.register({ design: DESIGN, home_test: HOME_TEST || undefined });
+            if (phUser) p.identify(phUser, {}, { signup_design: DESIGN, signup_home_test: HOME_TEST || undefined });
             phQueue.splice(0).forEach(function (q) { p.capture(q[0], q[1]); });
           }
         });
