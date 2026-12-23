@@ -225,10 +225,23 @@ def test_a_relatives_road_that_cant_go_waits_two_hours_before_anyone_is_asked(cl
     held.detected_at = NOON
     db.commit()
     X.release(db, NOON + timedelta(minutes=30))
-    assert len(slack.posts) == asked and [j.scope_id for j in jobs.open_jobs(db)] == [f"page:{GSS}"]
+    assert len(slack.posts) == asked and {j.scope_id.split(":")[0] for j in jobs.open_jobs(db)} == {"page", "reply"}
+    [job] = jobs.open_jobs(db, "reply")  # they were told "Give me a little while": Claude's on it meanwhile
+    assert job.diff["title"] == "Waiting for a relative's bins" and job.diff["lines"] == ["For E8"]
     X.release(db, NOON + timedelta(hours=2, minutes=5))
     assert slack.posts[-1]["text"].startswith("*Not confirmed: bins for Mill Lane, E8 ")
     assert not any("relative" in w for j in jobs.open_jobs(db) for w in j.diff["who"])
+
+
+def test_a_relatives_road_that_goes_later_is_answered(client, db, slack, family, monkeypatch):
+    monkeypatch.setattr(X.get_settings(), "lists_by_page", True)
+    _round(db)
+    say(client, "E8 4QA")
+    assert len(jobs.open_jobs(db, "reply")) == 1
+    monkeypatch.setattr(X, "agrees", lambda *a, **k: C.Verdict(C.OK))
+    X.release(db, NOON + timedelta(minutes=30))
+    db.expire_all()
+    assert _sent(db, "xmas_list")[-1].startswith("*Mill Lane bins over Christmas*") and jobs.open_jobs(db, "reply") == []
 
 
 def test_a_relatives_road_answered_by_hand_isnt_sent_again(client, db, slack, family, monkeypatch):

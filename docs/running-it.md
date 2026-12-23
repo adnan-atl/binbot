@@ -55,6 +55,24 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
 | `backup` | no good database backup lately (`app/services/backups.py`) | for Adnan: `docker logs binny-backup-1` says why. Older good backups are kept until it works again |
 
+## Somebody's waiting
+
+The worker looks every 30 seconds (`jobs.replies`), because a person waiting is the one job that can't keep.
+
+1. Once they've stopped typing, it starts Claude's scheduled task **Answer a resident**, a run of its own for
+   whoever has just written. That's the only job that starts one: the rest wait for the next look.
+2. Claude writes the answer in their thread. Within half a minute Adnan is tagged, to tick it.
+3. If nobody has written one in 20 minutes, Adnan is tagged for that instead.
+
+Claude is started from 7am to 11pm and Adnan tagged from 7am to 10pm: whoever writes at night is first in the
+morning. Nothing is sent to them meanwhile (Adnan, 23 Dec 2026): no "got it" before the answer.
+
+**To switch 1 on**, or if its token has to change: claude.ai/code/routines, Answer a resident, Edit, **+** by
+Trigger, API, Generate token. The address and the token go in `deploy/.env.production` on the server as
+`CLAUDE_FIRE_URL` and `CLAUDE_FIRE_TOKEN`, and nowhere else, then
+`docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`. All the token can do is start that
+task. Without it, 2 and 3 still work, and Claude sees the message at its next look.
+
 ## Who may do what
 
 | Claude, alone | Only with a person's yes |

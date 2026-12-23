@@ -72,6 +72,8 @@ def main():
     # Lists whose dates now agree go out, mended lookups come off, the board is brought up to date
     sched.add_job(_with_db(xmas_lists.second_look), "date", id="second-look")
     sched.add_job(_with_db(jobs.tend), "interval", minutes=5, id="jobs")
+    # Somebody waiting for an answer: Claude is woken, and Adnan told once there's one to tick
+    sched.add_job(_with_db(jobs.replies), "interval", seconds=30, id="replies")
     # The daily database backup: a job for Adnan when it stops working
     sched.add_job(_with_db(backups.check), "cron", minute=50, id="backups")
     sched.add_job(_with_db(monitor.health_check), "cron", hour=4, minute=15, id="health")
