@@ -251,7 +251,7 @@ def put_bins(user_id: str, body: S.BinsIn, db: Session = Depends(get_db)):
             gss = user.property.council.gss_code if user.property else None
             mine = clean_moves(b.moves) if b.moves is not None else \
                 (s.override_rule or {}).get("moves", {})
-            moves = {**holidays.council_moves(gss, s.category.value), **mine}
+            moves = {**holidays.council_moves(gss, s.category.value, often=len(b.days) > 1), **mine}
             s.override_rule = {"days": b.days, "frequency": b.frequency or "weekly",
                                "anchor": b.anchor, "moves": moves}
         elif b.moves is not None and s.override_rule:

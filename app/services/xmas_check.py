@@ -170,7 +170,7 @@ def check(bins: list[Bin], gss: str | None, today: date, read: dict | None = Non
 def _has_moved(bins: list[Bin], page: "holidays.Page") -> bool:
     """One of these bins is down for a day this timetable moves it to, off its own weekday."""
     for b in bins:
-        moves = (page.moves(page.kind(b.label, b.category)) or [{}])[0]
+        moves = (page.moves(page.kind(b.label, b.category), holidays.goes_often(b.dates)) or [{}])[0]
         days = {d.weekday() for d in b.dates if d >= SINCE and _calm(d, moves)}
         if any(to in b.dates and to.weekday() not in days and usual.weekday() in days for usual, to in moves.items() if to):
             return True
@@ -180,7 +180,7 @@ def _has_moved(bins: list[Bin], page: "holidays.Page") -> bool:
 def _against(bins: list[Bin], page: "holidays.Page", today: date, shows: bool) -> Verdict:
     states, why = [], []
     bins = [Bin(b.label, page.kind(b.label, b.category), b.dates) for b in bins]
-    said = [page.moves(b.category) for b in bins]
+    said = [page.moves(b.category, holidays.goes_often(b.dates)) for b in bins]
     calm = [{d.weekday() for d in b.dates if _calm(d, (moves or [{}])[0])} for b, moves in zip(bins, said)]
     for i, b in enumerate(bins):
         others = set().union(*calm[:i], *calm[i + 1:])
@@ -204,13 +204,13 @@ def _one(b: Bin, page: "holidays.Page", said: list[dict] | None, today: date, ot
     if page.calendar and not any(said):
         # "Check your calendar, it has the changes in": then what it says is the page's word, unless
         # it still has the bin on a day the page says is moving
-        moving = page.left_open(b.category)
+        moving = page.left_open(b.category, holidays.goes_often(b.dates))
         usual = {d.weekday() for d in b.dates if SINCE <= d < moving[0]} if moving else set()
         for d in moving:
             if today < d <= LAST_DAY and d in b.dates and (not usual or d.weekday() in usual):
                 return UNSURE, f"{b.label} is still down for {_say(d)}, and the page says that day moves."
         return (SO_FAR if _runs_out(b) else OK), ""
-    for d in page.left_open(b.category):
+    for d in page.left_open(b.category, holidays.goes_often(b.dates)):
         if today < d <= LAST_DAY and (not days or d.weekday() in days):
             return UNSURE, f"{b.label}: the page says {_say(d)} moves, but not to when for every home."
     return min((check_bin(b, moves, today, others, shows) for moves in said), key=lambda r: ORDER.index(r[0]))
