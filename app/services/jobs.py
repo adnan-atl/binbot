@@ -13,6 +13,7 @@ A job's key is "<kind>:<what it's about>":
   list    a street list is held until its dates can be confirmed
   dates   a council's calendar and its own Christmas page disagree about a home
   lookup  a council's lookup is failing for people signing up
+  addresses  the address search is failing, so people joining have to type their house number
   quiet   a resident with nothing coming up: their council's calendar may have stopped
   undelivered  WhatsApp took a reminder, then said it never arrived
 
@@ -23,6 +24,7 @@ reply to tick, or our WhatsApp account itself.
 import hashlib
 import logging
 import re
+import threading
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -31,6 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.db import session_factory
 from app.models import (
     ChangeLog,
     Council,
@@ -51,6 +54,7 @@ SHOWN = 8  # jobs listed on the board before "and 4 more"
 SLACK_EDIT = 3900  # Slack edits a message up to 4,000 characters
 STILL_FAILING = timedelta(hours=2)  # a lookup that failed this recently isn't mended yet
 WAKE_EVERY = timedelta(minutes=30)  # Claude is woken at most this often
+ASK_AGAIN = timedelta(minutes=15)  # how often we see whether the address search is back
 
 
 def _now() -> datetime:
@@ -152,6 +156,51 @@ def lookups_mended(db: Session) -> None:
         if council is not None and _now() - last > STILL_FAILING and db.scalar(select(Snapshot.id).where(
                 Snapshot.council_id == council.id, Snapshot.ok.is_(True), Snapshot.source.in_(("council", "prefetch")),
                 Snapshot.fetched_at > last).limit(1)):
+            settle(db, r.scope_id, "it's answering again")
+
+
+def address_search_failed(postcode: str, errors: list[str], refused: bool) -> None:
+    """Somebody joining got no list of addresses. One job, however many people it happens to, opened in
+    the background so none of them waits for it. Postcode district only."""
+    district = (postcode or "").split(" ")[0]
+    if get_settings().demo_mode:
+        _addresses_job(errors, refused, district)
+    else:
+        threading.Thread(target=_addresses_job, args=(errors, refused, district), daemon=True).start()
+
+
+def _addresses_job(errors: list[str], refused: bool, district: str) -> None:
+    db = session_factory()()
+    try:
+        addresses_failed(db, errors, refused, who=[district])
+    except Exception:
+        log.exception("address search job failed")
+        db.rollback()
+    finally:
+        db.close()
+
+
+def addresses_failed(db: Session, errors: list[str], refused: bool, who: list[str] = ()) -> None:
+    said = "; ".join(e.split(": ", 1)[-1] for e in errors)
+    raise_job(db, "addresses:search", "Address search is failing", [
+        f"Ordnance Survey {'is turning us away' if refused else 'has a problem'}: \"{said}\". People joining "
+        "type their house number instead, and a council that needs the exact address can't be looked up from "
+        "that." + (" It's our account with them: <https://osdatahub.os.uk|osdatahub.os.uk>." if refused else "")],
+        who=who, needs="adnan" if refused else "claude", raw="; ".join(errors)[:300])
+
+
+def addresses_mended(db: Session) -> None:
+    """Nobody may be joining when it comes back, so we ask. One lookup every 15 minutes, only while it's down."""
+    from app.services import geo
+
+    for r in open_jobs(db, "addresses"):
+        if _now() - _at(r.diff["last"]) < ASK_AGAIN:
+            continue
+        said = geo.address_search_says()
+        if said:
+            r.diff = {**r.diff, "last": _now().isoformat(), "raw": said[:300]}
+            db.commit()
+        else:
             settle(db, r.scope_id, "it's answering again")
 
 
@@ -498,6 +547,7 @@ def tend(db: Session) -> dict:
     stats = xmas_lists.release(db)
     drafts(db)
     lookups_mended(db)
+    addresses_mended(db)
     undelivered(db)
     show_board(db)
     return stats

@@ -41,6 +41,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `list` | a list is waiting: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
 | `lookup` | a council's lookup is failing for people joining | skill `mend-a-lookup` |
+| `addresses` | the address search is failing, so people joining type their house number instead | the job says why. If Ordnance Survey is turning us away, it's Adnan's account with them. It comes off by itself |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
 | `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
 
