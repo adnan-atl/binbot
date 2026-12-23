@@ -10,6 +10,7 @@ fixed it.
 A job's key is "<kind>:<what it's about>":
   reply   a resident is waiting for an answer in #binjamin-inbox
   page    someone joined from a council whose Christmas page nobody has read
+  credit  the address searches we've paid for are running out (address_credit.py)
   list    a street list is held until its dates can be confirmed
   dates   a council's calendar and its own Christmas page disagree about a home
   lookup  a council's lookup is failing for people signing up

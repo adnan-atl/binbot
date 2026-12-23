@@ -38,6 +38,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 |---|---|---|
 | `reply` | a resident wrote something Binjamin can't answer | write the answer in their thread: skill `resident-reply` |
 | `page` | someone joined from a council whose Christmas page nobody has read, so their list waits | read it: skill `council-page` |
+| `credit` | the address searches we've paid for are running out, or we can't see how many are left | Adnan buys more, or puts the key right. It comes off by itself within the hour |
 | `list` | a list is waiting: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
 | `lookup` | a council's lookup is failing for people joining | skill `mend-a-lookup` |
