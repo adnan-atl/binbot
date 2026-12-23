@@ -137,6 +137,23 @@ def resolve_property(
     return prop
 
 
+def exact_home(db: Session, prop: Property) -> Property:
+    """Somebody typed their house in because the address search was down, or hadn't their street yet,
+    and their council can't find it from that. Their exact address, if the search has it now. When
+    somebody else has joined from that home since, theirs is the record to use."""
+    if prop.uprn or not prop.house_number:
+        return prop
+    home = geo.find_home(prop.house_number, geo.lookup_addresses(prop.postcode))
+    if home is None:
+        return prop
+    known = db.scalar(select(Property).where(Property.uprn == home.uprn))
+    if known is not None:
+        return known
+    prop.uprn, prop.parent_uprn = home.uprn, home.parent_uprn
+    prop.house_number, prop.address_line = home.house_number, home.line
+    return prop
+
+
 def postcode_round_key(council: Council, postcode: str) -> str:
     """
     Default round: everyone on a postcode shares one calendar. A UK postcode is one
@@ -366,6 +383,9 @@ def _adapters_for(council: Council) -> list[UKBCDAdapter]:
     return [UKBCDAdapter(spec) for spec in candidates(council.gss_code, council.name)]
 
 
+NO_LOOKUP = "no adapter for council"
+
+
 def fetch_collections(council: Council, prop: Property) -> list[RawCollection]:
     """
     The council's calendar for this home. Fallbacks, in order, before giving up:
@@ -384,22 +404,36 @@ def fetch_collections(council: Council, prop: Property) -> list[RawCollection]:
         raise AdapterError("council blocks automated lookups", retryable=False)
     adapters = _adapters_for(council)
     if not adapters:
-        raise AdapterError("no adapter for council", retryable=False)
+        raise AdapterError(NO_LOOKUP, retryable=False)
     full = LookupInput(postcode=prop.postcode, uprn=prop.uprn, house_number=prop.house_number,
                        parent_uprn=getattr(prop, "parent_uprn", None),
                        address_line=getattr(prop, "address_line", None))
     if getattr(council, "gss_code", None) in CUSTOM_FIRST and len(adapters) > 1:
-        return lookup_moves(council.gss_code, _hedged(adapters[0], adapters[1], full))
+        return lookup_moves(council.gss_code, _still_to_come(_hedged(adapters[0], adapters[1], full)))
     first: AdapterError | None = None
     for adapter in adapters:
         try:
-            return lookup_moves(getattr(council, "gss_code", None), _fetch_one(adapter, full))
+            return lookup_moves(getattr(council, "gss_code", None), _still_to_come(_fetch_one(adapter, full)))
         except AdapterError as e:
             first = first or e
             log.info("fetch: %s failed for %s: %s", adapter.name, prop.postcode, e)
             if unreachable(str(e)):
                 break  # the council's site isn't answering: another scraper hits the same site
     raise first
+
+
+LONG_GONE = timedelta(days=7)
+
+
+def _still_to_come(items: list[RawCollection]) -> list[RawCollection]:
+    """A lookup that only knows days gone by has stopped working, however well it answers: people in
+    Edinburgh and Epping Forest got no days and nobody heard (Dec 2026: one's dates were worked out up
+    to that November, the other's map was two years old). A few days old is only a council that hasn't
+    put the next one up yet."""
+    last = max((i.date for i in items), default=None)
+    if last is not None and last < date.today() - LONG_GONE:
+        raise AdapterError(f"its dates have all passed, the last one was {last:%-d %b %Y}", retryable=False)
+    return items
 
 
 HEDGE_AFTER_SECONDS = 8
