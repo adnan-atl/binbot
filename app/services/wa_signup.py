@@ -408,7 +408,7 @@ def _run_check(user_id: str) -> None:
             _send(db, user.phone_e164, Reply(NO_CALENDAR.format(council=council, site=_site())))
             return
         user.wa_step = "bins"
-        _send(db, user.phone_e164, _bins_reply(_short(a.get("line", "")), bins, on_map=res.source == "map"))
+        _send(db, user.phone_e164, _bins_reply(_short(a.get("line", "")), bins, source=res.source))
         if res and res.prop:
             signup.confirm_round(res.prop.id)  # already off the webhook's clock
     except Exception:
@@ -437,7 +437,7 @@ def _daily_words(days: list[str]) -> str:
     return "Collected most days"
 
 
-def _bins_reply(where: str, bins, on_map: bool = False) -> Reply:
+def _bins_reply(where: str, bins, source: str = "") -> Reply:
     from datetime import date
 
     lines = []
@@ -454,9 +454,11 @@ def _bins_reply(where: str, bins, on_map: bool = False) -> Reply:
             continue
         nxt = date.fromisoformat(b.next).strftime("%a %-d %b") if b.next else ""
         lines.append(f"{name}: {when}" + (f". Next: {nxt}" if nxt else ""))
+    from_elsewhere = {"map": "This is from your council's map, as its bin checker is down.",
+                      "saved": "Your council's bin checker isn't answering, so this is what it told me about your street earlier."}
     head = f"Here's your bin calendar for {where}:" if where else "Here's your bin calendar:"
     return Reply(f"{head}\n\n" + "\n".join(lines)
-                 + (f"\n\nThis is from your council's map, as its bin checker is down. {own_days.SHARED_BINS}" if on_map else "")
+                 + (f"\n\n{from_elsewhere[source]} {own_days.SHARED_BINS}" if source in from_elsewhere else "")
                  + "\n\nLooks right?",
                  buttons=[(P + "bins:ok", "Looks right"), (P + "bins:off", "Something's off")])
 
@@ -538,7 +540,7 @@ def _on_bins(db: Session, user: User, t: str) -> Reply | str:
         if user.property:  # for ops: which rounds people doubt at sign-up
             db.add(ChangeLog(scope="user", scope_id=user.id, kind="signup_off",
                              diff={"round_key": user.property.round_key}))
-        if user.lookup_source == "map":  # nothing of the council's to correct: they tell us instead
+        if user.lookup_source in ("map", "saved"):  # nothing of the council's to correct: they tell us instead
             user.bin_settings.clear()
             user.lookup_source, user.wa_step = "manual", "own"
             return own_days.tap(db, user, "kinds")

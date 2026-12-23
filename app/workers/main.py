@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import backups, daily_report, geo, health, jobs, lookup_check, put_right, signup, xmas_lists
+from app.services import backups, daily_report, geo, health, jobs, lookup_check, put_right, saved_days, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -77,6 +77,8 @@ def main():
     sched.add_job(_with_db(jobs.replies), "interval", seconds=30, id="replies")
     # The daily database backup: a job for Adnan when it stops working
     sched.add_job(_with_db(backups.check), "cron", minute=50, id="backups")
+    # Streets' days in the places we want to grow, kept for when their council isn't answering. Done by 02:30
+    sched.add_job(_with_db(saved_days.collect), "cron", hour=0, minute=15, id="save-ahead")
     # Every council's lookup, whether or not anybody's there yet: a broken one is a job before a resident meets it
     sched.add_job(_with_db(lookup_check.run), "cron", hour=2, minute=30, id="lookups")
     sched.add_job(_with_db(monitor.health_check), "cron", hour=4, minute=15, id="health")

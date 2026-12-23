@@ -107,12 +107,17 @@ def _somebody_here(db: Session) -> bool:
     return here is not None
 
 
+def wait_for_quiet(db: Session, until: float) -> bool:
+    """Once nobody's about. False when the time's up first."""
+    while time.monotonic() < until and _somebody_here(db):
+        time.sleep(LOOK_AGAIN)
+    return time.monotonic() < until
+
+
 def _while_quiet(db: Session, councils: list[str], until: float) -> Iterator[str]:
     """One council after another, waiting whenever a person is about, until the time's up."""
     for i, gss in enumerate(councils):
-        while time.monotonic() < until and _somebody_here(db):
-            time.sleep(LOOK_AGAIN)
-        if time.monotonic() >= until:
+        if not wait_for_quiet(db, until):
             log.warning("out of time with %d councils to go: they're first tomorrow", len(councils) - i)
             return
         yield gss
