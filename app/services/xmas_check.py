@@ -151,13 +151,30 @@ def check_bin(b: Bin, moves: dict, today: date, home_days=frozenset(), shows: bo
 # ---- a home ------------------------------------------------------------------------------------
 
 def check(bins: list[Bin], gss: str | None, today: date, read: dict | None = None, shows: bool = False) -> Verdict:
-    """All of a home's bins against its council's page. A page with more than one timetable (by
-    area) agrees when one of them fits every bin. read: pages read since the last deploy."""
+    """All of a home's bins against its council's page. read: pages read since the last deploy.
+
+    A page can have a timetable for each area, and only the calendar knows which one a home is in. So
+    it has to fit all of them, or fit one and have a day that one moved. A home still on its usual
+    days fits an area where nothing moves just as well as one nobody has put the changes in for."""
     pages = holidays.pages(gss, read)
     if not pages:
         return Verdict(UNREAD, ["Nobody has read this council's Christmas page yet."])
     bins = [b for b in bins if b.dates and not is_daily(describe_rule(sorted(b.dates))["days"])]
-    return min((_against(bins, page, today, shows) for page in pages), key=lambda v: ORDER.index(v.state))
+    found = [(_against(bins, page, today, shows), page) for page in pages]
+    best = min((v for v, _ in found), key=lambda v: ORDER.index(v.state))
+    if best.sure and not all(v.sure for v, _ in found) and not any(v.sure and _has_moved(bins, page) for v, page in found):
+        return Verdict(UNSURE, ["The page has a timetable for each area, and nothing here shows which one this home is on."])
+    return best
+
+
+def _has_moved(bins: list[Bin], page: "holidays.Page") -> bool:
+    """One of these bins is down for a day this timetable moves it to, off its own weekday."""
+    for b in bins:
+        moves = (page.moves(page.kind(b.label, b.category)) or [{}])[0]
+        days = {d.weekday() for d in b.dates if d >= SINCE and _calm(d, moves)}
+        if any(to in b.dates and to.weekday() not in days and usual.weekday() in days for usual, to in moves.items() if to):
+            return True
+    return False
 
 
 def _against(bins: list[Bin], page: "holidays.Page", today: date, shows: bool) -> Verdict:
@@ -184,7 +201,14 @@ def _one(b: Bin, page: "holidays.Page", said: list[dict] | None, today: date, ot
     if said is None:
         soon = any(today < d <= LAST_DAY for d in b.dates)
         return (UNSURE, f"{b.label}: the page doesn't say what happens to garden waste.") if soon else (OK, "")
-    if page.calendar and not any(said):  # "check your calendar, it's up to date": its word is the page's
+    if page.calendar and not any(said):
+        # "Check your calendar, it has the changes in": then what it says is the page's word, unless
+        # it still has the bin on a day the page says is moving
+        moving = page.left_open(b.category)
+        usual = {d.weekday() for d in b.dates if SINCE <= d < moving[0]} if moving else set()
+        for d in moving:
+            if today < d <= LAST_DAY and d in b.dates and (not usual or d.weekday() in usual):
+                return UNSURE, f"{b.label} is still down for {_say(d)}, and the page says that day moves."
         return (SO_FAR if _runs_out(b) else OK), ""
     for d in page.left_open(b.category):
         if today < d <= LAST_DAY and (not days or d.weekday() in days):

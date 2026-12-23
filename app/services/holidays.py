@@ -23,6 +23,7 @@ from app.services.normalize import categorise, colour_of, council_colour
 FOLDER = Path(__file__).resolve().parent.parent / "data" / "christmas"
 SEASON = "2026-12-14"  # nothing before this matters to a bin typed in now
 LEFT_OPEN = "unknown"  # the page says this day moves, but not to when (or not for which homes)
+CLOSED = ("2026-12-25", "2027-01-01")
 
 
 @lru_cache(maxsize=1)
@@ -66,7 +67,10 @@ def council_moves(gss: str | None, category: str) -> dict:
         return {}
     out = {}
     for d, to in _moves(entry, category).items():
-        if d < SEASON or to == LEFT_OPEN:
+        if d < SEASON or to == LEFT_OPEN and d not in CLOSED:
+            continue
+        if to == LEFT_OPEN:  # nobody comes that day, and we can't say when they will
+            out[d] = None
             continue
         # Weeks later is this one missed and the next one as usual (York's recycling, 25 Dec to 8 Jan)
         weeks = to and abs((date.fromisoformat(to) - date.fromisoformat(d)).days) > MAX_MOVE_DAYS
@@ -148,6 +152,7 @@ def pages(gss: str | None, read: dict | None = None) -> list[Page]:
     return [Page({**entry, **area}, gss or "") for area in (entry.get("areas") or {"": {}}).values()]
 
 
+AREA_KEYS = {"timetable", "moves", "as_usual", "bins", "categories"}
 KINDS = {"general", "recycling", "paper", "glass", "food", "garden", "other"}
 KEYS = {"code", "council", "checked", "secondary", "calendar", "timetable", "moves", "as_usual", "bins", "areas",
         "categories"}
@@ -163,12 +168,17 @@ def unsound(entry: dict) -> str:
     extra = set(entry) - KEYS - {"lookup"}
     if extra:
         return f"{name}: we don't use {', '.join(sorted(extra))}."
+    for part in (entry.get("areas") or {}).values():
+        if set(part) - AREA_KEYS:
+            return f"{name}: an area can't have {', '.join(sorted(set(part) - AREA_KEYS))}."
     for part in [entry, *(entry.get("areas") or {}).values()]:
         if part.get("timetable") not in (None, *timetables()):
             return f"{name}: there's no timetable called {part['timetable']}."
         cats = part.get("categories") or {}
         if set(cats) - KINDS:
             return f"{name}: we don't know {', '.join(sorted(set(cats) - KINDS))}."
+        if any(set(c) - {"moves", "skip", "paused"} for c in cats.values()):
+            return f"{name}: a kind of bin only has moves, skip and paused."
         try:
             for moves in [part.get("moves") or {}, *((c.get("moves") or {}) for c in cats.values())]:
                 for a, b in moves.items():

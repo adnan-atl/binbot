@@ -79,7 +79,8 @@
   "secondary": true,
   "timetable": "fridays_to_saturday",
   "categories": {
-    "garden": {"paused": ["2026-12-25", "2027-01-07"], "moves": {}}
+    "garden": {"paused": ["2026-12-25", "2027-01-07"], "moves": {}},
+    "food": {"paused": ["2026-12-25", "2027-01-07"], "moves": {}}
   }
 },
 {
