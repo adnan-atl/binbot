@@ -341,6 +341,7 @@ def _next(db: Session, user: User, bins: list[UserBinSetting]) -> str:
 
 
 def _done(db: Session, user: User):
+    from app.services import xmas_lists
     from app.services.reminders import SETTINGS_BUTTON, _clock, _next_reminder, council_name
 
     if not any(b.enabled for b in user.bin_settings):
@@ -348,6 +349,7 @@ def _done(db: Session, user: User):
     text = f"All set. I'll message you at {_clock(user.reminder_time)} the evening before.{_next_reminder(db, user)}"
     if any((b.override_rule or {}).get(STAND_IN) for b in user.bin_settings):
         text += f" When {council_name(user) or 'your council'} answers, I'll check your days against theirs."
+    xmas_lists.days_at_last(db, user)
     return _reply(text, buttons=[SETTINGS_BUTTON])
 
 
@@ -362,16 +364,24 @@ _OFTEN_RES = [("fortnightly", re.compile(r"\b(fortnight\w*|every (other|2|two|se
               ("four_weekly", re.compile(r"\b(every (4|four|fourth)|monthly)\b", re.I)),
               ("weekly", re.compile(r"\b(weekly|every week|each week|once a week)\b", re.I))]
 ADD_RE = re.compile(r"\badd\b[^.?!]{0,30}\b(bins?|caddy|box|recycling|collections?)\b", re.IGNORECASE)
+# "Can you add my mum's bins too?" isn't a bin of theirs. Over Christmas it's what the family question is
+# for (xmas_lists.handle asks for the postcode); the rest of the year, and for anybody else, it's one for the team
+_ASKING = r"\b(add|include|do(?! (i|we|you|they)\b))\b[^.,?!]{0,30}\b"
+_FAMILY = (r"(mum|mom|mam|dad|mother|father|parent|in-?law|nan|nana|gran|granny|grandma|grandad|granddad|grandparent|"
+           r"sister|brother|son|daughter|aunt|auntie|aunty|uncle|cousin)s?\b")
+FAMILYS = re.compile(_ASKING + _FAMILY, re.IGNORECASE)
+_SOMEBODY_ELSES = re.compile(rf"{_ASKING}({_FAMILY}|(friend|mate|neighbou?r)s?\b)", re.IGNORECASE)
 
 
 def said(db: Session, user: User, text: str):
     """"Can I add another bin?" from anybody, or "Rubbish is every other Tuesday" from somebody who has
     no bins yet: the next question, with what they've said already filled in. None when it's neither.
-    A colour alone isn't a kind of bin: a brown one is garden waste here and recycling next door."""
+    Nor somebody else's. A colour alone isn't a kind of bin: a brown one is garden waste here and recycling
+    next door."""
     waiting = not user.bin_settings
     kinds = [k for k, rx in _KIND_RES if rx.search(text)]
     days = {m.group(1).upper() for m in _DAY_RE.finditer(text)}
-    if not ADD_RE.search(text) and not (waiting and days):
+    if not ADD_RE.search(text) and not (waiting and days) or _SOMEBODY_ELSES.search(text):
         return None
     kind = kinds[0] if len(kinds) == 1 else ""
     day = next(iter(days)) if len(days) == 1 else ""

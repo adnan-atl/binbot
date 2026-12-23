@@ -16,7 +16,8 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 
 ## What the server does alone
 
-- **Street lists.** Five minutes after someone joins, then the family question. A list goes when every
+- **Street lists.** Five minutes after someone joins, then the family question. When their days
+  came later (the council answered, or they told us), five minutes after that instead. A list goes when every
   date in it agrees with the council's own Christmas page (`app/services/xmas_check.py`). If it
   doesn't, it's held and goes the moment it does; an hour before WhatsApp closes, the family question
   goes without it.
