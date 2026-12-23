@@ -66,9 +66,10 @@ def test_hi_from_the_typed_number_starts_reminders_and_sends_the_welcome(client,
     assert _scheduled(db, uid)
     welcome = db.scalar(select(Outbox).where(Outbox.kind == "welcome"))
     assert welcome.to_phone == "+447700900123" and reply.startswith(welcome.body)
-    # Sent as separate messages: set up, then first collection (no "bin me off" line)
+    # Sent as separate messages: set up, then first collection, then saving him (no "bin me off" line)
     more = [o.body for o in db.scalars(select(Outbox).where(Outbox.kind == "welcome_more"))]
-    assert len(more) == 1 and more[0].startswith("Next up") and reply == f"{welcome.body}\n\n{more[0]}"
+    assert len(more) == 2 and more[0].startswith("Next up") and more[1].startswith("Save my number")
+    assert reply == "\n\n".join([welcome.body, *more])
     assert "STOP" not in reply
     # A second tap just says it's already on
     assert _say(client, "+447700900123", f"Hi Binny, start my reminders {res['start_code']}") == \
@@ -304,13 +305,14 @@ def test_welcome_names_their_home_and_council_the_way_people_say_them():
     assert council_name(N(property=N(council=N(name="Westminster City Council")))) == "Westminster City Council"
 
 
-def test_saving_him_is_a_line_in_the_welcome_not_two_more_messages(client, db, live, midday):
+def test_saving_him_is_the_welcomes_last_message_with_no_contact_card(client, db, live, midday):
     uid, res = _turn_on(client)
     _say(client, "+447700900123", f"Hi Binny, start my reminders {res['start_code']}")
     db.expire_all()
     out = db.scalars(select(Outbox).order_by(Outbox.created_at)).all()
-    assert [o.kind for o in out] == ["welcome", "welcome_more"]
-    assert out[-1].body.endswith("\n\nSave this number as a contact so you don't lose me.")
+    assert [o.kind for o in out] == ["welcome", "welcome_more", "welcome_more"]
+    assert out[1].body.startswith("Next up") and out[1].body.endswith("the evening before.")
+    assert out[2].body == "Save my number as a contact so you don't lose me."
 
 
 def test_a_failed_contact_card_never_costs_them_the_welcome(client, db, live, midday, monkeypatch):

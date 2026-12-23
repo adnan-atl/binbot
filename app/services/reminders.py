@@ -720,11 +720,12 @@ def purge_unrecognised(db: Session, now_utc: datetime | None = None) -> int:
     return len(old)
 
 
-def welcome_parts(db: Session, user: User) -> list[str]:
+def welcome_parts(db: Session, user: User, seen_days: bool = False) -> list[str]:
     """The welcome, sent the moment reminders go on as separate short messages: we found their
     home and got the calendar from their council (the reassurance), the first collection and
     when they'll hear from us, and (welcome_share) a nudge to share it with neighbours. The
-    only playful messages: reminders themselves stay plain. Opens the 24-hour window too."""
+    only playful messages: reminders themselves stay plain. Opens the 24-hour window too.
+    seen_days: they joined in this chat and said yes to their bins a moment ago, so the first is left out."""
     first = db.scalar(select(Reminder).where(Reminder.user_id == user.id)
                       .order_by(Reminder.send_at))
     clock = _clock(user.reminder_time)
@@ -757,7 +758,7 @@ def welcome_parts(db: Session, user: User) -> list[str]:
     elif council:
         hello += (f"\n\nI've had a word with my friends at {council} and got your bin rounds "
                   f"all worked out.")
-    parts = [hello]
+    parts = [] if seen_days else [hello]
     if first:
         names = [bin_tag(b) for b in first.bins]
         bins = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
@@ -766,7 +767,7 @@ def welcome_parts(db: Session, user: User) -> list[str]:
     else:
         parts.append(f"I'll give you a nudge at {clock} {when} each collection.")
     if re.sub(r"\D", "", get_settings().meta_display_number):
-        parts[-1] += f"\n\n{SAVE_ME}"
+        parts.append(SAVE_ME)
     nudge = welcome_share(user)
     if nudge:
         parts.append(nudge)
@@ -879,9 +880,9 @@ def binjamin_card() -> dict:
             "urls": [{"url": s.public_base_url.rstrip("/"), "type": "WORK"}]}
 
 
-# Until Meta approves the name he shows up as a bare number, which nobody finds again. A line in the
-# welcome, not a message and a contact card of their own as on 22 and 23 Dec 2026.
-SAVE_ME = "Save this number as a contact so you don't lose me."
+# Until Meta approves the name he shows up as a bare number, which nobody finds again. Its own
+# message, without the contact card that used to follow it.
+SAVE_ME = "Save my number as a contact so you don't lose me."
 
 
 def tomorrow_note(db: Session, user: User, now: datetime | None = None) -> str | None:
@@ -905,14 +906,15 @@ def tomorrow_note(db: Session, user: User, now: datetime | None = None) -> str |
     return f"And don't forget your {_join([bin_tag(b) for b in bins])} tomorrow!"
 
 
-def welcome_message(db: Session, user: User) -> str:
+def welcome_message(db: Session, user: User, seen_days: bool = False) -> str:
     """The whole welcome as one text (what the API and tests return)."""
     note = tomorrow_note(db, user)
     share = [share_message(user)] if welcome_share(user) else []
-    return "\n\n".join(welcome_parts(db, user) + share + ([note] if note else []))
+    return "\n\n".join(welcome_parts(db, user, seen_days) + share + ([note] if note else []))
 
 
-def send_welcome(db: Session, phone: str, user: User, via: str = "website") -> str:
+def send_welcome(db: Session, phone: str, user: User, via: str = "website",
+                 seen_days: bool = False) -> str:
     """Send the welcome as its separate messages. The first is recorded as kind "welcome" (one
     per sign-up), the rest as "welcome_more". Returns the whole text."""
     import time
@@ -920,7 +922,7 @@ def send_welcome(db: Session, phone: str, user: User, via: str = "website") -> s
     real = get_provider().name == "meta"
     if welcome_share(user):  # the share nudge rides on the welcome: no second one later
         user.share_nudged_at = datetime.now(ZoneInfo("UTC"))
-    parts = welcome_parts(db, user)
+    parts = welcome_parts(db, user, seen_days)
     share = welcome_share(user)
     for i, part in enumerate(parts):
         if i and real:
@@ -947,7 +949,7 @@ def send_welcome(db: Session, phone: str, user: User, via: str = "website") -> s
     analytics.track(user, "reminders_switched_on", via=via, mode=user.reminder_mode.value,
                     time=user.reminder_time, offers_ok=user.marketing_consent_at is not None,
                     bins=sum(1 for b in user.bin_settings if b.enabled))
-    return welcome_message(db, user)
+    return welcome_message(db, user, seen_days)
 
 
 def hi_text() -> str:
