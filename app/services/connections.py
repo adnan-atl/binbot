@@ -3,6 +3,8 @@ page test's. The token comes from a key on the server (app/tools/connections.py 
 
 The site is public and links get passed on, so nothing on the page points at anyone: no names,
 streets, full postcodes or numbers, and every dot is moved to the middle of a square about 2 km wide.
+The same goes for the data inside it: it holds nothing the page doesn't show. The page itself, a map
+to zoom, tap and play through the days, is app/data/connections.html.
 
 A hotspot is five or more residents, each within a kilometre of another. It's worked out from where
 people live, not from invite links, so it also shows places where word spread without one.
@@ -11,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import html
+import json
 import math
 import re
 import threading
@@ -19,6 +21,7 @@ import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
@@ -35,10 +38,23 @@ NEAR_KM = 1.0
 KM_A_MILE = 1.609
 HOTSPOT = 5
 DAY = timedelta(hours=24)
-LONDON = (51.27, -0.56, 51.70, 0.32)  # south, west, north, east: drawn again, larger
+FAR_KM = 50
+PAGE = Path(__file__).resolve().parent.parent / "data" / "connections.html"
+# To find your way by: name, where, and how far in you have to be before it shows
+TOWNS = (
+    ("London", 51.507, -0.128, 2), ("Birmingham", 52.480, -1.903, 0), ("Manchester", 53.480, -2.242, 0),
+    ("Leeds", 53.800, -1.549, 2), ("Newcastle", 54.978, -1.613, 0), ("Edinburgh", 55.953, -3.188, 0),
+    ("Glasgow", 55.864, -4.252, 2), ("Belfast", 54.597, -5.930, 0), ("Cardiff", 51.481, -3.179, 0),
+    ("Bristol", 51.454, -2.588, 2), ("Exeter", 50.725, -3.527, 0), ("Norwich", 52.628, 1.299, 0),
+    ("Liverpool", 53.408, -2.991, 2), ("Sheffield", 53.381, -1.470, 2), ("Nottingham", 52.954, -1.158, 2),
+    ("Cambridge", 52.205, 0.119, 2), ("Oxford", 51.752, -1.258, 2), ("Southampton", 50.909, -1.404, 2),
+    ("Brighton", 50.822, -0.137, 2), ("Swindon", 51.556, -1.780, 3), ("Colchester", 51.889, 0.904, 3),
+    ("Barnsley", 53.553, -1.482, 4), ("Inverness", 57.478, -4.225, 0), ("Aberdeen", 57.150, -2.094, 0),
+    ("Plymouth", 50.376, -4.143, 2), ("Swansea", 51.621, -3.944, 2), ("York", 53.960, -1.080, 2),
+)
 
 _lock = threading.Lock()
-_page: tuple[float, str] | None = None
+_page: tuple[float, str, str] | None = None
 
 
 def token() -> str | None:
@@ -133,63 +149,11 @@ def place(group: list[Resident]) -> str:
     return f"{districts}, {councils[0][0]}" if councils else districts
 
 
-# ---- drawing ------------------------------------------------------------------------------------
+# ---- the page -------------------------------------------------------------------------------------
 
 def _dot(r: Resident) -> tuple[float, float]:
     """On the map, at the middle of a square about 2 km wide: never where they live."""
     return uk_map.project((math.floor(r.lng / 0.03) + 0.5) * 0.03, (math.floor(r.lat / 0.02) + 0.5) * 0.02)
-
-
-def _map(outline: str, people: list[Resident], spots: list[list[Resident]], box: tuple[float, float, float, float],
-         label: str, inset: bool) -> str:
-    """One map. `box` is south, west, north, east. Sizes are set in the box's own units, so the big
-    London map and the UK one look alike."""
-    (x0, y1), (x1, y0) = uk_map.project(box[1], box[0]), uk_map.project(box[3], box[2])
-    w, h = x1 - x0, y1 - y0
-    u = w / 620  # one pixel at full width
-    known = {r.id: r for r in people}
-    lines = []
-    for r in people:
-        if r.by in known:
-            (ax, ay), (bx, by) = _dot(known[r.by]), _dot(r)
-            if (ax, ay) != (bx, by):  # a gentle bend, so two lines between the same places can be told apart
-                cx, cy = (ax + bx) / 2 - (by - ay) * .15, (ay + by) / 2 + (bx - ax) * .15
-                lines.append(f'<path d="M{ax:.1f} {ay:.1f}Q{cx:.1f} {cy:.1f} {bx:.1f} {by:.1f}"/>')
-    dots: dict[tuple[float, float], list[bool]] = defaultdict(list)
-    for r in people:
-        if r.on:
-            dots[_dot(r)].append(r.by is not None)
-    marks = "".join(f'<circle class="{"l" if sum(v) * 2 > len(v) else "o"}" cx="{x:.1f}" cy="{y:.1f}" '
-                    f'r="{(3.2 + 1.7 * math.sqrt(len(v) - 1)) * u:.2f}"/>' for (x, y), v in dots.items())
-    rings, pins = "", []
-    (lx0, ly1), (lx1, ly0) = uk_map.project(LONDON[1], LONDON[0]), uk_map.project(LONDON[3], LONDON[2])
-    for n, g in enumerate(spots, 1):
-        x, y = (sum(xy) / len(g) for xy in zip(*map(_dot, g)))  # from the moved dots: five people can share one home
-        if not (x0 <= x <= x1 and y0 <= y <= y1) or (not inset and lx0 <= x <= lx1 and ly0 <= y <= ly1):
-            continue
-        rad = 15 * u
-        ty = y - rad * 2.1
-        while any(math.hypot(x - px, ty - py) < 2 * rad for px, py in pins):  # neighbours: a longer pin
-            ty -= rad / 2
-        pins.append((x, ty))
-        rings += (f'<path class="s" d="M{x:.1f} {y:.1f}V{ty:.1f}"/><circle class="n" cx="{x:.1f}" cy="{ty:.1f}" r="{rad:.2f}"/>'
-                  f'<text x="{x:.1f}" y="{ty + 6 * u:.2f}" font-size="{18 * u:.2f}">{n}</text>')
-    if not inset:
-        rings += (f'<rect class="b" x="{lx0:.1f}" y="{ly0:.1f}" width="{lx1 - lx0:.1f}" height="{ly1 - ly0:.1f}"/>'
-                  f'<text class="t" x="{lx1 + 5 * u:.1f}" y="{ly1 + 14 * u:.1f}" font-size="{17 * u:.2f}">London</text>')
-    return (f'<svg role="img" aria-label="{label}" viewBox="{x0:.1f} {y0:.1f} {w:.1f} {h:.1f}" '
-            f'style="--u:{u:.3f}px{";--edge:#f3efe6" if inset else ""}">{outline}<g class="i">{"".join(lines)}</g>{marks}{rings}</svg>')
-
-
-def _table(head: tuple[str, ...], rows: list[tuple]) -> str:
-    cells = lambda row, tag: "".join(f"<{'th' if i == 0 else tag}>{html.escape(str(c))}</{'th' if i == 0 else tag}>"
-                                     for i, c in enumerate(row))
-    body = "".join(f"<tr>{cells(r, 'td')}</tr>" for r in rows)
-    return f"<table><tr>{cells(head, 'th')}</tr>{body}</table>"
-
-
-def _many(n: int, one: str, more: str) -> str:
-    return f"{n:,} {one if n == 1 else more}"
 
 
 def _miles(distance_km: float) -> str:
@@ -197,72 +161,72 @@ def _miles(distance_km: float) -> str:
     return "Under a mile" if n < 1 else f"{n:,} {'mile' if n == 1 else 'miles'}"
 
 
-def render(people: list[Resident], outline: str, now: datetime) -> str:
-    on = [r for r in people if r.on]
+def data(people: list[Resident], now: datetime) -> dict:
+    """What the page draws from. A person is a square, a day and a district: anything more goes nowhere."""
+    n = {r.id: i for i, r in enumerate(people)}
     known = {r.id: r for r in people}
-    spots, trees = hotspots(on), chains(people)
-    invited = [r for r in on if r.by]
-    new = lambda g: sum(r.joined > now - DAY for r in g)
-    parts = [(f"<h1>Who brought whom</h1><p>As of {now.astimezone(UK).strftime('%H:%M on %-d %B')}. Refreshes every minute.</p>"
-             f"<p class=v>{_many(len(on), 'resident', 'residents')}, {len(invited):,} through someone's link. "
-             f"{_many(len(spots), 'hotspot', 'hotspots')}.</p>")]
-    busy = max(spots, key=new, default=None)
-    if busy and new(busy) >= 3:
-        parts.append(f"<p><b>Growing now: {html.escape(place(busy))}.</b> {new(busy)} of its {len(busy)} residents "
-                     "joined in the last 24 hours.</p>")
-    if outline:
-        parts.append(_map(f'<g class="c" id="uk">{outline}</g>', people, spots, (49.85, -8.2, 58.8, 1.9), "Residents and invites across the UK", False)
-                     + '<p class=k><span><i class="l"></i>Mostly came through a link</span> <span><i class="o"></i>Mostly didn\'t</span> '
-                       '<span><i class="n"></i>Hotspot</span> Bigger dots are more people, and lines join who brought whom.</p>'
-                     + "<h2>London, closer</h2>" + _map('<use href="#uk"/>', people, spots, LONDON, "Residents and invites in London", True))
-    if spots:
-        parts.append("<h2>Hotspots</h2><p>Five or more residents, each within about half a mile of another. Where few came "
-                     "through a link, people probably passed on the plain address, and we can't see who.</p>"
-                     + _table(("", "Residents", "By link", "Last 24 hours"),
-                              [(f"{n}. {place(g)}", len(g), sum(r.by is not None for r in g), new(g))
-                               for n, g in enumerate(spots, 1)]))
-    if trees:
-        parts.append("<h2>Biggest chains</h2><p>One person's link, and the links of everyone it brought.</p>"
-                     + _table(("Started in", "Brought", "Councils", "Farthest"),
-                              [(place([a]), len(got), len({r.council for r in got}), _miles(max(km(a, r) for r in got)))
-                               for a, got in trees[:10] if len(got) > 1]))
-        pairs = sorted(((km(known[r.by], r), known[r.by], r) for r in people if r.by in known), key=lambda p: -p[0])
-        # one line for each pair of places
-        far = list({(a.district, b.district): (f"{place([a])} to {place([b])}", _miles(d))
-                    for d, a, b in reversed(pairs) if d >= 50}.values())[::-1][:8]
-        if far:
-            parts.append("<h2>Longest links</h2>" + _table(("From and to", "Apart"), far))
-    parts.append("<p class=k>No names or addresses here. Each dot is moved to the middle of a square more than a mile wide.</p>")
-    return f"""<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
-<title>Who brought whom</title><style>
-body{{margin:0 auto;max-width:620px;padding:32px 20px;font:16px/1.5 system-ui,-apple-system,sans-serif;color:#302323;background:#fff}}
-h1{{font-size:26px;line-height:1.2;margin:0 0 6px}}h2{{font-size:19px;margin:36px 0 4px}}p{{margin:0 0 16px}}.v{{font-size:20px;font-weight:600;margin:20px 0}}
-table{{width:100%;border-collapse:collapse;margin:0 0 16px;font-variant-numeric:tabular-nums}}
-th,td{{text-align:right;vertical-align:top;padding:10px 0 10px 12px;border-bottom:1px solid #e6e1d7;font-weight:400}}td{{white-space:nowrap}}
-th:first-child{{text-align:left;padding-left:0}}tr:first-child th{{font-weight:700}}
-svg{{display:block;width:100%;height:auto;margin:8px 0 12px;overflow:hidden}}
-.c path{{fill:#f3efe6;stroke:var(--edge,#fff);stroke-width:var(--u)}}.i path{{fill:none;stroke:#302323;stroke-opacity:.38;stroke-width:calc(var(--u)*1.2)}}
-svg .l{{fill:#0b7a75}}svg .o{{fill:#d98324}}svg .l,svg .o{{stroke:#fff;stroke-width:calc(var(--u)*.8)}}
-.n{{fill:#302323}}.s{{stroke:#302323;stroke-width:calc(var(--u)*1.5)}}.b{{fill:none;stroke:#302323;stroke-width:var(--u)}}
-text{{fill:#fff;text-anchor:middle;font-weight:700}}text.t{{fill:#302323;text-anchor:start;font-weight:400}}
-.k{{color:#6e6363;font-size:14px}}.k span{{white-space:nowrap;margin-right:12px}}.k i{{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 5px 0 0}}
-i.l{{background:#0b7a75}}i.o{{background:#d98324}}i.n{{background:#302323}}
-</style></head><body>{''.join(parts)}</body></html>"""
+    uk_day = lambda at: at.astimezone(UK).date()
+    start = min((uk_day(r.joined) for r in people), default=uk_day(now))
+    areas = sorted({place([r]) for r in people})
+    index = {a: i for i, a in enumerate(areas)}
+    spots = hotspots([r for r in people if r.on])
+    seen: Counter = Counter()
+    named = []
+    for g in spots:  # two hotspots can share a name
+        name = place(g)
+        seen[name] += 1
+        named.append((f"{name} ({seen[name]})" if seen[name] > 1 else name, g))
+    pairs = sorted(((km(known[r.by], r), r) for r in people if r.by in known), key=lambda p: -p[0])
+    far = {}
+    for d, r in pairs:  # one for each pair of places
+        if d >= FAR_KM:
+            far.setdefault((known[r.by].district, r.district), [n[r.id], _miles(d)])
+    return {
+        "now": now.astimezone(UK).strftime("%H:%M on %-d %B"),
+        "start": start.isoformat(),
+        "days": (uk_day(now) - start).days,
+        "least": HOTSPOT,
+        "places": areas,
+        "towns": [[name, *(round(v, 1) for v in uk_map.project(lng, lat)), near] for name, lat, lng, near in TOWNS],
+        "people": [[*(round(v, 1) for v in _dot(r)), n.get(r.by, -1), (uk_day(r.joined) - start).days, int(r.on),
+                    index[place([r])], int(r.by is not None)] for r in people],
+        "spots": [{"name": name, "who": [n[r.id] for r in g], "fresh": sum(r.joined > now - DAY for r in g)}
+                  for name, g in named],
+        "chains": [[n[a.id], len(got), len({r.council for r in got}), _miles(max(km(a, r) for r in got))]
+                   for a, got in chains(people)[:10] if len(got) > 1],
+        "far": list(far.values())[:8],
+    }
 
 
-def page() -> str:
-    """At most CACHE_SECONDS old, however many people have it open."""
+def _json(value: object) -> str:
+    """Safe inside a script tag."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def render(found: dict, outline: str) -> str:
+    return PAGE.read_text(encoding="utf-8").replace("__OUTLINE__", _json(outline)).replace("__DATA__", _json(found))
+
+
+def _now() -> tuple[str, str]:
+    """The page and its data. At most CACHE_SECONDS old, however many people have it open."""
     global _page
     with _lock:
         if _page and time.monotonic() - _page[0] < CACHE_SECONDS:
-            return _page[1]
+            return _page[1:]
         db = session_factory()()
         try:
-            svg = uk_map.map_svg(db) or ""
-            outline = "".join(f'<path d="{d}"/>' for d in re.findall(r' d="([^"]+)"', svg))
-            out = render(residents(db), outline, datetime.now(UTC))
+            found = data(residents(db), datetime.now(UTC))
+            outline = "".join(re.findall(r' d="([^"]+)"', uk_map.map_svg(db) or ""))
         finally:
             db.close()
-        _page = (time.monotonic(), out)
-        return out
+        _page = (time.monotonic(), render(found, outline), _json(found))
+        return _page[1:]
+
+
+def page() -> str:
+    return _now()[0]
+
+
+def page_data() -> str:
+    """Just the data: an open page asks for it every minute."""
+    return _now()[1]

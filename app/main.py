@@ -173,17 +173,20 @@ if WEB.exists():
         return HTMLResponse(render_index(page), headers={"X-Robots-Tag": "noindex, nofollow"})
 
     @app.get("/check/{token}", include_in_schema=False)
-    def private_page(token: str):
+    def private_page(token: str, data: bool = False):
         """The home page test's numbers and the map of who brought whom, for whoever has the link.
         Anything else is a plain 404."""
         page = None
-        for right, build in ((homepage_test.token(), homepage_test.results_page), (connections.token(), connections.page)):
+        headers = {"X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+        map_token = connections.token()
+        if data and map_token and hmac.compare_digest(token.encode(), map_token.encode()):
+            return Response(connections.page_data(), media_type="application/json", headers=headers)
+        for right, build in ((homepage_test.token(), homepage_test.results_page), (map_token, connections.page)):
             if right and hmac.compare_digest(token.encode(), right.encode()):
                 page = build()
         if page is None:
             raise HTTPException(404, "Not Found")
-        return HTMLResponse(page, headers={"X-Robots-Tag": "noindex, nofollow, noarchive",
-                                           "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+        return HTMLResponse(page, headers=headers)
 
     HOSTED = Path(__file__).resolve().parent.parent / "hosted"
 

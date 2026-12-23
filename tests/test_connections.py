@@ -1,5 +1,4 @@
 """The private page of who brought whom: right counts, and nothing that points at anyone."""
-import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -60,30 +59,56 @@ def test_people_who_never_switched_on_and_sample_homes_are_left_out(db):
     assert c.residents(db) == []
 
 
-def test_the_page_shows_no_address_postcode_number_or_exact_spot(db, client):
+def test_the_page_gives_away_no_address_postcode_number_or_exact_spot(db, client):
     uk_map.save_asset(db, "uk_map_svg", b'<svg><path data-gss="E1" data-name="X" d="M0,0 9,0 9,9Z"/></svg>')
     a = person(db, 51.234567, -1.234567, postcode="ZZ1 1AA")
     for _ in range(5):
         person(db, 51.234567, -1.234567, by=a, days=0)  # all in one home
     r = client.get(f"/check/{c.token()}")
     assert r.status_code == 200 and "noindex" in r.headers["x-robots-tag"] and r.headers["cache-control"] == "no-store"
-    page = r.text
-    assert "6 residents, 5 through someone's link. 1 hotspot." in page
-    assert "Growing now: ZZ1, Testshire &amp; Co." in page
-    for secret in ("Secret Street", "77", "1AA", "+44", "51.23", a.id, a.referral_code):
-        assert secret not in re.sub(r"<(svg|style).*?</\1>", "", page, flags=re.DOTALL), secret
+    assert "M0,0 9,0 9,9Z" in r.text and "__" not in r.text
+    d = client.get(f"/check/{c.token()}?data=1")
+    assert d.headers["cache-control"] == "no-store" and d.text in r.text
+    found = d.json()
+    assert found["places"] == ["ZZ1, Testshire & Co"]
+    [spot] = found["spots"]
+    assert spot["name"] == "ZZ1, Testshire & Co" and sorted(spot["who"]) == list(range(6)) and spot["fresh"] == 5
     x, y = uk_map.project(-1.234567, 51.234567)
-    assert f'"{x:.1f}"' not in page and f'"{y:.1f}"' not in page and f"M{x:.1f} {y:.1f}" not in page
-    assert '<path d="M0,0 9,0 9,9Z"/>' in page
+    assert {tuple(p[:2]) for p in found["people"]} == {tuple(round(v, 1) for v in uk_map.project(-1.245, 51.23))}
+    assert (round(x, 1), round(y, 1)) not in {tuple(p[:2]) for p in found["people"]}
+    # a person is seven small whole numbers and a square, nothing else
+    assert all(len(p) == 7 and all(isinstance(v, int) for v in p[2:]) for p in found["people"])
+    for secret in ("Secret", "1AA", "+44", "51.23", a.id, a.referral_code, a.consent_at.strftime("%H:%M:%S")):
+        assert secret not in d.text, secret
+
+
+def test_a_name_cannot_break_out_of_the_page(db):
+    person(db, 52, 0)
+    db.query(Council).one().name = "</script><script>alert(1)"
+    db.commit()
+    page = c.render(c.data(c.residents(db), datetime.now(UTC)), "")
+    assert "alert(1)" in page and "<script>alert(1)" not in page
+
+
+def test_days_are_counted_in_uk_time(db):
+    u, v = person(db, 52, 0), person(db, 53, 0)
+    u.consent_at = datetime(2026, 7, 1, 22, 59, tzinfo=UTC)
+    v.consent_at = datetime(2026, 7, 1, 23, 1, tzinfo=UTC)  # already 2 July here
+    db.commit()
+    found = c.data(c.residents(db), datetime(2026, 7, 3, 12, tzinfo=UTC))
+    assert found["start"] == "2026-07-01" and found["days"] == 2
+    assert sorted(p[3] for p in found["people"]) == [0, 1]
 
 
 def test_nobody_gets_in_without_the_link(db, client, monkeypatch):
     assert client.get("/check/" + "0" * 32).status_code == 404
-    assert client.get("/check/%C3%A9").status_code == 404
+    assert client.get("/check/" + "0" * 32 + "?data=1").status_code == 404
+    assert client.get("/check/%C3%A9?data=1").status_code == 404
     monkeypatch.setenv("TURNSTILE_SECRET", "")
     get_settings.cache_clear()
     assert c.token() is None
 
 
 def test_an_empty_database_still_gives_a_page(db, client):
-    assert "0 residents" in client.get(f"/check/{c.token()}").text
+    assert client.get(f"/check/{c.token()}").status_code == 200
+    assert client.get(f"/check/{c.token()}?data=1").json()["people"] == []
