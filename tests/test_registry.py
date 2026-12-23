@@ -1,12 +1,14 @@
 """Council routing: every council code points at the right scraper, and our own scrapers
 for councils the library doesn't cover. No network."""
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from app.adapters import overrides as ov
-from app.adapters.base import LookupInput, MissingInput, NoCollectionsForAddress
+from app.adapters.base import LookupInput, MissingInput, NoCollectionsForAddress, RawCollection
 from app.adapters.registry import audit, load_specs
+
+SOON = RawCollection("Refuse", date.today() + timedelta(days=1))
 
 
 def test_every_council_code_is_real_and_claimed_once():
@@ -173,9 +175,9 @@ def test_second_scraper_is_tried_when_the_first_fails(monkeypatch):
         name = "alternate"
 
         def fetch(self, lookup, validate=True):
-            return ["ok"]
+            return [SOON]
 
     monkeypatch.setattr(schedule, "_adapters_for", lambda c: [A(), B()])
     monkeypatch.setattr(schedule, "get_settings", lambda: SimpleNamespace(demo_mode=False))
     prop = SimpleNamespace(postcode="W5 1AA", uprn=None, house_number="1")
-    assert schedule.fetch_collections(SimpleNamespace(), prop) == ["ok"]
+    assert schedule.fetch_collections(SimpleNamespace(), prop) == [SOON]

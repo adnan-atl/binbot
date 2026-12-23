@@ -275,6 +275,11 @@ CUSTOM: dict[str, AdapterSpec] = {
         url="https://portal.walthamforest.gov.uk/",
         needs_uprn=True, needs_postcode=True, requires=frozenset({"uprn"}),
         note="AchieveForms lookup, no browser: one request by UPRN."),
+    "E08000009": AdapterSpec(
+        module="BinBotTrafford", gss_code="E08000009", name="Trafford",
+        url="https://apps.trafford.gov.uk/bincollections/",
+        needs_postcode=True, needs_house_number=True, requires=frozenset({"postcode"}),
+        note="The council's page says which of ten printed calendars a home is on; we know their pattern."),
 }
 
 

@@ -106,8 +106,9 @@ def test_a_message_is_claudes_until_theres_an_answer_then_adnans_until_its_ticke
     assert len(tags) == 1 and "<@U0C2FMB5RHD>" in tags[0] and card["ts"] in tags[0]
     react(draft)
     assert _open(db) == []
-    jobs.show_board(db)
-    assert "1 message answered" in slack.posts[-1]["text"] + edits[-1]["text"]
+    edits.clear(), slack.posts.clear()
+    jobs.show_board(db)  # a new board, or an edit to today's and its thread: this runs on any day
+    assert "1 message answered" in "".join(p["text"] for p in slack.posts + edits)
 
 
 def test_something_else_from_them_needs_a_new_answer(client, db, slack):

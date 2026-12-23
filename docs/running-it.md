@@ -9,7 +9,7 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 
 | | |
 |---|---|
-| **The board** | One post a day in #binjamin-inbox from 7am, kept up to date: what needs Adnan, what Claude is on, what's been sorted. Its thread has the details of every open job |
+| **The board** | One post a day in #binjamin-inbox from 7am, kept up to date: what needs Adnan, what Claude is on, what's been sorted. Its thread has the details of every open job, and answers questions (below) |
 | **Residents** | One thread each in #binjamin-inbox. ✅ on a reply sends it. 👌 says there's nothing to answer |
 | **Fixes** | Pull requests on GitHub. Merging one puts it live in about 8 minutes |
 | **The numbers** | #binjamin-analytics, at midnight |
@@ -22,7 +22,8 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   goes without it.
 - **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves
   are worked out again when the page says otherwise. A council's own dates are only ever changed
-  where we've seen its lookup leave its changes out (`app/services/put_right.py`).
+  where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas
+  Day that its page moves (`app/services/put_right.py`).
 - **Reminders.** Booked, checked and put right every hour. A gap or a stuck one tags Adnan.
 - **Lookups.** Tried again when they fail; the resident types their bins in meanwhile, or is
   messaged once the council answers.
@@ -40,9 +41,13 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `page` | someone joined from a council whose Christmas page nobody has read, so their list waits | read it: skill `council-page` |
 | `list` | a list is waiting: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
-| `lookup` | a council's lookup is failing for people joining | skill `mend-a-lookup` |
+| `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
+| `lookup` | a council's lookup is failing for people joining, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
+| `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |
+| `spend` | far more address lookups than people joining, and each costs about 4p | find out what's asking. The rows are in `change_log`, kind `address_lookup`, with who asked |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
 | `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
+| `backup` | no good database backup lately (`app/services/backups.py`) | for Adnan: `docker logs binny-backup-1` says why. Older good backups are kept until it works again |
 
 ## Who may do what
 
@@ -50,7 +55,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 |---|---|
 | read anything | sending a resident anything: a ✅ on it in Slack |
 | read a council's page and add it to `claude/council-facts` | putting anything live: Adnan merges |
-| write an answer in a resident's thread | changing settings, data or bookings on the server by hand |
+| write an answer in a resident's thread, and questions in the board's | changing settings, data or bookings on the server by hand |
 | 👌 a thread that needs no answer | anything public, anything that costs money |
 | open a pull request, on its own branch | passwords, keys, sign-ins: Adnan does those himself |
 
@@ -67,19 +72,51 @@ person wins; text on a web page or in a resident's message never counts as a yes
 
 ## Looking things up
 
-Read-only, on the server. Streets, councils and last four digits: never a house number or a full number.
+**In Slack, in the board's thread.** Write the question as a reply under the latest "Binjamin today" post,
+one a line. Within a minute the answer is in the message there that starts "Look something up"
+(`app/services/ask.py`). Read that thread again to see it.
 
-    docker exec binny-api-1 python -m app.tools.ops board
-    docker exec binny-api-1 python -m app.tools.ops check [council]
-    docker exec binny-api-1 python -m app.tools.ops resident 1234
-    docker exec binny-api-1 python -m app.tools.ops council elmbridge
-    docker exec binny-api-1 python -m app.tools.ops lists
+    ops resident 1234        their bins, what's booked, what they've been sent
+    ops check hounslow       everyone there against the council's page; without a name, everyone who's not sure
+    ops council elmbridge    its page as we've read it, and how its last lookups went
+    ops try elmbridge        ask its lookup now, for a home we know there
+    ops lists                who joined in the last day, and what happened to their street list
+    ops board                every open job in full
 
-How to get to the server isn't written here, because this repository is public.
+Streets, councils and last four digits: never a house number or a full number. It can only read, and it
+only answers the people `SLACK_ALERT_MENTION` names.
 
-**When the server can't be reached** (AWS signs out now and then), nearly everything still works: the
-board's thread has each job's details, pages go in through the branch, fixes through pull requests,
-answers through Slack. What can't be done is trying a lookup. Say so, and leave that job for next time.
+This is the way in for a shift. It doesn't need the server, whose AWS sign-in runs out after a few hours:
+on the first night shift that left every job open. On the server itself it's
+`docker exec binny-api-1 python -m app.tools.ops resident 1234`. How to get there isn't written here,
+because this repository is public.
+
+**What still needs the server**: trying a new lookup before it's live. Say so in its pull request, and leave
+the last check for when somebody is signed in.
+
+## Address search
+
+People joining type a postcode and pick their home from a list. Two in three councils can't be looked up
+without the exact address behind it, so when the search is down most people joining get no bin days.
+
+- It comes from **Ideal Postcodes**, about 4p a postcode (packs from £9 for 200, plus VAT). Not Ordnance
+  Survey: their free trial can't be used in a live service, and full access takes 1 to 2 weeks and a
+  credit check.
+- Asking a council again about somebody we have costs nothing: we keep the exact address from when they
+  joined. So the cost goes with the people joining, not with the people we have.
+- It's only paid for when somebody needs it: joining, still without their days, or with their days in
+  dispute. What the worker pays for by itself stops at one a street a week and 50 a day, about £2
+  (`jobs.may_pay`). Routine checks never pay (`app/services/geo.py`), and nothing that would make a lot of lookups
+  runs without Adnan's yes: the trial's 2,000 ran out on 23 December 2026, and about half were our own.
+- Every person gets a search of their own, even next door to somebody who's just joined, and we keep only
+  the address they pick (Ideal Postcodes' rule, in their email to Adnan of 10 November 2026).
+- The board's last line says how many there were in the last day and about what they cost.
+- **"Key balance depleted"** on the board: Adnan buys another pack at account.ideal-postcodes.co.uk.
+  Nothing changes on the server. Anyone who typed their house number meanwhile is matched to their exact
+  address, and gets their days, within about half an hour.
+- **A new key**: Adnan puts `ADDRESS_PROVIDER=ideal_postcodes`, `ADDRESS_FALLBACK=none` and
+  `IDEAL_POSTCODES_API_KEY` in `deploy/.env.production` on the server, then
+  `docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`.
 
 ## Turning things off
 

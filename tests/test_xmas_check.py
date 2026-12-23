@@ -164,7 +164,7 @@ def test_every_entry_is_in_the_file_for_its_first_letter_once_and_in_order():
     ({"moves": {"2026-12-25": "2026-11-28"}}, "can't move to"), ({"categories": {"compost": {}}}, "don't know compost"),
     ({"moves": {"2026-12-28": "2026-12-29"}}, "Christmas Day's bins"), ({"fix": 1}, "don't use fix"),
     ({"areas": {"North": {"normal_from": "2027-01-04"}}}, "an area can't have normal_from"),
-    ({"categories": {"garden": {"pause": ["2026-12-25", "2027-01-07"]}}}, "only has moves, skip and paused"),
+    ({"categories": {"garden": {"pause": ["2026-12-25", "2027-01-07"]}}}, "only has moves, often, skip and paused"),
 ])
 def test_an_entry_somebody_got_wrong_is_turned_away(change, wrong):
     good = {"code": "E07000999", "council": "Test", "checked": "2026-12-23, test.gov.uk/bins", "moves": {"2026-12-25": "2026-12-28"}}

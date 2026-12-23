@@ -35,7 +35,10 @@ services:
     env_file: .env.production
     environment:
       SCRAPER_URL: http://scraper:8100
+      BACKUPS_DIR: /backups              # says so when the daily backup stops (services/backups.py)
     networks: [default, data]
+    volumes:
+      - backups:/backups:ro
     command: python -m app.workers.main
     depends_on:
       db: { condition: service_healthy }
@@ -89,7 +92,10 @@ services:
       - caddy_config:/config
     depends_on: [api]
 
-  # Daily database backup into the `backups` volume; keeps the last 14 days.
+  # Daily database backup into the `backups` volume; keeps the last 14 days. A dump only gets its
+  # final name once pg_dump has succeeded and the file is whole and has the residents in it. If not,
+  # it's thrown away, nothing older is deleted, `failed` marks when it started going wrong, and it
+  # tries again every 15 minutes. The worker reads the marker and tells the team (services/backups.py).
   backup:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -106,9 +112,21 @@ services:
         until pg_isready -q; do sleep 5; done
         while true; do
           f=/backups/binny-$$(date +%Y-%m-%d).sql.gz
-          pg_dump --no-owner | gzip > "$$f.tmp" && mv "$$f.tmp" "$$f" && echo "backup: $$f"
-          find /backups -name 'binny-*.sql.gz' -mtime +14 -delete
-          sleep 86400
+          rm -f /backups/binny-*.tmp
+          if pg_dump --no-owner -Z 6 -f "$$f.tmp" && gunzip -t < "$$f.tmp" &&
+             gunzip -c < "$$f.tmp" | tail -n 10 | grep -q 'PostgreSQL database dump complete' &&
+             gunzip -c < "$$f.tmp" | grep -q '^COPY public.users ' &&
+             mv "$$f.tmp" "$$f"; then
+            echo "backup: $$f"
+            rm -f /backups/failed
+            find /backups -name 'binny-*.sql.gz' -mtime +14 -delete
+            sleep 86400
+          else
+            echo "backup: failed, trying again in 15 minutes" >&2
+            rm -f "$$f.tmp"
+            [ -f /backups/failed ] || touch /backups/failed
+            sleep 900
+          fi
         done
     depends_on:
       db: { condition: service_healthy }
@@ -129,7 +147,7 @@ services:
           if [ -n "$$BACKUP_S3_BUCKET" ]; then
             if AWS_ACCESS_KEY_ID="$$BACKUP_AWS_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$$BACKUP_AWS_SECRET_ACCESS_KEY" \
                aws s3 sync /backups "s3://$$BACKUP_S3_BUCKET/db/" --region "$${BACKUP_S3_REGION:-eu-west-2}" \
-                 --exclude "*.tmp" --sse AES256 --only-show-errors; then
+                 --exclude "*.tmp" --exclude failed --sse AES256 --only-show-errors; then
               echo "offsite: backups copied to $$BACKUP_S3_BUCKET"
               [ -n "$$BACKUP_HEARTBEAT_URL" ] && curl -fsS -m 10 -o /dev/null "$$BACKUP_HEARTBEAT_URL" || true
             else

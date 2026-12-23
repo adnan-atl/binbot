@@ -249,10 +249,11 @@ def test_a_bin_the_page_says_isnt_collected_comes_off_and_so_does_its_reminder(c
     booked = lambda: [b["label"] for r in db.scalars(select(Reminder).where(Reminder.collection_date == soon)) for b in r.bins]
     assert "Garden waste" in booked()
     stop = {"garden": {"paused": [date.today().isoformat(), (soon + timedelta(days=3)).isoformat()]}}
+    monkeypatch.setattr(holidays, "CLOSED", ("2030-12-25", "2031-01-01"))  # an ordinary day, whenever this is run
     _page(monkeypatch, {**PAGE, "moves": {}, "categories": stop})
-    assert put_right.drop_not_collected(db) == 0  # its lookup may know better, unless we've seen that it doesn't
+    assert put_right.put_changes_in(db) == 0  # its lookup may know better, unless we've seen that it doesn't
     _page(monkeypatch, {**PAGE, "moves": {}, "categories": stop, "lookup": ["garden"]})
-    assert put_right.drop_not_collected(db) == 1 and put_right.drop_not_collected(db) == 0
+    assert put_right.put_changes_in(db) == 1 and put_right.put_changes_in(db) == 0
     top_up_reminders(db)
     db.expire_all()
     assert "Garden waste" not in booked()

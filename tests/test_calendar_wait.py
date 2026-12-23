@@ -24,7 +24,7 @@ def _down_signup(client, db, monkeypatch):
     uid = j["user_id"]
     client.post(f"/api/users/{uid}/phone", json={"phone": "07700900123", "consent": True})
     user = db.get(User, uid)
-    signup.activate(db, user)  # as their hi on WhatsApp does
+    signup.activate(db, user)  # as their hi on WhatsApp does (test_said_hi.py)
     db.commit()
     return user, state
 

@@ -7,7 +7,8 @@ description: Find out why a council's bin lookup is failing and mend it. Use for
 
 ## First, is it ours to mend?
 
-Look at the error in the job (the board's thread, or `ops council <name>`) and at the page itself.
+Look at the error in the job (the board's thread, or `ops council <name>`) and at the page itself. `ops try
+<name>` in the board's thread asks the council again now: it may have mended itself.
 
 | What you see | What it is | What to do |
 |---|---|---|
@@ -16,6 +17,9 @@ Look at the error in the job (the board's thread, or `ops council <name>`) and a
 | a browser timeout after 90s | the page changed, or the library waits for something that never comes | write our own, over plain HTTP |
 | "no collections" for one address | a flat, a shop, or a new home | not a broken lookup. Leave it |
 | a parse error | the page's wording changed | mend the parsing, with the new page as the test |
+| "its dates have all passed" | the library works the dates out from a list that has run out, or reads a page the council has left | write our own from the page the council uses now |
+| "no adapter for council" | nobody has built one, so people there can only type their bins in | write our own, starting with the council that has the most people waiting |
+| "adapter needs uprn" | we had no exact address to ask with: the address search was down, or hadn't that street | not the council's lookup. `docs/running-it.md`, "Address search" |
 
 ## Mending it
 
@@ -30,7 +34,8 @@ Look at the error in the job (the board's thread, or `ops council <name>`) and a
 4. **Test it** against a made-up page with made-up addresses (the repository is public), including the
    wrong-house trap.
 5. **Try it for real** from the server before opening the pull request: two or three homes in different
-   parts of the council, and a flat. Say in the pull request what came back and how long it took.
+   parts of the council, and a flat. Say in the pull request what came back and how long it took. Can't get
+   to the server? Open it as a draft and say this check is missing.
 6. Check what it gives against the council's Christmas page.
 
 Never put a resident's address in a test, a commit or a pull request. Go easy on the council: a handful of

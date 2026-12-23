@@ -12,25 +12,31 @@ A job's key is "<kind>:<what it's about>":
   page    someone joined from a council whose Christmas page nobody has read
   list    a street list is held until its dates can be confirmed
   dates   a council's calendar and its own Christmas page disagree about a home
+  stuck   someone finished joining and said hi, and their reminders still aren't on
   lookup  a council's lookup is failing for people signing up
+  addresses  the address search is failing, so people joining have to type their house number
+  spend   far more address lookups than people joining, and each one costs money
   quiet   a resident with nothing coming up: their council's calendar may have stopped
   undelivered  WhatsApp took a reminder, then said it never arrived
+  backup  the daily database backup has stopped working (services/backups.py)
 
 Who it needs: "claude" is on the board only, and Claude works through them (docs/running-it.md).
 "adnan" is also posted once with his name on it, so nothing is unless only a person can do it: a
-reply to tick, or our WhatsApp account itself.
+reply to tick, our WhatsApp account itself, or a backup to mend on the server.
 """
 import hashlib
 import logging
 import re
+import threading
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.db import session_factory
 from app.models import (
     ChangeLog,
     Council,
@@ -51,6 +57,8 @@ SHOWN = 8  # jobs listed on the board before "and 4 more"
 SLACK_EDIT = 3900  # Slack edits a message up to 4,000 characters
 STILL_FAILING = timedelta(hours=2)  # a lookup that failed this recently isn't mended yet
 WAKE_EVERY = timedelta(minutes=30)  # Claude is woken at most this often
+ASK_AGAIN = timedelta(minutes=15)  # how often we see whether the address search is back
+NO_ADDRESS = "needs uprn"  # a lookup that couldn't be tried without the exact address (adapters/base.py)
 
 
 def _now() -> datetime:
@@ -124,7 +132,8 @@ def sync(db: Session, kind: str, found: dict[str, dict]) -> None:
 # ---- the kinds that need more than a line ------------------------------------------------------
 
 _PLAIN = (  # what a scraper says -> what it means
-    (("403", "forbidden", "blocked", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
+    (("dates have all passed",), "every date it gives has passed"),
+    (("403", "forbidden", "blocked", "blocks", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
     (("ssl", "certificate"), "its site has a broken security certificate"),
     (("timeout", "timed out", "took too long"), "its site didn't answer in time"),
     (("connection", "resol", "max retries", "unreachable", "502", "503", "504", "500", "server error"), "its site is down"),
@@ -139,8 +148,15 @@ def plain(error: str | None) -> str:
 
 
 def lookup_failed(db: Session, council: Council, district: str, error: str) -> None:
-    raise_job(db, f"lookup:{council.gss_code}", f"{council.name}: lookups are failing",
-              [f"Last one: {plain(error)}. People there are asked to type their bins in."], who=[district],
+    from app.services.schedule import NO_LOOKUP
+
+    if NO_ADDRESS in error and open_jobs(db, "addresses"):
+        return  # with no address search there's nothing to ask them with, and that's a job already
+    title, said = "lookups are failing", f"Last one: {plain(error)}"
+    if NO_LOOKUP in error:
+        title, said = "we have no lookup for it", "Nobody has built one"
+    raise_job(db, f"lookup:{council.gss_code}", f"{council.name}: {title}",
+              [f"{said}. People there are asked to type their bins in."], who=[district],
               raw=" ".join(f"{council.adapter or ''} {error}".split())[:300])
 
 
@@ -153,6 +169,114 @@ def lookups_mended(db: Session) -> None:
                 Snapshot.council_id == council.id, Snapshot.ok.is_(True), Snapshot.source.in_(("council", "prefetch")),
                 Snapshot.fetched_at > last).limit(1)):
             settle(db, r.scope_id, "it's answering again")
+
+
+def address_search_failed(postcode: str, errors: list[str], refused: bool) -> None:
+    """Somebody joining got no list of addresses. One job, however many people it happens to, opened in
+    the background so none of them waits for it. Postcode district only."""
+    district = (postcode or "").split(" ")[0]
+    if get_settings().demo_mode:
+        _addresses_job(errors, refused, district)
+    else:
+        threading.Thread(target=_addresses_job, args=(errors, refused, district), daemon=True).start()
+
+
+def _addresses_job(errors: list[str], refused: bool, district: str) -> None:
+    db = session_factory()()
+    try:
+        addresses_failed(db, errors, refused, who=[district])
+    except Exception:
+        log.exception("address search job failed")
+        db.rollback()
+    finally:
+        db.close()
+
+
+ADDRESS_SERVICES = {"os_places": "Ordnance Survey", "ideal_postcodes": "Ideal Postcodes"}
+ADDRESS_HELP = "https://github.com/adnan-atl/binbot/blob/main/docs/running-it.md#address-search"
+
+
+def addresses_failed(db: Session, errors: list[str], refused: bool, who: list[str] = ()) -> None:
+    said = [(ADDRESS_SERVICES.get(name, name), why) for name, _, why in (e.partition(": ") for e in errors)]
+    raise_job(db, "addresses:search", "Address search is failing", [
+        " ".join(f"{name} says \"{why}\"." for name, why in said) + " People joining type their house number "
+        "instead, and a council that needs the exact address can't be looked up from that."
+        + (f" It's our account with them: <{ADDRESS_HELP}|what to do>." if refused else "")],
+        who=who, needs="adnan" if refused else "claude", raw="; ".join(errors)[:300])
+
+
+def addresses_mended(db: Session) -> None:
+    """Nobody may be joining when it comes back, so we ask. One lookup every 15 minutes, only while it's down."""
+    from app.services import geo
+
+    for r in open_jobs(db, "addresses"):
+        if _now() - _at(r.diff["last"]) < ASK_AGAIN:
+            continue
+        said = geo.address_search_says()
+        if said:
+            r.diff = {**r.diff, "last": _now().isoformat(), "raw": said[:300]}
+            db.commit()
+            continue
+        settle(db, r.scope_id, "it's answering again")
+        for held_up in open_jobs(db, "lookup"):  # councils we'd no address to ask with
+            if NO_ADDRESS in held_up.diff.get("raw", ""):
+                settle(db, held_up.scope_id, "the address search is back")
+
+
+SPENT = "address_lookup"  # ChangeLog: one row for every address lookup we paid for
+PENCE = 4  # about what each one costs
+OURS_A_DAY = 50  # what the worker may pay for in a day, about £2, however many people we have
+
+
+def paid_lookup(provider: str, by: str, postcode: str) -> None:
+    """Kept so "where did they all go?" has an answer: the trial's 2,000 ran out on the busiest day we'd
+    had, and about half were our own checks."""
+    db = session_factory()()
+    try:
+        db.add(ChangeLog(scope="service", scope_id=postcode, kind=SPENT, diff={"by": by, "from": provider}))
+        db.commit()
+    except Exception:
+        log.exception("an address lookup wasn't counted")
+        db.rollback()
+    finally:
+        db.close()
+
+
+def may_pay(postcode: str) -> bool:
+    """The worker, wanting a street's address list for somebody who's stuck: their council has lost their
+    home, or gives the street two sets of days. Once a week a street, and OURS_A_DAY between them all, so
+    what we spend goes with the people joining and never with the people we have."""
+    db = session_factory()()
+    try:
+        rows = db.execute(select(ChangeLog.scope_id, ChangeLog.detected_at, ChangeLog.diff).where(
+            ChangeLog.kind == SPENT, ChangeLog.detected_at > _now() - timedelta(days=7))).all()
+    finally:
+        db.close()
+    ours = [(pc, at if at.tzinfo else at.replace(tzinfo=timezone.utc)) for pc, at, d in rows if d.get("by") != "api"]
+    return all(pc != postcode for pc, _ in ours) and sum(at > _now() - timedelta(hours=24) for _, at in ours) < OURS_A_DAY
+
+
+def _spent(db: Session, now: datetime) -> tuple[int, int, str]:
+    rows = db.scalars(select(ChangeLog.diff).where(ChangeLog.kind == SPENT, ChangeLog.detected_at > now - timedelta(hours=24))).all()
+    return len(rows), sum(1 for d in rows if d.get("by") != "api"), f"£{len(rows) * PENCE / 100:.2f}"
+
+
+def spent_line(db: Session, now: datetime) -> str:
+    n, ours, cost = _spent(db, now)
+    return (f"_{_n(n, 'address lookup', 'address lookups')}, about {cost}"
+            + (f". {ours} of them {'was' if ours == 1 else 'were'} our own" if ours else "") + "._") if n else ""
+
+
+def spending(db: Session, now: datetime | None = None) -> None:
+    """Far ahead of the people joining means a mistake of ours, or somebody using the search for themselves."""
+    now = now or _now()
+    n, ours, cost = _spent(db, now)
+    joined = db.scalar(select(func.count()).select_from(User).where(User.created_at > now - timedelta(hours=24)))
+    if n > 100 and n > 4 * joined:
+        raise_job(db, "spend:addresses", "Address lookups are running high", [
+            f"{n} in 24 hours, about {cost}, and {_n(joined, 'person', 'people')} joined. {ours} were our own."], needs="adnan")
+    else:
+        settle(db, "spend:addresses", "back to normal")
 
 
 def who(user: User) -> str:
@@ -205,6 +329,23 @@ def check_everyone(db: Session, today: date | None = None) -> dict:
         job["who"].append(who(u))
     sync(db, "dates", found)
     return states
+
+
+# ---- people who asked to start and aren't on ---------------------------------------------------
+
+def never_started(db: Session, now: datetime | None = None) -> int:
+    """They finished on the website, gave their number and wrote to us, and they're still not on. Nobody
+    should be here for long. Left out: people we've asked "Shall I start your reminders?"."""
+    now = now or _now()
+    found = db.scalars(select(User).where(
+        User.status == UserStatus.pending, User.phone_e164.is_not(None), User.property_id.is_not(None),
+        User.consent_at.is_not(None), User.wa_step.is_not(None), User.wa_step != "web",
+        User.last_active_at > now - timedelta(days=7), User.last_active_at < now - timedelta(minutes=10))
+        .order_by(User.last_active_at)).all()
+    sync(db, "stuck", {"stuck:joining": {
+        "title": "People who asked to start aren't on", "who": [who(u) for u in found], "needs": "claude",
+        "lines": ["They finished joining on the website and wrote to us, and no reminders are booked for them."]}} if found else {})
+    return len(found)
 
 
 # ---- reminders that never arrived --------------------------------------------------------------
@@ -390,8 +531,8 @@ def board(db: Session, now: datetime | None = None) -> str:
     if sorted_ or wrote:
         said = list(dict.fromkeys(r.diff["title"].split(":")[0] for r in sorted_))[-6:] + ([_n(len(wrote), "message answered", "messages answered")] if wrote else [])
         out += [":ballot_box_with_check: *Sorted in the last 24 hours*: " + ", ".join(said), ""]
-    lists = xmas_lists.today_line(db, now)
-    return "\n".join(out + ([lists] if lists else [])).rstrip()
+    small = [line for line in (xmas_lists.today_line(db, now), spent_line(db, now)) if line]
+    return "\n".join(out + small).rstrip()
 
 
 def details(db: Session) -> str:
@@ -404,7 +545,7 @@ def details(db: Session) -> str:
                               *d.get("lines", []), *(f"• {w}" for w in d.get("who", [])),
                               *([f"`{d['raw']}`"] if d.get("raw") else [])]))
     text = "\n\n".join(out)
-    return text if len(text) <= SLACK_EDIT else text[:SLACK_EDIT - 80].rsplit("\n\n", 1)[0] + "\n\n…and more: `python -m app.tools.ops board` on the server."
+    return text if len(text) <= SLACK_EDIT else text[:SLACK_EDIT - 80].rsplit("\n\n", 1)[0] + "\n\n…and more: write `ops board` in this thread."
 
 
 def show_board(db: Session, now: datetime | None = None) -> None:
@@ -498,6 +639,9 @@ def tend(db: Session) -> dict:
     stats = xmas_lists.release(db)
     drafts(db)
     lookups_mended(db)
+    addresses_mended(db)
+    spending(db)
     undelivered(db)
+    never_started(db)
     show_board(db)
     return stats

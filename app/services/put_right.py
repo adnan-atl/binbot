@@ -1,31 +1,93 @@
 """
-Two ways a stored calendar goes stale without the council's lookup ever saying so, put right before
-the hourly top-up books anybody's reminders:
+Three ways a stored calendar goes stale without the council's lookup ever saying so, put right
+before the hourly top-up books anybody's reminders:
 
-  1. A bin the council's Christmas page says isn't collected that day. Listed by its lookup all the
-     same (Hounslow, Dec 2026: garden waste on Wed 30 Dec, in the middle of its two-week break), only
-     where the page's entry says the lookup leaves its changes out ("lookup" in app/data/christmas); or
-     carried on by us while a lookup was down (Three Rivers: garden waste on Christmas Eve).
-  2. Dates we worked out ourselves while a lookup was down, from sums or a page that have changed
+  1. Christmas changes its lookup leaves out (holidays.left_out). Hammersmith's only says "Fridays",
+     so two homes were down for Christmas Day (Dec 2026); Hounslow's still had garden waste on Wed 30
+     Dec, in the middle of its two-week break. New lookups come in right; this is for what's stored.
+  2. A bin we carried on ourselves while a lookup was down, on a day the page says it isn't collected
+     (Three Rivers: garden waste on Christmas Eve).
+  3. Dates we worked out ourselves while a lookup was down, from sums or a page that have changed
      since (Brighton, Dec 2026: Tuesday's bins carried on from Mon 21 Dec, every one a day early).
 
 Residents aren't messaged: nobody has been told about these dates yet, their reminder just follows.
 """
 import logging
 import threading
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (BinType, ChangeLog, CollectionEvent, Council, Property, Reminder, ReminderStatus, Snapshot,
                         User, UserStatus)
 from app.services import holidays
+from app.services.schedule import LEFT_OUT, remember_left_out
 
 log = logging.getLogger(__name__)
 
 GOING_OUT = timedelta(minutes=2)  # a reminder due this soon is the dispatcher's
 _one_at_a_time = threading.Lock()  # it runs when the worker starts and at :20, and they can meet
+SINCE = date(2026, 11, 30)  # the dates that show which day is a bin's usual one
+
+
+def put_changes_in(db: Session, today: date | None = None) -> int:
+    today, gone = today or date.today(), []
+    known = set(db.scalars(select(ChangeLog.scope_id).where(ChangeLog.kind == LEFT_OUT)))
+    closed = [date.fromisoformat(d) for d in holidays.CLOSED]
+    for council in db.scalars(select(Council)):
+        pages = holidays.pages(council.gss_code)
+        if len(pages) != 1:  # not read, or a timetable for each area: we can't tell which is theirs
+            continue
+        homes = (select(CollectionEvent.round_key).join(BinType, BinType.id == CollectionEvent.bin_type_id)
+                 .where(BinType.council_id == council.id, CollectionEvent.date > today).distinct())
+        if not pages[0].entry.get("lookup"):  # then only one that's down for a day nobody works, or was
+            homes = homes.where(or_(CollectionEvent.date.in_(closed), CollectionEvent.round_key.in_(known)))
+        for key in db.scalars(homes).all():
+            gone += _put_in(db, key, pages[0], today, key in known)
+    _unbook(db, gone)
+    db.commit()
+    return len(gone)
+
+
+def _put_in(db: Session, key: str, page: "holidays.Page", today: date, known: bool) -> list[tuple[str, str, date]]:
+    """One round's. Returns (round, bin, the day it had) for each date that moved or went."""
+    stored: dict[BinType, list[CollectionEvent]] = defaultdict(list)
+    for e, bt, source in db.execute(
+            select(CollectionEvent, BinType, Snapshot.source).join(BinType, BinType.id == CollectionEvent.bin_type_id)
+            .outerjoin(Snapshot, Snapshot.id == CollectionEvent.snapshot_id)
+            .where(CollectionEvent.round_key == key, CollectionEvent.date >= SINCE)).all():
+        if source != "projected" or e.date <= today:  # what we work out has the page's changes in
+            stored[bt].append(e)
+    wrong = holidays.left_out(page, [(page.kind(bt.council_label, bt.category.value),
+                                      {e.date for e in events if e.date > today},
+                                      {e.date for e in events if e.date <= today})
+                                     for bt, events in stored.items()], today, known=known)
+    gone, moved = [], []
+    for (bt, events), days in zip(stored.items(), wrong):
+        # Not one that's there because we moved it: a Monday and Friday bin's Fri 25 Dec, now on Mon 28
+        off = [e for e in events if e.date in days and not (e.moved_from and holidays.sent_to(
+            page.gss, bt.council_label, bt.category.value, e.moved_from) == e.date)]
+        gone += [(key, bt.id, e.date) for e in off]
+        moved += [(bt.id, e.date, days[e.date], e.snapshot_id) for e in off]
+        for e in off:
+            db.delete(e)
+    db.flush()
+    for bt_id, usual, to, snapshot_id in moved:
+        if to is None:
+            continue
+        there = db.scalar(select(CollectionEvent).where(
+            CollectionEvent.round_key == key, CollectionEvent.bin_type_id == bt_id, CollectionEvent.date == to))
+        if there is None:
+            there = CollectionEvent(round_key=key, bin_type_id=bt_id, date=to, snapshot_id=snapshot_id)
+            db.add(there)
+        there.moved_from = there.moved_from or usual
+        db.flush()
+    if moved:
+        remember_left_out(db, key, [{"bin_type_id": b, "from": u.isoformat(), "to": to and to.isoformat()}
+                                    for b, u, to, _ in moved])
+    return gone
 
 
 def drop_not_collected(db: Session, today: date | None = None) -> int:
@@ -35,14 +97,12 @@ def drop_not_collected(db: Session, today: date | None = None) -> int:
         if len(pages) != 1:  # not read, or a timetable for each area: we can't tell which is theirs
             continue
         page = pages[0]
-        for e, bt, source in db.execute(
-                select(CollectionEvent, BinType, Snapshot.source).join(BinType, BinType.id == CollectionEvent.bin_type_id)
-                .outerjoin(Snapshot, Snapshot.id == CollectionEvent.snapshot_id)
-                .where(BinType.council_id == council.id, CollectionEvent.date > today)).all():
-            kind = page.kind(bt.council_label, bt.category.value)
-            if source != "projected" and not page.beats_lookup(kind):
-                continue
-            moves = (page.moves(kind) or [{}])[0]
+        for e, bt in db.execute(
+                select(CollectionEvent, BinType).join(BinType, BinType.id == CollectionEvent.bin_type_id)
+                .join(Snapshot, Snapshot.id == CollectionEvent.snapshot_id)
+                .where(BinType.council_id == council.id, CollectionEvent.date > today,
+                       Snapshot.source == "projected")).all():
+            moves = (page.moves(page.kind(bt.council_label, bt.category.value)) or [{}])[0]
             if moves.get(e.date, e.date) is not None or any(to == e.date for to in moves.values()):
                 continue
             db.add(ChangeLog(scope="round", scope_id=e.round_key, kind="not_collected",
@@ -117,4 +177,5 @@ def redo_worked_out(db: Session, today: date | None = None) -> int:
 
 def follow_pages(db: Session) -> dict:
     with _one_at_a_time:
-        return {"not_collected": drop_not_collected(db), "worked_out_again": redo_worked_out(db)}
+        return {"put_in": put_changes_in(db), "not_collected": drop_not_collected(db),
+                "worked_out_again": redo_worked_out(db)}

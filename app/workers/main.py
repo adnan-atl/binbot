@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import daily_report, jobs, put_right, signup, xmas_lists
+from app.services import backups, daily_report, geo, jobs, put_right, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -44,8 +44,10 @@ def follow_then_book(db):
 
 def main():
     from app.core.errors import init_errors
+    from app.services import ask
 
     init_errors("worker")
+    geo.ASKED_BY = "worker"
     sched = BlockingScheduler(timezone="Europe/London")
     sched.add_job(_with_db(monitor.dispatch), "interval", minutes=1, id="dispatch")
     sched.add_job(_with_db(refresh_then_book), "interval", hours=1, id="refresh",
@@ -59,6 +61,8 @@ def main():
     # Then check the whole promise held: nothing coming up unbooked, nothing stuck, nobody's
     # calendar run dry. Tags the team in Slack if any of it broke.
     sched.add_job(_with_db(reminder_watchdog), "cron", minute=35, id="watchdog")
+    # Questions in the board's thread, for a Claude that can't get to the server
+    sched.add_job(_with_db(ask.answer), "interval", minutes=1, id="ask")
     # Everyone's Christmas dates against their council's own page: what disagrees is a job
     sched.add_job(_with_db(jobs.check_everyone), "cron", minute=40, id="dates")
     sched.add_job(_with_db(jobs.check_everyone), "date", id="dates-now",
@@ -66,6 +70,8 @@ def main():
     # Lists whose dates now agree go out, mended lookups come off, the board is brought up to date
     sched.add_job(_with_db(xmas_lists.second_look), "date", id="second-look")
     sched.add_job(_with_db(jobs.tend), "interval", minutes=5, id="jobs")
+    # The daily database backup: a job for Adnan when it stops working
+    sched.add_job(_with_db(backups.check), "cron", minute=50, id="backups")
     sched.add_job(_with_db(monitor.health_check), "cron", hour=4, minute=15, id="health")
     sched.add_job(_with_db(monitor.resolve_disputes), "cron", hour=4, minute=45, id="disputes")
     sched.add_job(_with_db(purge_unrecognised), "cron", hour=5, minute=5, id="purge")
