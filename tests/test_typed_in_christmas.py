@@ -68,3 +68,10 @@ def test_which_typed_in_councils_still_have_no_table():
     # Halton, Canterbury and East Lindsey: nothing we could confirm on 22 Dec. (Walsall's site checks
     # browsers too, on the branch that's waiting for January.)
     assert set(BLOCKED) - set(COUNCILS) <= {"E06000006", "E07000106", "E07000137", "E08000030"}
+
+
+def test_wiltshire_garden_waste_stops_for_christmas():
+    # Somebody typed Fridays from 25 Dec 2026 and was booked for Christmas Day
+    assert _dates("E06000054", "garden", "FRI", "fortnightly", "2026-12-21", days=32) == ["01-08", "01-22"]
+    assert _dates("E06000054", "garden", "WED", "fortnightly", "2026-12-21", days=32) == ["12-23", "01-20"]
+    assert _dates("E06000054", "general", "WED", days=16) == ["12-23", "12-30", "01-06"]
