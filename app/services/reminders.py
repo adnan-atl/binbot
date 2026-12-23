@@ -607,10 +607,34 @@ def _wants_share(db: Session, user: User, now_utc: datetime | None = None) -> bo
             and bool(user.phone_e164) and _reminded_for_a_week(db, user, now_utc))
 
 
+# The after-a-week test (Jan 2027). A Christmas list counts as a new sign-up's one thing to pass on,
+# so nobody who had one would ever get the ask after Done, which has brought the most neighbours.
+# People who signed up by themselves on 22 Dec 2026 and had their list still get it, once.
+AFTER_WEEK_JOINED = date(2026, 12, 22)
+AFTER_WEEK_LISTS_DONE = datetime(2027, 1, 1, tzinfo=ZoneInfo("UTC"))  # asked since then = they've had it
+
+
+def _in_after_week_test(db: Session, user: User, now_utc: datetime) -> bool:
+    from app.services import xmas_lists
+
+    def aware(at: datetime) -> datetime:
+        return at if at.tzinfo else at.replace(tzinfo=ZoneInfo("UTC"))
+
+    if (not get_settings().share_after_list or user.referred_by_id or not user.phone_e164
+            or user.status != UserStatus.active or user.share_nudged_at is None
+            or aware(user.share_nudged_at) >= AFTER_WEEK_LISTS_DONE
+            or aware(user.created_at).astimezone(ZoneInfo("Europe/London")).date() != AFTER_WEEK_JOINED):
+        return False
+    got = xmas_lists.row_for(db, user)
+    return (got is not None and (got.diff or {}).get("list") == "sent"
+            and _reminded_for_a_week(db, user, now_utc))
+
+
 def share_after_done(db: Session, user: User, phone: str) -> bool:
     """They just tapped Done on a reminder: the product worked, and the chat window is open,
     so the nudge goes now as free text (no template, no charge)."""
-    if not _wants_share(db, user):
+    now = datetime.now(ZoneInfo("UTC"))
+    if not _wants_share(db, user, now) and not _in_after_week_test(db, user, now):
         return False
     send_share(db, phone, user, kind="share")
     user.share_nudged_at = datetime.now(ZoneInfo("UTC"))

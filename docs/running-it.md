@@ -84,4 +84,5 @@ answers through Slack. What can't be done is trying a lookup. Say so, and leave 
 ## Turning things off
 
 In `deploy/.env.production`, then restart: `LISTS_BY_PAGE=false` (lists wait for a ✅ again),
-`JOBS_BOARD=false` (no board; the jobs are still kept).
+`JOBS_BOARD=false` (no board; the jobs are still kept),
+`SHARE_AFTER_LIST=false` (nobody who had a Christmas list is asked to share again).

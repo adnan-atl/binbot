@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     # Send a street's Christmas list with nobody looking when every date agrees with the council's own
     # Christmas page (services/xmas_check.py). Off = those wait for a tick in Slack, as before 23 Dec 2026.
     lists_by_page: bool = True
+    # The after-a-week test: people who signed up by themselves on 22 Dec 2026 and had a Christmas list
+    # still get the share message after a Done (services/reminders.py). Off = the list was their only ask.
+    share_after_list: bool = True
     # Start Claude's scheduled task the moment a job comes up, instead of at its next hour: the
     # task's /fire address and token, made on claude.ai under the task's API trigger. Empty = off.
     claude_fire_url: str = ""
