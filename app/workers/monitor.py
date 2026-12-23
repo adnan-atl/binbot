@@ -287,7 +287,7 @@ def approve_held_move(db: Session, ts: str, approver: str) -> str | None:
 def health_check(db: Session) -> dict:
     """
     Probe each council adapter with one real property we already serve. A council with
-    no users isn't probed here (the nightly test covers those), nor is one that blocks us.
+    no users isn't probed here (services/lookup_check.py asks all of them), nor is one that blocks us.
     This can change a round's dates without anyone rebuilding reminders (it's 4am, and nobody's
     told): the :20 top-up puts what's booked right (reminders._put_right).
     """

@@ -863,6 +863,19 @@ def _family_drafts(user_id: str, text: str, postcodes: list[str]) -> None:
         db.close()
 
 
+def _whose_fault(council, error: str) -> str:
+    """Only blames the council for what's the council's."""
+    from app.adapters.base import unreachable
+
+    if jobs.supplier_down(council, error):
+        return "Its online forms are down, with every council's that uses the same supplier."
+    if unreachable(error):
+        return "Its site isn't answering us."
+    if jobs.plain(error) == jobs.NOT_FOUND:
+        return "Its calendar has nothing for the address we asked about."
+    return "We can't read its calendar. That's ours to mend, not the council's, and it's on the board."
+
+
 def _family_draft(db: Session, user: User, pc: str) -> bool:
     """False when they're still waiting for it: it hasn't gone, and there's nothing to tick."""
     from app.adapters.registry import BLOCKED
@@ -887,7 +900,8 @@ def _family_draft(db: Session, user: User, pc: str) -> bool:
             res = refresh_round(db, prop, source=PREFETCH)  # nobody lives there yet: not re-checked weekly
             db.commit()
             if res.error:
-                _post_failed(db, user, pc, council, "Its calendar didn't answer.")
+                jobs.lookup_failed(db, prop.council, _district(pc), res.error)
+                _post_failed(db, user, pc, council, _whose_fault(prop.council, res.error))
                 return False
         days = round_days(db, prop.round_key, today)
         if not in_window(days, today):
