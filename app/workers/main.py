@@ -44,6 +44,7 @@ def follow_then_book(db):
 
 def main():
     from app.core.errors import init_errors
+    from app.services import ask
 
     init_errors("worker")
     sched = BlockingScheduler(timezone="Europe/London")
@@ -59,6 +60,8 @@ def main():
     # Then check the whole promise held: nothing coming up unbooked, nothing stuck, nobody's
     # calendar run dry. Tags the team in Slack if any of it broke.
     sched.add_job(_with_db(reminder_watchdog), "cron", minute=35, id="watchdog")
+    # Questions in the board's thread, for a Claude that can't get to the server
+    sched.add_job(_with_db(ask.answer), "interval", minutes=1, id="ask")
     # Everyone's Christmas dates against their council's own page: what disagrees is a job
     sched.add_job(_with_db(jobs.check_everyone), "cron", minute=40, id="dates")
     sched.add_job(_with_db(jobs.check_everyone), "date", id="dates-now",

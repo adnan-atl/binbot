@@ -130,7 +130,7 @@ def sync(db: Session, kind: str, found: dict[str, dict]) -> None:
 # ---- the kinds that need more than a line ------------------------------------------------------
 
 _PLAIN = (  # what a scraper says -> what it means
-    (("403", "forbidden", "blocked", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
+    (("403", "forbidden", "blocked", "blocks", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
     (("ssl", "certificate"), "its site has a broken security certificate"),
     (("timeout", "timed out", "took too long"), "its site didn't answer in time"),
     (("connection", "resol", "max retries", "unreachable", "502", "503", "504", "500", "server error"), "its site is down"),
@@ -472,7 +472,7 @@ def details(db: Session) -> str:
                               *d.get("lines", []), *(f"• {w}" for w in d.get("who", [])),
                               *([f"`{d['raw']}`"] if d.get("raw") else [])]))
     text = "\n\n".join(out)
-    return text if len(text) <= SLACK_EDIT else text[:SLACK_EDIT - 80].rsplit("\n\n", 1)[0] + "\n\n…and more: `python -m app.tools.ops board` on the server."
+    return text if len(text) <= SLACK_EDIT else text[:SLACK_EDIT - 80].rsplit("\n\n", 1)[0] + "\n\n…and more: write `ops board` in this thread."
 
 
 def show_board(db: Session, now: datetime | None = None) -> None:
