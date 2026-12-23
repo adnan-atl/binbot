@@ -100,14 +100,28 @@ def test_off_until_started_and_the_usual_page_when_the_database_is_down(client, 
     assert ht.page_for("203.0.113.1", PHONE) is None
 
 
-def results(og, oat, left_out=5):
+def rows(page, n, device="iPhone", zone="Europe/London", gap=3600, start=0, steps=(1, 1, 1), invited=0):
+    return [[page, start + i * gap, zone, device, invited, *steps] for i in range(n)]
+
+
+def results(og, oat):
     def fake(q):
         if "reminders_switched_on" in q:
             return [["og", og[1], og[1]], ["oat", oat[1], oat[1]]]
-        if "GROUP BY" not in q:
-            return [[left_out]]
-        return [["og", og[0], og[0], 9, 9, 8, 8, 7, 7], ["oat", oat[0], oat[0], 9, 9, 8, 8, 7, 7]]
+        assert "LIMIT" in q  # PostHog gives 100 rows otherwise
+        return rows("og", og[0]) + rows("oat", oat[0])
     return fake
+
+
+def test_scanners_and_somebody_refreshing_dont_count(on, monkeypatch):
+    got = (rows("oat", 9, gap=1, steps=(0, 0, 0)) + rows("oat", 1, start=20, steps=(1, 0, 0))  # one phone, ten times
+           + rows("og", 5, "scanner", "America/Los_Angeles") + rows("og", 1, "Pixel", steps=(1, 1, 0), invited=1)
+           + rows("", 3))
+    monkeypatch.setattr(daily_report, "_hogql", lambda q: [] if "reminders_switched_on" in q else got)
+    n = ht.numbers(ht.current())
+    assert n["oat"] == {"visits": [1, 1], "postcode": [1, 1], "days": [0, 0], "number": [0, 0], "on": [0, 0]}
+    assert n["og"] == {"visits": [1, 0], "postcode": [1, 0], "days": [1, 0], "number": [0, 0], "on": [0, 0]}
+    assert (n["again"], n["abroad"], n["left_out"]) == (9, 5, 3)
 
 
 @pytest.mark.parametrize("og, oat, says", [
