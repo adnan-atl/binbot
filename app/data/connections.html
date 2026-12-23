@@ -1,0 +1,325 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Who brought whom</title><style>
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,sans-serif;color:#302323;background:#fff;-webkit-text-size-adjust:100%}
+h1{font-size:20px;line-height:1.2;margin:0}h2{font-size:15px;margin:22px 0 4px}p{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible{outline:2px solid #302323;outline-offset:2px}
+.quiet{color:#6e6363;font-size:13px}
+#stage{position:relative;height:62vh;height:62svh;min-height:380px;background:#fbfaf6;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas.drag{cursor:grabbing}
+#zoom{position:absolute;top:12px;right:12px;display:grid;gap:6px;justify-items:end}
+#zoom button{min-width:44px;height:44px;padding:0 12px;text-align:center;background:#fff;border:1px solid #e0dace;border-radius:10px;font-size:20px}
+#stage #home{position:absolute;top:12px;left:12px;height:44px;padding:0 14px;background:#fff;border:1px solid #e0dace;border-radius:10px;font-size:14px}
+#card{position:absolute;left:12px;right:12px;bottom:12px;background:#fff;border:1px solid #e0dace;border-radius:12px;padding:12px 48px 12px 14px;max-width:380px}
+#card[hidden]{display:none}#card b{display:block;font-size:16px}#card svg{display:block;width:100%;height:34px;margin-top:8px}
+#card .x{position:absolute;top:2px;right:2px;width:44px;height:44px;text-align:center;font-size:22px;line-height:1}
+#time{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid #e6e1d7}
+#play{flex:none;width:84px;height:44px;text-align:center;background:#302323;color:#fff;border-radius:10px;font-weight:600}
+#time label{flex:1;min-width:0}#time input{display:block;width:100%;height:28px;margin:0;accent-color:#302323}
+#when{display:block;font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#side{padding:16px}
+.row{display:grid;grid-template-columns:1fr auto;gap:0 12px;width:100%;min-height:44px;padding:8px 10px;margin:0 -10px;width:calc(100% + 20px);border-radius:8px;border-bottom:1px solid #f0ebe1}
+.row:hover,.row[aria-pressed=true]{background:#f3efe6}.row span:nth-child(2){font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.row .quiet{grid-column:1/-1}
+.key{display:flex;flex-wrap:wrap;gap:2px 14px;margin:10px 0 0}.key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+@media(min-width:900px){body{display:grid;grid-template:1fr auto/1fr 360px;height:100vh;overflow:hidden}
+#stage{height:auto;min-height:0}#time{grid-row:2;grid-column:1;border:0;border-top:1px solid #e6e1d7}
+#side{grid-column:2;grid-row:1/3;overflow:auto;border-left:1px solid #e6e1d7;padding:20px}}
+</style></head><body>
+<div id="stage"><canvas id="map" aria-label="Map of residents and who brought whom. The same is listed beside it."></canvas>
+<div id="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div><button id="home">Whole country</button>
+<div id="card" role="status" hidden></div></div>
+<div id="time"><button id="play">Play</button><label><span id="when"></span><input id="day" type="range" min="0" step="1" aria-label="Day"></label></div>
+<div id="side"><h1>Who brought whom</h1><p class="quiet" id="asof"></p>
+<p class="key"><span><i style="background:#0b7a75"></i>Came through a link</span><span><i style="background:#d98324"></i>Didn't</span><span><i style="background:#fff;border:2px solid #8b8078"></i>Has stopped</span></p>
+<h2>Hotspots</h2><p class="quiet">Five or more residents, each within about half a mile of another.</p><div id="spots"></div>
+<h2>Biggest chains</h2><p class="quiet">One person's link, and the links of everyone it brought.</p><div id="chains"></div>
+<h2>Longest links</h2><div id="far"></div>
+<p class="quiet" style="margin-top:22px">No names or addresses. Each person is drawn inside a square more than a mile wide, and where they are in it means nothing.</p></div>
+<script type="application/json" id="data">__DATA__</script>
+<script type="application/json" id="outline">__OUTLINE__</script>
+<script>
+(function () {
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var D = JSON.parse($('data').textContent), LAND = new Path2D(JSON.parse($('outline').textContent));
+var cv = $('map'), g = cv.getContext('2d'), W = 0, H = 0;
+var LINK = '#0b7a75', NOT = '#d98324', INK = '#302323', MILES = 0.691; // miles in one unit of the map
+var view = { x: 0, y: 0, k: 1 }, fly = null, sel = null, day = D.days, playing = 0, queued = false, P, kids;
+var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function many(n, one, more) { return n.toLocaleString('en-GB') + ' ' + (n === 1 ? one : more); }
+function date(d) { return new Date(Date.parse(D.start) + d * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }); }
+
+// ---- the people. Those in one square are fanned out inside it, in the order they joined.
+function load() {
+  var squares = {}, seen = {};
+  kids = {};
+  D.people.forEach(function (p) { var s = p[0] + ' ' + p[1]; squares[s] = (squares[s] || 0) + 1; });
+  P = D.people.map(function (p, i) {
+    var s = p[0] + ' ' + p[1], n = seen[s] = (seen[s] || 0) + 1, c = Math.min(.24, .8 / Math.sqrt(squares[s]));
+    var r = squares[s] === 1 ? 0 : c * Math.sqrt(n - .5), a = n * 2.39996;
+    if (p[2] >= 0) (kids[p[2]] = kids[p[2]] || []).push(i);
+    return { i: i, x: p[0] + r * Math.cos(a), y: p[1] + r * Math.sin(a), sq: s, by: p[2], day: p[3], on: p[4], place: D.places[p[5]], link: p[6] };
+  });
+  D.spots.forEach(function (s) {
+    s.x = s.y = 0; s.r = 0;
+    s.who.forEach(function (i) { s.x += P[i].x / s.who.length; s.y += P[i].y / s.who.length; });
+    s.who.forEach(function (i) { s.r = Math.max(s.r, Math.hypot(P[i].x - s.x, P[i].y - s.y)); });
+    s.r += .35;
+  });
+}
+function there(p) { return p.day <= day; }
+function sizeNow(s) { return s.who.filter(function (i) { return there(P[i]); }).length; }
+function chainOf(i) { // everyone joined to this person by links, up and down
+  var top = i, met = {}, look, all = [];
+  while (P[top].by >= 0 && !met[top]) { met[top] = 1; top = P[top].by; }
+  look = [top]; met = {};
+  while (look.length) { var k = look.pop(); if (met[k]) continue; met[k] = 1; all.push(k); (kids[k] || []).forEach(function (c) { look.push(c); }); }
+  return all;
+}
+
+// ---- moving about
+function sx(x) { return (x - view.x) * view.k + W / 2; }
+function sy(y) { return (y - view.y) * view.k + H / 2; }
+function limits() { return [Math.min(W / 640, H / 1000) * .8, 170]; }
+function hold(v) {
+  var l = limits(); v.k = Math.max(l[0], Math.min(l[1], v.k));
+  v.x = Math.max(0, Math.min(650, v.x)); v.y = Math.max(150, Math.min(1130, v.y)); return v;
+}
+function fit(pts, most) {
+  var xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return p.y; });
+  var x0 = Math.min.apply(0, xs), x1 = Math.max.apply(0, xs), y0 = Math.min.apply(0, ys), y1 = Math.max.apply(0, ys);
+  var below = $('card').hidden ? 0 : Math.min($('card').offsetHeight + 12, H * .5), room = H - below;
+  var k = Math.min((W - 90) / Math.max(x1 - x0, .01), (room - 90) / Math.max(y1 - y0, .01), most || 90);
+  return hold({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 + below / 2 / k, k: k });
+}
+function home() { return fit([{ x: 40, y: 230 }, { x: 610, y: 1105 }]); }
+function go(to) {
+  if (still) { view = to; return draw(); }
+  fly = { from: { x: view.x, y: view.y, k: view.k }, to: to, at: performance.now(), ms: 650 }; draw();
+}
+function zoomAt(px, py, by) {
+  fly = null;
+  var x = (px - W / 2) / view.k + view.x, y = (py - H / 2) / view.k + view.y, l = limits();
+  view.k = Math.max(l[0], Math.min(l[1], view.k * by));
+  view.x = x - (px - W / 2) / view.k; view.y = y - (py - H / 2) / view.k; hold(view); draw();
+}
+
+// ---- drawing
+function draw() { if (!queued) { queued = true; requestAnimationFrame(paint); } }
+function circle(x, y, r) { g.beginPath(); g.arc(x, y, r, 0, 7); }
+var bubbles = [];
+function paint(now) {
+  queued = false;
+  if (fly) {
+    var t = Math.min(1, Math.max(0, (now - fly.at) / fly.ms)), e = t < .5 ? 4 * t * t * t : 1 - Math.pow(2 - 2 * t, 3) / 2, a = fly.from, b = fly.to;
+    // the zoom moves evenly in steps of times-bigger, and the place at the middle keeps pace with it
+    var k = a.k * Math.pow(b.k / a.k, e), m = Math.abs(b.k / a.k - 1) < .01 ? e : (1 / k - 1 / a.k) / (1 / b.k - 1 / a.k);
+    view = { x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m, k: k };
+    if (t === 1) fly = null; else draw();
+  }
+  var d = window.devicePixelRatio || 1;
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
+  g.save(); g.translate(W / 2 - view.x * view.k, H / 2 - view.y * view.k); g.scale(view.k, view.k);
+  g.fillStyle = '#efe9dc'; g.fill(LAND); g.strokeStyle = '#fff'; g.lineWidth = 1 / view.k; g.stroke(LAND); g.restore();
+  names();
+  var lit = null;
+  if (sel) { lit = {}; sel.who.forEach(function (i) { lit[i] = 1; if (sel.spot && P[i].by >= 0) lit[P[i].by] = 1; }); }
+  // hotspots, once you're close enough to see into them
+  D.spots.forEach(function (s) {
+    if (s.r * view.k < 26 || sizeNow(s) < D.least) return;
+    circle(sx(s.x), sy(s.y), s.r * view.k); g.fillStyle = 'rgba(48,35,35,.07)'; g.fill();
+    g.strokeStyle = 'rgba(48,35,35,.35)'; g.lineWidth = 1; g.stroke();
+    words(s.name + ' · ' + sizeNow(s), sx(s.x), sy(s.y) - s.r * view.k - 9, '600 13px', INK);
+  });
+  P.forEach(function (p) { if (!(lit && lit[p.i])) line(p, false, !!lit); });
+  if (lit) P.forEach(function (p) { if (lit[p.i]) line(p, true); });
+  var r = Math.max(2.6, Math.min(9, view.k * .085));
+  [0, 1].forEach(function (front) {
+    P.forEach(function (p) {
+      if (!there(p) || (lit ? +!!lit[p.i] : 1) !== front) return;
+      var x = sx(p.x), y = sy(p.y);
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) return;
+      g.globalAlpha = front ? 1 : .22;
+      if (playing && day - p.day < 2) { circle(x, y, r + 5 + (day - p.day) * 7); g.fillStyle = p.link ? 'rgba(11,122,117,.22)' : 'rgba(217,131,36,.28)'; g.fill(); }
+      circle(x, y, r + (lit && front ? 1.5 : 0));
+      g.fillStyle = p.on ? (p.link ? LINK : NOT) : '#fff'; g.fill();
+      g.strokeStyle = p.on ? '#fff' : '#8b8078'; g.lineWidth = p.on ? 1 : 1.5; g.stroke();
+      if (sel && sel.i === p.i) { circle(x, y, r + 5); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); }
+      g.globalAlpha = 1;
+    });
+  });
+  // from further out, a hotspot is a number. Ones that would sit on each other share one.
+  bubbles = [];
+  D.spots.forEach(function (s) {
+    var n = sizeNow(s);
+    if (n < D.least || s.r * view.k >= 26) return;
+    var x = sx(s.x), y = sy(s.y), near = bubbles.filter(function (b) { return Math.hypot(b.x - x, b.y - y) < 32; })[0];
+    if (near) { near.x = (near.x * near.n + x * n) / (near.n + n); near.y = (near.y * near.n + y * n) / (near.n + n); near.n += n; near.spots.push(s); }
+    else bubbles.push({ x: x, y: y, n: n, spots: [s] });
+  });
+  bubbles.forEach(function (b) {
+    b.r = 12 + Math.min(9, Math.sqrt(b.n));
+    g.globalAlpha = lit && !b.spots.some(function (s) { return s.who.some(function (i) { return lit[i]; }); }) ? .3 : 1;
+    circle(b.x, b.y, b.r); g.fillStyle = INK; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#fff'; g.font = '700 14px system-ui,-apple-system,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(b.n, b.x, b.y + .5);
+    g.globalAlpha = 1;
+  });
+}
+function words(t, x, y, font, colour) {
+  g.font = font + ' system-ui,-apple-system,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 4; g.strokeText(t, x, y); g.fillStyle = colour; g.fillText(t, x, y);
+}
+function names() {
+  D.towns.forEach(function (t) { if (view.k >= t[3]) words(t[0], sx(t[1]), sy(t[2]), '400 12px', '#8b8078'); });
+}
+function line(p, bright, dim) {
+  if (p.by < 0 || !there(p) || !there(P[p.by])) return;
+  var q = P[p.by], ax = sx(q.x), ay = sy(q.y), bx = sx(p.x), by = sy(p.y);
+  var cx = (ax + bx) / 2 - (by - ay) * .15, cy = (ay + by) / 2 + (bx - ax) * .15, len = Math.hypot(bx - ax, by - ay);
+  if (len < 1) return;
+  g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(cx, cy, bx, by);
+  g.strokeStyle = bright ? INK : 'rgba(48,35,35,' + (dim ? .08 : .32) + ')'; g.lineWidth = bright ? 2 : 1; g.stroke();
+  if (bright && len > 34) { // an arrow halfway, pointing at whoever was brought
+    var mx = (ax + 2 * cx + bx) / 4, my = (ay + 2 * cy + by) / 4, a = Math.atan2(by - ay, bx - ax);
+    g.save(); g.translate(mx, my); g.rotate(a); g.beginPath(); g.moveTo(6, 0); g.lineTo(-4, -5); g.lineTo(-4, 5); g.closePath(); g.fillStyle = INK; g.fill(); g.restore();
+  }
+}
+
+// ---- choosing something
+function card(title, lines, who) {
+  var c = $('card'), x = el('button', '×', 'x');
+  c.textContent = ''; c.appendChild(el('b', title));
+  lines.forEach(function (t) { if (t) c.appendChild(el('p', t)); });
+  if (who) c.appendChild(bars(who));
+  x.setAttribute('aria-label', 'Close'); x.onclick = clear; c.appendChild(x); c.hidden = false;
+}
+function bars(who) { // how many joined each day
+  var n = [], NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), top;
+  for (var i = 0; i <= D.days; i++) n.push(0);
+  who.forEach(function (i) { n[P[i].day]++; });
+  top = Math.max.apply(0, n);
+  s.setAttribute('viewBox', '0 0 ' + n.length + ' 20'); s.setAttribute('preserveAspectRatio', 'none');
+  s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'People joining each day since ' + date(0));
+  n.forEach(function (v, i) { var r = document.createElementNS(NS, 'rect'), h = v ? Math.max(2, 20 * v / top) : .6;
+    r.setAttribute('x', i + .1); r.setAttribute('width', .8); r.setAttribute('y', 20 - h); r.setAttribute('height', h); r.setAttribute('fill', v ? INK : '#d8d0c2'); s.appendChild(r); });
+  return s;
+}
+function clear() { sel = null; $('card').hidden = true; mark(); draw(); }
+function pick(what, move, most) {
+  sel = what; mark();
+  if (move) go(fit(what.who.map(function (i) { return P[i]; }), most)); else draw();
+}
+function toNow() { if (playing) stop(); if (day !== D.days) { day = D.days; clock(); } }
+function pickSpot(s) {
+  toNow();
+  var days = s.who.map(function (i) { return P[i].day; }), first = Math.min.apply(0, days), last = Math.max.apply(0, days), linked = s.who.filter(function (i) { return P[i].link; }).length;
+  card(s.name, [many(s.who.length, 'resident', 'residents') + ', ' + (linked ? linked + ' through a link.' : 'none through a link.'),
+    first === last ? 'Everyone joined on ' + date(first) + '.' : 'Started ' + date(first) + '. ' + (s.fresh ? s.fresh + ' joined in the last 24 hours.' : 'Nobody new since ' + date(last) + '.')], s.who);
+  pick({ who: s.who, spot: s.name }, true, 95);
+}
+function pickPerson(i, move) {
+  var p = P[i], all = chainOf(i).filter(function (k) { return there(P[k]); }), own = (kids[i] || []).filter(function (k) { return there(P[k]); }).length;
+  var from = p.by >= 0 ? P[p.by] : null, apart = from ? Math.round(Math.hypot(+p.sq.split(' ')[0] - from.sq.split(' ')[0], p.sq.split(' ')[1] - from.sq.split(' ')[1]) * MILES) : 0;
+  card(p.place, ['Joined ' + date(p.day) + (p.on ? '.' : ', and has since stopped.'),
+    from ? 'Brought by someone in ' + from.place + (apart > 1 ? ', about ' + apart.toLocaleString('en-GB') + ' miles away.' : ', close by.') : p.link ? 'Came through a link from someone no longer with us.' : 'Came without a link.',
+    own ? 'Brought ' + many(own, 'person', 'people') + '.' : 'Hasn\'t brought anyone yet.', all.length > 2 ? 'This whole chain is ' + all.length + ' people.' : '']);
+  pick({ who: all, i: i }, move);
+}
+function tap(px, py) {
+  var b = bubbles.filter(function (b) { return Math.hypot(b.x - px, b.y - py) < Math.max(b.r, 22); })[0];
+  if (b) {
+    if (b.spots.length === 1 && day === D.days) return pickSpot(b.spots[0]);
+    return go(fit([].concat.apply([], b.spots.map(function (s) { return [{ x: s.x - s.r, y: s.y - s.r }, { x: s.x + s.r, y: s.y + s.r }]; })), 95));
+  }
+  var near = P.filter(there).map(function (p) { return [Math.hypot(sx(p.x) - px, sy(p.y) - py), p]; }).filter(function (n) { return n[0] < 22; }).sort(function (a, b) { return a[0] - b[0]; });
+  if (!near.length) return clear();
+  // several people under one finger: go closer first
+  var crowd = near.filter(function (n) { return Math.hypot(n[1].x - near[0][1].x, n[1].y - near[0][1].y) * view.k < 7; });
+  if (crowd.length > 1 && view.k < limits()[1] * .6) return go(fit(crowd.map(function (n) { return n[1]; }), 100));
+  pickPerson(near[0][1].i, false);
+}
+
+// ---- fingers, mouse and keys
+var down = {}, moved = 0, gap = 0;
+function where(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+cv.addEventListener('pointerdown', function (e) { cv.setPointerCapture(e.pointerId); if (!Object.keys(down).length) moved = 0; down[e.pointerId] = where(e); fly = null; gap = 0; cv.classList.add('drag'); });
+cv.addEventListener('pointermove', function (e) {
+  if (!down[e.pointerId]) return;
+  var was = down[e.pointerId], is = where(e), ids = Object.keys(down);
+  down[e.pointerId] = is; moved += Math.hypot(is.x - was.x, is.y - was.y);
+  if (ids.length > 1) {
+    var a = down[ids[0]], b = down[ids[1]], wide = Math.hypot(a.x - b.x, a.y - b.y);
+    if (gap) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, wide / gap);
+    gap = wide; moved = 99;
+  }
+  if (moved > 6) { view.x -= (is.x - was.x) / view.k / ids.length; view.y -= (is.y - was.y) / view.k / ids.length; hold(view); draw(); }
+});
+function up(e) { if (!down[e.pointerId]) return; delete down[e.pointerId]; gap = 0; if (!Object.keys(down).length) { cv.classList.remove('drag'); if (e.type === 'pointerup' && moved <= 6) { var p = where(e); tap(p.x, p.y); } } }
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', function (e) { e.preventDefault(); var p = where(e); zoomAt(p.x, p.y, Math.exp(-Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? .012 : .005))); }, { passive: false });
+$('in').onclick = function () { go(hold({ x: view.x, y: view.y, k: view.k * 2 })); };
+$('out').onclick = function () { go(hold({ x: view.x, y: view.y, k: view.k / 2 })); };
+$('home').onclick = function () { clear(); go(home()); };
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') clear(); });
+
+// ---- the days
+function clock() {
+  var on = P.filter(function (p) { return p.on && there(p); }).length, hot = D.spots.filter(function (s) { return sizeNow(s) >= D.least; }).length;
+  $('day').value = Math.floor(day);
+  $('when').textContent = (day >= D.days ? 'Today' : date(Math.floor(day))) + ' · ' + many(on, 'resident', 'residents') + ' · ' + many(hot, 'hotspot', 'hotspots');
+}
+function stop() { playing = 0; $('play').textContent = 'Play'; draw(); }
+function step(now) {
+  if (!playing) return;
+  day = Math.min(D.days, day + Math.min(100, now - playing) / 14000 * D.days); playing = now; clock(); draw();
+  if (day >= D.days) return stop();
+  requestAnimationFrame(step);
+}
+$('play').onclick = function () {
+  if (playing) return stop();
+  clear(); if (day >= D.days) day = 0;
+  playing = performance.now(); $('play').textContent = 'Pause'; requestAnimationFrame(step);
+};
+$('day').oninput = function () { if (playing) stop(); if (sel) clear(); day = +this.value; clock(); draw(); };
+
+// ---- the lists
+function row(into, name, n, note, act, key) {
+  var b = el('button', null, 'row'); b.appendChild(el('span', name)); b.appendChild(el('span', n)); b.appendChild(el('span', note, 'quiet'));
+  b.dataset.key = key; b.onclick = function () { act(); if (window.innerWidth < 900) $('stage').scrollIntoView({ behavior: still ? 'auto' : 'smooth' }); }; into.appendChild(b);
+}
+function mark() { document.querySelectorAll('.row').forEach(function (b) { b.setAttribute('aria-pressed', !!sel && b.dataset.key === (sel.spot ? 's' + sel.spot : sel.key)); }); }
+function lists() {
+  ['spots', 'chains', 'far'].forEach(function (id) { $(id).textContent = ''; });
+  $('asof').textContent = 'As of ' + D.now + '. Updates every minute.';
+  D.spots.forEach(function (s) {
+    var linked = s.who.filter(function (i) { return P[i].link; }).length;
+    row($('spots'), s.name, s.who.length, (linked || 'None') + ' through a link' + (s.fresh ? ' · ' + s.fresh + ' in the last 24 hours' : ''), function () { pickSpot(s); }, 's' + s.name);
+  });
+  D.chains.forEach(function (c) { row($('chains'), 'From ' + P[c[0]].place, c[1], many(c[2], 'council', 'councils') + ' · farthest ' + c[3].toLowerCase(), function () { toNow(); pickPerson(c[0], true); sel.key = 'c' + c[0]; mark(); }, 'c' + c[0]); });
+  D.far.forEach(function (f) { row($('far'), P[P[f[0]].by].place + ' to ' + P[f[0]].place, f[1], '', function () {
+    toNow(); pickPerson(f[0], false); sel.who = [f[0], P[f[0]].by]; sel.key = 'f' + f[0]; mark(); go(fit(sel.who.map(function (i) { return P[i]; }))); }, 'f' + f[0]); });
+  $('day').max = D.days; mark(); clock();
+}
+setInterval(function () {
+  if (document.hidden || playing) return;
+  fetch(location.pathname + '?data=1', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (n) {
+    if (!n || playing) return;
+    var today = day >= D.days, same = JSON.stringify(n.people) === JSON.stringify(D.people);
+    D = n; if (today) day = D.days;
+    if (!same) { if (sel) clear(); } // people can have moved up the list
+    load(); lists(); draw();
+  }).catch(function () {});
+}, 60000);
+
+function size() {
+  var r = $('stage').getBoundingClientRect(), d = window.devicePixelRatio || 1, first = !W;
+  W = r.width; H = r.height; cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+  if (first) view = home(); draw();
+}
+load(); lists(); size(); new ResizeObserver(size).observe($('stage'));
+})();
+</script></body></html>
