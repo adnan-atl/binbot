@@ -56,19 +56,22 @@ def _week(today: date) -> int:
 WIDE_NEIGHBOURS = 6  # a rescue for a round with residents tries this many homes
 
 
-def _neighbours(db: Session, prop: Property, wide: bool = False) -> list:
+def _neighbours(db: Session, prop: Property, wide: bool = False, paid_ok: bool = False) -> list:
     """
     Other homes on the postcode, never this one, two spread-out picks (first and middle).
     Residents on the round come first: theirs are the calendars that matter. The picks
     rotate weekly, so over a few weeks every home confirms the round, not the same two, and
     a home whose scrape is wrong (or that's on another round) shows up as a disagreement.
+
+    An address lookup costs money. Checking a street by itself makes do with the residents and
+    with what somebody joining there has just looked up; `paid_ok` is for somebody without days.
     """
     pool, seen = [], {prop.house_number}
     members = db.scalars(select(Property).where(Property.round_key == prop.round_key,
                                                 Property.id != prop.id)
                          .order_by(Property.created_at)).all()
     try:
-        hits = geo.lookup_addresses(prop.postcode)  # cached; usually already fetched at sign-up
+        hits = geo.lookup_addresses(prop.postcode, paid_ok=paid_ok)
     except Exception as e:  # address provider down: only residents to cross-check with
         log.warning("verify: address lookup failed for %s: %s", prop.postcode, e)
         hits = []
@@ -227,7 +230,7 @@ def rescue_round(db: Session, prop: Property, wide: bool = False) -> bool:
     if not council or council.status == CouncilStatus.unsupported:
         return False
     first, agreed, differed = None, [], []
-    for n in _neighbours(db, prop, wide=wide):
+    for n in _neighbours(db, prop, wide=wide, paid_ok=True):
         items = _ask(council, prop, n)
         if items is None:
             continue

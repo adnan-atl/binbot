@@ -1,4 +1,6 @@
 """The production deploy files stay in step with the app's settings."""
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -96,3 +98,25 @@ def test_browser_sessions_match_on_both_sides():
     assert int(sv["scraper"]["environment"]["BROWSER_SESSIONS"]) == \
         int(sv["selenium"]["environment"]["SE_NODE_MAX_SESSIONS"])
     assert sv["selenium"].get("mem_limit")  # a runaway browser can't take the whole server
+
+
+@pytest.mark.parametrize("env, sent", [
+    ("SLACK_BOT_TOKEN=t\n", ["t", "{channel}", "{mention} down"]),  # how the server is: nothing but the token
+    ("SLACK_BOT_TOKEN=t\nSLACK_ALERTS_CHANNEL=other\nSLACK_ALERT_MENTION=<@U1>\n", ["t", "other", "<@U1> down"]),
+    ("SLACK_BOT_TOKEN=t\nSLACK_ALERTS_CHANNEL=\n", []),  # there but empty: off
+    ("", []),
+])
+def test_the_servers_own_warnings_go_where_the_apps_do(tmp_path, env, sent):
+    """The app has a default channel; the server's script didn't, so its warnings went nowhere."""
+    script = (DEPLOY / "autoupdate.sh").read_text()
+    functions = script[script.index("envval() {"):script.index("# Services that should be running")]
+    (tmp_path / "env").write_text(env)
+    fake = tmp_path / "python3"  # stands in for the call to Slack: writes down what it was given
+    fake.write_text('#!/bin/sh\nshift\nprintf "%s\\n" "$@"\n')
+    fake.chmod(0o755)
+    out = subprocess.run(["bash", "-euo", "pipefail", "-c", f'ENV={tmp_path}/env\n{functions}\nalert down'],
+                         capture_output=True, text=True, check=True,
+                         env={"PATH": f"{tmp_path}:{os.environ['PATH']}"}).stdout
+    s = Settings.model_fields
+    assert out.splitlines() == [x.format(channel=s["slack_alerts_channel"].default,
+                                         mention=s["slack_alert_mention"].default) for x in sent]

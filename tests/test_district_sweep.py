@@ -95,8 +95,8 @@ def test_address_lookups_wait_out_rate_limits(monkeypatch):
     monkeypatch.setattr(ds.time, "sleep", lambda s: None)
     calls = []
 
-    def fetch(s, pc, paid_ok=True, errors=None, alert=True):
-        calls.append((paid_ok, alert))
+    def fetch(s, pc, errors=None, alert=True):
+        calls.append(alert)
         if len(calls) < 3:
             errors.append("os_places: Client error '429 Too Many Requests'")
             return []
@@ -104,7 +104,7 @@ def test_address_lookups_wait_out_rate_limits(monkeypatch):
 
     monkeypatch.setattr(ds.geo, "_fetch_addresses", fetch)
     assert ds._addresses("GL8 1AA")[0].uprn == "1"
-    assert calls == [(False, False)] * 3  # free provider only, no Slack alert, retried
+    assert calls == [False] * 3  # no job on the board, retried
 
 
 def test_api_keys_never_reach_the_logs():

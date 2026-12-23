@@ -179,11 +179,15 @@ are all up, so it also catches a database that's fallen over.
 
 Run these from `~/binbot`.
 
+**Never restart by hand without the `flock` in front.** The server checks itself every couple of minutes and
+starts whatever is down, so a restart by hand at that moment collides with it: on 23 December 2026 that stopped
+the database and the site for three minutes. With `flock`, the two take turns.
+
 | What | Command |
 |---|---|
 | See what's running | `docker compose -f deploy/docker-compose.prod.yml ps` |
 | Follow the logs | `docker compose -f deploy/docker-compose.prod.yml logs -f api worker` |
-| Restart after changing settings | `docker compose -f deploy/docker-compose.prod.yml up -d` |
+| Restart after changing settings | `flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d` |
 | Stop everything | `docker compose -f deploy/docker-compose.prod.yml down` (the data is kept) |
 | Messages the bot didn't understand | `docker compose -f deploy/docker-compose.prod.yml exec db psql -U binny binny -c "select detected_at, diff->>'text' from change_log where kind = 'unrecognised' order by detected_at desc limit 50;"` |
 
@@ -194,14 +198,17 @@ With auto-deploy set up you don't need this. Otherwise:
 ```
 cd ~/binbot
 git pull
-docker compose -f deploy/docker-compose.prod.yml up -d --build
+flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d --build
 ```
 
 Database migrations run automatically when the api starts.
 
 ## Backups
 
-A backup is taken once a day into the `backups` volume, and the last 14 days are kept.
+A backup is taken once a day into the `backups` volume, and the last 14 days are kept. One that
+fails or comes out incomplete is thrown away and tried again every 15 minutes, and no older backup is
+deleted until one works. After an hour of failing, or 26 hours without a new backup, Adnan is tagged in
+Slack; the reason is in `docker compose -f deploy/docker-compose.prod.yml logs backup`.
 
 **List them:**
 
@@ -213,7 +220,8 @@ docker compose -f deploy/docker-compose.prod.yml exec backup ls -lh /backups
 
 ```
 docker compose -f deploy/docker-compose.prod.yml exec backup sh -c \
-  'PGUSER=$POSTGRES_USER PGPASSWORD=$POSTGRES_PASSWORD pg_dump --no-owner $POSTGRES_DB | gzip > /backups/binny-manual.sql.gz'
+  'PGUSER=$POSTGRES_USER PGPASSWORD=$POSTGRES_PASSWORD pg_dump --no-owner -Z 6 -f /backups/binny-manual.tmp $POSTGRES_DB &&
+   mv /backups/binny-manual.tmp /backups/binny-manual.sql.gz && echo done'
 ```
 
 **Copy one to your computer:** run this on your computer, not the server. First copy the file
@@ -274,7 +282,7 @@ In the AWS console (region **London**):
    `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY`). Never paste the key in chat.
 5. Optional: a second healthchecks.io check (period **1 day**, grace **12 hours**) in
    `BACKUP_HEARTBEAT_URL`, so you hear if the copies stop.
-6. `docker compose -f deploy/docker-compose.prod.yml up -d`, then check
+6. `flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d`, then check
    `docker compose -f deploy/docker-compose.prod.yml logs offsite` says "backups copied".
 
 **To get one back** (server gone): sign in to the console with your own login, open the bucket →

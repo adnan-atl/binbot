@@ -150,5 +150,5 @@ def test_moved_dates():
 
 def test_christmas_moving_a_weekly_bin_about_doesnt_make_it_daily():
     rule = describe_rule(_d((12, 24), (1, 5), (1, 11), (1, 16), (1, 22)))  # Windsor, a new sign-up
-    assert rule["days"] == ["THU"] and rule["frequency"] == "weekly"
+    assert rule["days"] == ["FRI"] and rule["frequency"] == "weekly"
     assert is_daily(describe_rule([TODAY + timedelta(days=i) for i in range(14)])["days"])

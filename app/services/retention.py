@@ -4,7 +4,8 @@
   to the site, and no reminder that reached them. Someone getting reminders every week counts
   as using it, so a working subscription is never deleted. One whose number stopped working
   (every send fails) or who replied STOP stops counting from then.
-- A sign-up that never got as far as turning reminders on is deleted after 30 days.
+- A sign-up that never got as far as turning reminders on is deleted after 30 days. The addresses
+  they were shown and didn't pick go a day after they went quiet: those aren't ours to keep.
 - Sent messages are kept for 2 years (to answer "did I get a reminder?"), then deleted.
 - Messages the bot didn't understand: 90 days (reminders.purge_unrecognised).
 - Jobs on the team's board (a street and the last four digits): 60 days.
@@ -28,6 +29,7 @@ log = logging.getLogger(__name__)
 INACTIVE_DAYS = 730
 UNFINISHED_SIGNUP_DAYS = 30
 OUTBOX_KEEP_DAYS = 730
+LISTS_KEEP = timedelta(days=1)
 JOBS_KEEP_DAYS = 60  # the board's jobs name a street and four digits (services/jobs.py)
 
 
@@ -43,11 +45,24 @@ def purge_inactive(db: Session, now_utc: datetime | None = None) -> int:
     for u in users:
         delete_account(db, u)
     gone = db.execute(delete(Outbox).where(Outbox.created_at < now_utc - timedelta(days=OUTBOX_KEEP_DAYS)))
+    _forget_lists(db, now_utc)
     db.execute(delete(ChangeLog).where(ChangeLog.scope == "job", ChangeLog.detected_at < now_utc - timedelta(days=JOBS_KEEP_DAYS)))
     db.commit()
     if users or gone.rowcount:
         log.info("retention: deleted %d accounts and %d old messages", len(users), gone.rowcount)
     return len(users)
+
+
+def _forget_lists(db: Session, now_utc: datetime) -> None:
+    """A street's addresses, kept while somebody joining on WhatsApp picks theirs. Come back later and
+    they start again from their postcode."""
+    quiet = db.scalars(select(User).where(User.status == UserStatus.pending,
+                                          func.coalesce(User.last_active_at, User.created_at) < now_utc - LISTS_KEEP))
+    for u in quiet:
+        if (u.wa_data or {}).get("addresses"):
+            choosing = u.wa_step in ("address", "house")
+            u.wa_data = {} if choosing else {k: v for k, v in u.wa_data.items() if k != "addresses"}
+            u.wa_step = "postcode" if choosing else u.wa_step
 
 
 def delete_account(db: Session, user: User) -> None:

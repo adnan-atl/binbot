@@ -97,10 +97,11 @@
 {
   "code": "E07000075",
   "council": "Rochford",
-  "checked": "2026-12-22, rochford.gov.uk",
+  "checked": "2026-12-23, rochford.gov.uk",
+  "lookup": true,
   "timetable": "a_day_later",
   "categories": {
-    "garden": {"paused": ["2026-12-25", "2027-01-08"]}
+    "garden": {"moves": {"2027-01-08": "2027-01-09"}, "paused": ["2026-12-25", "2027-01-07"]}
   }
 },
 {

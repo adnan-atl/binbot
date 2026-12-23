@@ -7,6 +7,7 @@ from typing import Protocol
 class RawCollection:
     label: str  # bin label as the council names it
     date: date
+    usual: date | None = None  # the day its lookup gave, when the council's Christmas page moves it (holidays.py)
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ class CalendarAdapter(Protocol):
 _UNREACHABLE = ("timed out", "timeout", "read operation", "connecterror", "connection refused",
                 "connection reset", "remote end closed", "name or service not known",
                 "temporary failure in name resolution", "403", "forbidden", "502", "503", "504",
-                "website is down")
+                "handshake failure", "website is down")
 
 
 def unreachable(error: str | None) -> bool:

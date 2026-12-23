@@ -75,6 +75,7 @@ SHOWS_CHRISTMAS = {
     "E08000017",  # Doncaster
     "E07000041",  # Exeter
     "E09000012",  # Hackney
+    "E09000014",  # Haringey: its checker gives the usual day beside the moved one (seen 23 Dec 2026)
     "E07000089",  # Hart
     "E07000062",  # Hastings
     "E07000227",  # Horsham
@@ -424,7 +425,7 @@ def release(db: Session, now: datetime | None = None) -> dict:
         prop = user.property
         v = agrees(db, prop.council, prop.round_key, today, user, read)
         since = now - inbox._aware(row.detected_at)
-        up = _awake(now) or since < timedelta(minutes=30)
+        up = (_awake(now) or since < timedelta(minutes=30)) and not inbox.talking(db, user, now)
         if v.sure and up and since >= STREET_AFTER and in_window(own_days(db, user), today):
             row.diff = {**{k: x for k, x in row.diff.items() if k == "looked"}, "list": "sent", "how": "page"}
             user.share_nudged_at = now  # their one thing to pass on
@@ -449,11 +450,16 @@ def release(db: Session, now: datetime | None = None) -> dict:
         d, user = row.diff, db.get(User, row.scope_id)
         if d.get("done") or user is None:
             continue
+        if _by_hand(db, user, d["road"], row.detected_at):
+            row.diff = {**d, "done": "by hand"}
+            db.commit()
+            continue
         council = db.scalar(select(Council).where(Council.gss_code == d["gss"]))
         v = agrees(db, council, d["round_key"], today, read=read)
         msgs = [FAMILY_INTRO, list_text(d["road"], round_days(db, d["round_key"], today), user, today, partial=v.state == xmas_check.SO_FAR)]
         if v.sure and _awake(now) and _send_now(db, user, d["where"], council.name, msgs):
             row.diff = {**d, "done": "sent"}
+            jobs.family_sent(db, _thread(db, user), d["where"].split(", ")[-1])
             stats["sent"] += 1
         elif not v.sure and _awake(now) and now - inbox._aware(row.detected_at) > ASK_ADNAN:
             _post_draft(db, user, "family", d["where"], council.name, msgs, v.why,
@@ -550,6 +556,14 @@ def corrected(db: Session, user: User, text: str) -> None:
     db.commit()
 
 
+def _by_hand(db: Session, user: User, road_name: str | None, since: datetime) -> bool:
+    """Has somebody already answered with this road's list, written in the thread and ticked? Then it
+    mustn't go again when the page catches up."""
+    said = db.scalars(select(Outbox.body).where(Outbox.to_phone == user.phone_e164, Outbox.kind == "team_reply",
+                                                Outbox.error.is_(None), Outbox.created_at > since))
+    return any(_LIST_RE.search(re.sub(r"[*_~]", "", t or "")) and (road_name or "").lower() in t.lower() for t in said)
+
+
 def _drafts_done(db: Session, user: User, by: str) -> None:
     for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == DRAFT, ChangeLog.scope_id == user.id)):
         if row.diff.get("what") == "street" and not row.diff.get("sent_by"):
@@ -615,10 +629,12 @@ def send_due(db: Session, now: datetime | None = None) -> int:
     for row in rows:
         if not (row.diff or {}).get("due") or _due_at(row) > now:
             continue
+        user = db.get(User, row.scope_id)
+        if user is not None and user.phone_e164 and inbox.talking(db, user, now):
+            continue  # it goes once they've had their answer
         queue = row.diff.get("queue") or []
         row.diff = {k: v for k, v in row.diff.items() if k not in ("due", "queue")}
         db.commit()  # before sending, so nothing can go twice
-        user = db.get(User, row.scope_id)
         if user is None or not user.phone_e164 or user.status != UserStatus.active:
             continue  # deleted, or said STOP in the meantime
         try:
@@ -829,11 +845,17 @@ def _family_drafts(user_id: str, text: str, postcodes: list[str]) -> None:
         if user is None or not user.phone_e164:
             return
         inbox._post(user.phone_e164, text, "family")
+        waiting = []
         for pc in postcodes:
             if allow("family-list", user_id, 5, 86400):
-                _family_draft(db, user, pc)
+                if not _family_draft(db, user, pc):
+                    waiting.append(_district(pc))
             else:
+                waiting.append(_district(pc))
                 _post_failed(db, user, pc, "", "They've sent more than five today, so I stopped looking them up.")
+        thread = _thread(db, user)
+        if waiting and thread is not None:  # they were told "Give me a little while": somebody's waiting
+            jobs.asked(db, thread, f"{datetime.now(timezone.utc).timestamp():.6f}", family=waiting)
     except Exception:
         log.exception("family list draft failed")
         db.rollback()
@@ -841,7 +863,8 @@ def _family_drafts(user_id: str, text: str, postcodes: list[str]) -> None:
         db.close()
 
 
-def _family_draft(db: Session, user: User, pc: str) -> None:
+def _family_draft(db: Session, user: User, pc: str) -> bool:
+    """False when they're still waiting for it: it hasn't gone, and there's nothing to tick."""
     from app.adapters.registry import BLOCKED
     from app.models import CouncilStatus
     from app.services.prefetch import SOURCE as PREFETCH
@@ -850,22 +873,26 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
     today, council = _today(), ""
     try:
         council = geo.lookup_postcode(pc).district
-        hits = [a for a in geo.lookup_addresses(pc) if a.uprn or a.house_number]
+        hits = [a for a in geo.lookup_addresses(pc, asker=user.phone_e164 or user.id) if a.uprn or a.house_number]
         if not hits:
-            return _post_failed(db, user, pc, council, "There's no address list for that postcode.")
+            _post_failed(db, user, pc, council, "There's no address list for that postcode.")
+            return False
         prop = resolve_property(db, pc, hits[0].uprn, hits[0].house_number, hits[0].line)
         db.commit()
         council = prop.council.name
         if not round_has_calendar(db, prop.round_key):
             if prop.council.status == CouncilStatus.unsupported or prop.council.gss_code in BLOCKED:
-                return _post_failed(db, user, pc, council, "That council can't be looked up automatically.")
+                _post_failed(db, user, pc, council, "That council can't be looked up automatically.")
+                return False
             res = refresh_round(db, prop, source=PREFETCH)  # nobody lives there yet: not re-checked weekly
             db.commit()
             if res.error:
-                return _post_failed(db, user, pc, council, "Its calendar didn't answer.")
+                _post_failed(db, user, pc, council, "Its calendar didn't answer.")
+                return False
         days = round_days(db, prop.round_key, today)
         if not in_window(days, today):
-            return _post_failed(db, user, pc, council, "Its calendar has no dates for the next two weeks.")
+            _post_failed(db, user, pc, council, "Its calendar has no dates for the next two weeks.")
+            return False
         roads = {r for r in (road(a.line) for a in hits) if r}
         name = roads.pop() if len(roads) == 1 else road(hits[0].line)
         where = f"{name or 'the road'}, {_district(pc)}"
@@ -876,18 +903,21 @@ def _family_draft(db: Session, user: User, pc: str) -> None:
                 db.add(ChangeLog(scope="user", scope_id=user.id, kind=FAMILY_HELD, diff={
                     "gss": prop.council.gss_code, "round_key": prop.round_key, "road": name, "where": where}))
                 db.commit()
-            return
+                return False
+            return True
         why = problems(db, days, prop.council, prop.round_key, today)
         msgs = [FAMILY_INTRO, list_text(name, days, user, today, partial=is_partial(why))]
         if not why and _send_now(db, user, where, council, msgs):
-            return
+            return True
         sure = confident(days, prop.council, why, db)
         _post_draft(db, user, "family", where, council, msgs, [] if sure else why,
                     wrong=_wrong(days, prop.council, today), unsure=not sure, partial=is_partial(why))
+        return sure
     except Exception:
         log.exception("family list lookup failed")
         db.rollback()
         _post_failed(db, user, pc, council, "The lookup went wrong.")
+        return False
 
 
 def _send_now(db: Session, user: User, where: str, council: str, messages: list[str]) -> bool:

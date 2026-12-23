@@ -42,6 +42,10 @@ report has a "Button test" line: visits → reached the postcode step → switch
 Every server event carries `source: server`, `council` and
 `referred` (joined from someone's link).
 
+A visitor in a home page test (`app/services/homepage_test.py`) also carries `home_test`: `og` or `oat`,
+and `signup_home_test` on the person. Its numbers are on a private page and never in the nightly
+report, which counts all of them as binjamin.uk. `app/tools/homepage_test.py` starts and stops one.
+
 ### Website: visit and sign-up funnel
 
 | Event | When | Properties |
@@ -71,6 +75,7 @@ Every server event carries `source: server`, `council` and
 |---|---|---|
 | `signup_started` | Website address step, or first message from a new number | `via` (website / whatsapp), website: `calendar`, `shared`, `calendar_error`, `bins`; WhatsApp: `invite` |
 | `reminders_switched_on` | The welcome goes out (sign-up finished) | `via`, `mode`, `time`, `bins`, `offers_ok` (can hear about Alfred) |
+| `bin_given_in_chat` | They told us a bin's day in WhatsApp | `category`, `frequency`, `how`: told, nearby (said yes to the days of the streets around them) |
 | `referral_credited` | A friend they invited switched on (on the referrer) | |
 | `reminder_sent` | A reminder reached WhatsApp | `bins`, `mode`, `time`, `retried`, `with_news` |
 | `reminder_failed` | Gave up on a reminder | |

@@ -170,12 +170,13 @@
 {
   "code": "E09000033",
   "council": "Westminster",
-  "checked": "2026-12-22, westminster.gov.uk",
+  "checked": "2026-12-23, westminster.gov.uk",
+  "lookup": "weekday",
   "moves": {},
   "as_usual": ["2027-01-01"],
   "categories": {
-    "general": {"moves": {"2026-12-25": "unknown"}},
-    "recycling": {"moves": {"2026-12-25": "2026-12-26"}},
+    "general": {"moves": {"2026-12-25": "unknown"}, "often": {"2026-12-25": null}},
+    "recycling": {"moves": {"2026-12-25": "2026-12-26"}, "often": {"2026-12-25": null}},
     "food": {"moves": {"2026-12-25": "2026-12-26"}},
     "garden": {"paused": ["2026-12-23", "2027-01-05"]}
   }

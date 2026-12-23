@@ -357,7 +357,7 @@ def family(client, db, slack, xmas, monkeypatch):
     _trust(monkeypatch), _calendar(monkeypatch)
     uid = _on(client)
     _later(db)
-    monkeypatch.setattr(geo, "lookup_addresses", lambda pc, paid_ok=True: [
+    monkeypatch.setattr(geo, "lookup_addresses", lambda pc, paid_ok=True, asker="": [
         geo.AddressHit("99", f"3, MILL LANE, LONDON, {pc}", "3"), geo.AddressHit("98", f"5, MILL LANE, LONDON, {pc}", "5")])
     db.get(User, uid).last_inbound_at = datetime.now(timezone.utc)
     db.commit()

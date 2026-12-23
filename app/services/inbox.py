@@ -23,6 +23,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select
@@ -30,13 +31,14 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import session_factory
-from app.models import ChangeLog, InboxReply, InboxThread, Reminder, ReminderStatus, User, UserStatus
+from app.models import ChangeLog, InboxReply, InboxThread, Outbox, Reminder, ReminderStatus, User, UserStatus
 from app.providers.messaging import send_image, send_message
 
 log = logging.getLogger(__name__)
 
 THREAD_DAYS = 7  # a new message after this long starts a new thread
 WINDOW = timedelta(hours=24)  # WhatsApp's free-reply window
+TALK_OVER = timedelta(minutes=30)  # this long after our last answer, the conversation has ended
 APPROVE = {"white_check_mark", "heavy_check_mark", "ballot_box_with_check"}  # ✅ ✔️ ☑️
 NO_ANSWER = {"ok_hand"}  # 👌 on a resident's thread: nothing to add, so nobody's waiting (jobs.answered)
 ASKS = {"unrecognised", "human", "wrong_day", "signup", "xmas_ask"}  # what's posted that someone has to answer
@@ -155,6 +157,20 @@ def in_conversation(db: Session, phone: str) -> bool:
                           .where(InboxThread.phone_e164 == phone, InboxReply.sent_at >= since)))
 
 
+def talking(db: Session, user: User, now: datetime | None = None) -> bool:
+    """They're waiting for an answer, or had one in the last half hour: not the moment for anything they
+    didn't ask for (a street list, the family question, "share me"). It waits until they're done."""
+    from app.services import jobs
+
+    now, waiting = now or _now(), {r.scope_id.split(":", 1)[1] for r in jobs.open_jobs(db, "reply")}
+    if waiting and db.scalar(select(InboxThread.id).where(InboxThread.phone_e164 == user.phone_e164,
+                                                          InboxThread.id.in_(waiting)).limit(1)):
+        return True
+    return bool(db.scalar(select(Outbox.id).where(
+        Outbox.to_phone == user.phone_e164, Outbox.kind == "team_reply", Outbox.error.is_(None),
+        Outbox.created_at > now - TALK_OVER).limit(1)))
+
+
 def post(db: Session, phone: str, text: str, reason: str = "unrecognised") -> None:
     """Put a resident's message in the inbox (reason: unrecognised | human | wrong_day | signup).
     Runs off the webhook's clock; tests and demo mode run it straight away."""
@@ -211,6 +227,8 @@ def _post(phone: str, text: str, reason: str) -> None:
 
 # ---- sign-ups tracker ------------------------------------------------------------------------
 
+LATE = timedelta(hours=2)  # joining takes minutes: switched on later than this, they'd been stuck
+
 def announce_signup(db: Session, user: User, via: str = "website") -> None:
     """Post a new sign-up alert to SLACK_SIGNUPS_CHANNEL (public or private: the Binjamin app just
     has to be in it) the moment their reminders go on, with the running total. Off without a
@@ -235,13 +253,22 @@ def signup_card(db: Session, user: User, via: str) -> str:
     """The alert, the running total, their council and how long the checker made them wait."""
     from sqlalchemy import func
 
+    from app.adapters.registry import BLOCKED
+
     total = db.scalar(select(func.count()).select_from(User)
                       .where(User.status == UserStatus.active)) or 0
     lines = [f":tada: New sign-up! That's {total} on {get_settings().brand_name}."]
     council = user.property.council.name if user.property and user.property.council else ""
     secs, source = user.lookup_seconds, user.lookup_source
+    # Days that came from the council after all: how the first try went is old news
+    theirs = any(getattr(b, "bin_type_id", None) for b in getattr(user, "bin_settings", None) or [])
+    never_asked = source == "manual" and not theirs and getattr(getattr(user.property, "council", None), "gss_code", None) in BLOCKED
     wait = ("" if secs is None else
-            f"checker failed after {secs:.0f}s, bins added by hand" if source == "manual" else
+            "their council doesn't let us look, " + ("so they typed their bins in" if getattr(user, "bin_settings", 0)
+                                                     else "and they haven't typed any bins in") if never_asked else
+            "their council isn't answering, so their days come later" if source == "manual" and not getattr(user, "bin_settings", 0) else
+            f"checker failed after {secs:.0f}s, bins added by hand" if source == "manual" and not theirs else
+            "no days from the council at first, but it has them now" if source == "manual" else
             f"instant (a neighbour's calendar)" if source == "neighbours" and secs < 2 else
             f"checker took {secs:.0f}s")
     # What they did by hand, most worth a look first: a bin the council didn't list, a day
@@ -261,14 +288,41 @@ def signup_card(db: Session, user: User, via: str) -> str:
         elif b.override_rule:
             changed += 1
     s_ = lambda n: "" if n == 1 else "s"
-    edited = "" if source == "manual" else ", ".join(x for x in (
+    edited = "" if source == "manual" and not theirs else ", ".join(x for x in (
         f"{added} bin{s_(added)} added by hand" if added else "",
         f"day changed on {changed} bin{s_(changed)}" if changed else "",
         f"how often set on {often} bin{s_(often)}" if often else "") if x)
-    detail = " · ".join(x for x in (council, wait, edited) if x)
+    detail = " · ".join(x for x in (council, wait, edited, _switched_on_late(user)) if x)
     if detail:
         lines.append(detail)
     return "\n".join(lines)
+
+
+def _switched_on_late(user: User) -> str:
+    """For somebody who's been stuck: when they joined, so the alert doesn't read as somebody new."""
+    joined = _aware(getattr(user, "created_at", None))
+    if joined is None or _now() - joined < LATE:
+        return ""
+    return f"joined {joined.astimezone(ZoneInfo(get_settings().timezone)):%a %-d %b at %H:%M}, only switched on now"
+
+
+def announce_days(db: Session, user: User, how: str) -> None:
+    """Somebody who joined with no bin days has them now, so the last word on them in the sign-ups channel
+    isn't that they're waiting. how: "council", or "told" when they gave us them in the chat."""
+    s = get_settings()
+    if not enabled() or not s.slack_signups_channel:
+        return
+    council = user.property.council.name if user.property and user.property.council else "their council"
+    joined = _aware(user.created_at)
+    text = (f":white_check_mark: Bin days for …{(user.phone_e164 or '')[-4:]}, who joined without any "
+            f"{joined.astimezone(ZoneInfo(s.timezone)):%a %-d %b at %H:%M}: "
+            + (f"{council} has them now." if how == "council" else f"they've told us them in the chat ({council})."))
+    if s.demo_mode:
+        _api("chat.postMessage", channel=s.slack_signups_channel, text=text, unfurl_links=False)
+    else:
+        threading.Thread(target=_api, args=("chat.postMessage",), daemon=True,
+                         kwargs={"channel": s.slack_signups_channel, "text": text,
+                                 "unfurl_links": False}).start()
 
 
 # ---- address lookup down ----------------------------------------------------------------------
@@ -528,8 +582,9 @@ def to_whatsapp(text: str) -> str:
     t = _SENT_USING.sub("", text)
     t = re.sub(r"<@[A-Z0-9]+(\|[^>]*)?>", "", t)  # @mentions (e.g. of Claude)
     t = re.sub(r"<!(here|channel|everyone)[^>]*>", "", t)
+    # Claude's Slack posts can cut a link's name short: "binjamin.uk/r/…"
     t = re.sub(r"<(https?://[^|>]+)\|([^>]+)>",
-               lambda m: m.group(1) if m.group(2) in m.group(1) else f"{m.group(2)} ({m.group(1)})", t)
+               lambda m: m.group(1) if m.group(2).rstrip("….") in m.group(1) else f"{m.group(2)} ({m.group(1)})", t)
     t = re.sub(r"<(https?://[^>]+)>", r"\1", t)
     t = re.sub(r"<mailto:([^|>]+)(\|[^>]+)?>", r"\1", t)
     t = t.replace("**", "*")  # markdown bold, if pasted

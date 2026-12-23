@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 from sqlalchemy import func, select
 
+from app.adapters.base import unreachable
 from app.adapters.registry import BLOCKED
 from sqlalchemy.orm import Session
 
@@ -113,9 +114,10 @@ def refresh_stale(db: Session, today: date | None = None) -> dict:
             # carry its pattern forward so reminders don't just stop (see project_round).
             if key in running_out or key in stale_keys:
                 # Southwark fails for some addresses and answers for the house next door: take
-                # a neighbour's calendar first (as at sign-up), then carry the pattern on.
+                # a neighbour's calendar first (as at sign-up), then carry the pattern on. A site that
+                # isn't answering won't answer for the neighbours either.
                 try:
-                    if rescue_round(db, prop, wide=True):
+                    if not unreachable(res.error) and rescue_round(db, prop, wide=True):
                         stats["rescued"] = stats.get("rescued", 0) + 1
                     db.commit()
                 except Exception:  # noqa: BLE001 - a neighbour lookup must not stop the run

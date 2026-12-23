@@ -20,12 +20,19 @@ C="docker compose -f deploy/docker-compose.prod.yml"
 ENV=deploy/.env.production
 ALERTED=/tmp/binjamin-down-alerted
 
-envval() { grep -E "^$1=" "$ENV" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"'"; }
+# Nothing, not an error, when it isn't there: with pipefail that would stop the whole script.
+envval() { { grep -E "^$1=" "$ENV" 2>/dev/null || true; } | tail -1 | cut -d= -f2- | tr -d "\"'"; }
+
+# A setting, or its default when the file doesn't have it at all (there but empty means off).
+setting() { if grep -qE "^$1=" "$ENV" 2>/dev/null; then envval "$1"; else echo "$2"; fi; }
 
 # A message to the team's alerts channel in Slack (SLACK_ALERTS_CHANNEL, with SLACK_ALERT_MENTION).
+# The defaults are the app's own (app/core/config.py).
 alert() {
   local token channel mention
-  token=$(envval SLACK_BOT_TOKEN); channel=$(envval SLACK_ALERTS_CHANNEL); mention=$(envval SLACK_ALERT_MENTION)
+  token=$(envval SLACK_BOT_TOKEN)
+  channel=$(setting SLACK_ALERTS_CHANNEL binjamin-inbox)
+  mention=$(setting SLACK_ALERT_MENTION "<@U0C2FMB5RHD>")
   [ -n "$token" ] && [ -n "$channel" ] || return 0
   python3 - "$token" "$channel" "$mention $1" <<'PY' || true
 import json, sys, urllib.request
@@ -33,7 +40,9 @@ token, channel, text = sys.argv[1:4]
 req = urllib.request.Request("https://slack.com/api/chat.postMessage",
     data=json.dumps({"channel": channel, "text": text.strip(), "unfurl_links": False}).encode(),
     headers={"Authorization": "Bearer " + token, "Content-Type": "application/json; charset=utf-8"})
-urllib.request.urlopen(req, timeout=10)
+said = json.load(urllib.request.urlopen(req, timeout=10))
+if not said.get("ok"):  # Slack answers 200 even when it refuses
+    sys.exit(f"Slack didn't take the alert: {said.get('error')}")
 PY
 }
 
@@ -77,7 +86,7 @@ check_all() {
   fi
   if [ ! -f "$ALERTED" ]; then  # once per outage, not every 2 minutes
     touch "$ALERTED"
-    alert ":rotating_light: binjamin.uk needs a look: ${missing:+not running: $(echo $missing). }${domain:+$(curl -fsS -o /dev/null --max-time 15 "https://$domain/api/health" 2>/dev/null || echo "the site isn't answering. ")}Tried restarting once. On the server: docker ps -a, then docker compose -f deploy/docker-compose.prod.yml up -d"
+    alert ":rotating_light: binjamin.uk needs a look: ${missing:+not running: $(echo $missing). }${domain:+$(curl -fsS -o /dev/null --max-time 15 "https://$domain/api/health" 2>/dev/null || echo "the site isn't answering. ")}Tried restarting once. On the server: docker ps -a, then flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d"
   fi
   return 1
 }
