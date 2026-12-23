@@ -11,6 +11,7 @@ Looking after Binjamin from the server, without writing a script each time:
     docker exec binny-api-1 python -m app.tools.ops typed            days people typed in, against their council's
     docker exec binny-api-1 python -m app.tools.ops checked 1234     what they typed has been looked into and stands
     docker exec binny-api-1 python -m app.tools.ops lists            who joined in the last day, and their list
+    docker exec binny-api-1 python -m app.tools.ops saved            streets' days kept for when a council is down
     cat entry.json | docker exec -i binny-api-1 python -m app.tools.ops add-page
 
 From Slack: "ops resident 1234" in the board's thread (services/ask.py).
@@ -30,7 +31,7 @@ from sqlalchemy import select
 
 from app.core.db import session_factory
 from app.models import (ChangeLog, Council, Outbox, Property, Reminder, ReminderStatus, Snapshot, User, UserStatus)
-from app.services import health, holidays, jobs, typed, xmas_check, xmas_lists
+from app.services import health, holidays, jobs, saved_days, typed, xmas_check, xmas_lists
 
 
 def _day(d) -> str:
@@ -164,6 +165,10 @@ def lists(db, _words) -> Iterator[str]:
             yield f"{r.detected_at:%H:%M} {r.diff.get('list'):8} {name} {jobs.who(u)} {r.diff.get('how', '')} {' '.join(r.diff.get('why', []))}"
 
 
+def saved(db, _words) -> Iterator[str]:
+    yield from saved_days.look(db)
+
+
 def add_page(db, _words) -> Iterator[str]:
     """One entry or a list of them on stdin, as in app/data/christmas. Says what it did with each.
     A council that's in the folder already is left alone: putting that right takes a deploy."""
@@ -175,7 +180,7 @@ def add_page(db, _words) -> Iterator[str]:
     yield f"{len(entries) - len(new)} already in the folder"
 
 
-READS = {"board": board, "health": healthy, "check": check, "resident": resident, "council": council, "try": try_now, "lists": lists,
+READS = {"board": board, "health": healthy, "check": check, "resident": resident, "council": council, "try": try_now, "lists": lists, "saved": saved,
          "typed": typed_in}
 NOTES = {"checked": checked}  # keeps a note, and can be asked for from Slack too (services/ask.py)
 COMMANDS = {**READS, **NOTES, "add-page": add_page}

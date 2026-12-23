@@ -272,6 +272,7 @@ def signup_card(db: Session, user: User, via: str) -> str:
             f"checker failed after {secs:.0f}s, bins added by hand" if source == "manual" and not theirs else
             "no days from the council at first, but it has them now" if source == "manual" else
             "days from the council's map, as its checker is down" if source == "map" else
+            "days we'd saved for their street, as the council isn't answering" if source == "saved" else
             f"instant (a neighbour's calendar)" if source == "neighbours" and secs < 2 else
             f"checker took {secs:.0f}s")
     # What they did by hand, most worth a look first: a bin the council didn't list, a day
@@ -291,7 +292,7 @@ def signup_card(db: Session, user: User, via: str) -> str:
         elif b.override_rule:
             changed += 1
     s_ = lambda n: "" if n == 1 else "s"
-    edited = "" if source in ("manual", "map") and not theirs else ", ".join(x for x in (
+    edited = "" if source in ("manual", "map", "saved") and not theirs else ", ".join(x for x in (
         f"{added} bin{s_(added)} added by hand" if added else "",
         f"day changed on {changed} bin{s_(changed)}" if changed else "",
         f"how often set on {often} bin{s_(often)}" if often else "") if x)

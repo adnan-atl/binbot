@@ -43,6 +43,14 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   running. Councils one supplier has taken down with it are one job. It never pays for an address search.
   One council at a time, and it waits while anybody is using Binjamin: they share the scraper. After two
   hours it stops, and starts the next night with the ones it didn't get to. Never try them all by day.
+- **Streets' days, kept for a bad day.** From 00:15, in the places we want to grow, each council is asked about
+  one home in every postcode (`app/services/saved_days.py`, `AREAS`). When somebody joins there and their
+  council isn't answering, they're shown their street's days to say yes to. One question at a time for each
+  council, ten seconds apart, 400 a night at most, for two hours at most, only while nobody is using
+  Binjamin, and three failures running end that council's night. No paid address searches: the postcodes are
+  from the free ONS UPRN Directory, read once for each new area. Nothing goes to anybody's calendar, and
+  nobody is shown days until only one pattern fits everything their council said. `ops saved` says how far
+  it's got; Wiltshire starts at once and the others on 10 January. `SAVE_AHEAD=false` stops the asking. The holidays in `BREAKS` run to August 2027.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
   old builds, says when the disk is filling (`deploy/autoupdate.sh`).
 

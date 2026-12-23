@@ -181,6 +181,23 @@ class RoundSplit(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class SavedRound(Base):
+    """What a council said about one home in a postcode, kept for when it isn't answering
+    (services/saved_days.py). Never anybody's calendar: only ever put to a resident as a question."""
+
+    __tablename__ = "saved_rounds"
+    __table_args__ = (UniqueConstraint("gss_code", "postcode"), Index("ix_saved_rounds_due", "gss_code", "due_at"))
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
+    gss_code: Mapped[str] = mapped_column(String(12))
+    postcode: Mapped[str] = mapped_column(String(10))
+    homes: Mapped[list] = mapped_column(JSON, default=list)  # addresses to ask about, the next one first
+    visits: Mapped[list] = mapped_column(JSON, default=list)  # [{"asked": day, "bins": {label: [dates]}}]
+    ready: Mapped[bool] = mapped_column(Boolean, default=False)  # enough to show somebody their days
+    misses: Mapped[int] = mapped_column(Integer, default=0)  # nights running that no home here had bins
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class CollectionEvent(Base):
     """A concrete collection date for one bin type on one round."""
 

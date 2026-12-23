@@ -752,6 +752,7 @@ def welcome_parts(db: Session, user: User) -> list[str]:
         # the council about a bin somebody had typed in themselves)
         hello += ("\n\nI've got your bin days from somebody else on your postcode." if user.lookup_source == "neighbours"
                   else f"\n\nI've got your bin days from {council}'s map." if user.lookup_source == "map" and council
+                  else f"\n\n{council} gave me your street's bin days earlier, so I've used those." if user.lookup_source == "saved" and council
                   else "\n\nI've saved the bin days you gave me.")
     elif council:
         hello += (f"\n\nI've had a word with my friends at {council} and got your bin rounds "

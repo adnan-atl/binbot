@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # capped at 2,000 lookups in total. Turn on (PREFETCH_NEIGHBOURS=6) once addresses come
     # from a source without that cap.
     prefetch_neighbours: int = 0
+    # Each night, keep the bin days of streets in the places we want to grow, for when their council
+    # isn't answering (services/saved_days.py). Free: it never pays for an address search.
+    save_ahead: bool = True
     # Ask people to share in the WhatsApp welcome? Off: people share once Binjamin has done
     # something for them (after their first Done, or the Sunday-evening nudge).
     share_in_welcome: bool = False

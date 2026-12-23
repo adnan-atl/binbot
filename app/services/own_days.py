@@ -7,8 +7,9 @@ For somebody whose council isn't answering, so they don't have to wait for it, a
 wants to add a bin later. On 22 and 23 Dec 2026, 29 people joined while their council was down. The
 only way to tell us their days was to go back to the website, and 25 of them were left with no bins.
 
-  on_the_map()  what the council's own map says, where it has one (council_maps.py), and
-  nearby()  what the council told us for the postcodes round the corner, both to offer as a question
+  on_the_map()  what the council's own map says, where it has one (council_maps.py),
+  saved_for()  what the council said about this postcode before it stopped answering (saved_days.py), and
+  nearby()  what the council told us for the postcodes round the corner, all to offer as a question
   start()   the first question; tap() and said() take it from there, by tap or in their own words
   adopt()   the council is back and agrees with what they told us: its calendar takes over
 
@@ -41,7 +42,7 @@ from app.models import (
     UserBinSetting,
     UserStatus,
 )
-from app.services import analytics, council_maps, geo, holidays, quorum
+from app.services import analytics, council_maps, geo, holidays, quorum, saved_days
 from app.services.schedule import (
     BORROWED_SOURCES,
     moved_dates,
@@ -181,10 +182,34 @@ def on_the_map(prop: Property | None, today: date | None = None) -> list[Suggest
     return out
 
 
-def _offer(db: Session, prop: Property | None) -> tuple[list[Suggestion], str]:
-    """Days to ask them about, and where they're from: "map" or "nearby"."""
+def saved_for(db: Session, prop: Property | None, today: date | None = None) -> list[Suggestion]:
+    """What the council told us about this postcode earlier. Not for flats, which mostly share bins, and
+    not when the next date is in a holiday week and we can't say where it goes."""
+    today = today or _today()
+    if prop is None or prop.parent_uprn or council_maps._SHARED.search(prop.address_line or ""):
+        return []
+    found = saved_days.for_home(db, prop, today)
+    out = []
+    for kind, rule in (found[1] if found else {}).items():
+        moves = holidays.council_moves(prop.council.gss_code, kind)
+        usual = next(iter(expand_rule(rule, today + timedelta(days=1), 40)))
+        for first, last in saved_days.BREAKS:
+            if first <= usual <= last and not (moves and (first, last) == saved_days.CHRISTMAS):
+                return []
+        out.append(Suggestion(kind, rule, next(iter(expand_rule({**rule, "moves": moves}, today + timedelta(days=1), 60)))))
+    return sorted(out, key=lambda s: list(KINDS).index(s.category))
+
+
+def for_this_home(db: Session, prop: Property | None) -> tuple[list[Suggestion], str]:
+    """Its days while the council's checker is down, and where they're from: "map" or "saved"."""
     found = on_the_map(prop)
-    return (found, "map") if found else (nearby(db, prop), "nearby")
+    return (found, "map") if found else (saved_for(db, prop), "saved")
+
+
+def _offer(db: Session, prop: Property | None) -> tuple[list[Suggestion], str]:
+    """Days to ask them about, and where they're from: "map", "saved" or "nearby"."""
+    found, where = for_this_home(db, prop)
+    return (found, where) if found else (nearby(db, prop), "nearby")
 
 
 # ---- the questions -------------------------------------------------------------------------------
@@ -213,11 +238,12 @@ def start(db: Session, user: User, joining: bool = False):
     found, where = _offer(db, user.property)
     if found:
         lines = [f"*{KINDS[s.category]}*: {_every(s.rule)}. Next: {_say(s.next)}" for s in found]
-        intro = f"{who}'s bin checker is down, but its map has your home:" if where == "map" \
-            else f"{why} But I do have them for the streets around you:"
-        ask = f"{SHARED_BINS} Is this right?" if where == "map" else "Same for you?"
+        intro = {"map": f"{who}'s bin checker is down, but its map has your home:",
+                 "saved": f"{why} But I'd already saved your street's:",
+                 "nearby": f"{why} But I do have them for the streets around you:"}[where]
+        ask = "Same for you?" if where == "nearby" else f"{SHARED_BINS} Is this right?"
         return _reply(f"{intro}\n\n" + "\n".join(lines) + f"\n\n{ask}",
-                      buttons=[(T + "near", "Yes, that's right" if where == "map" else "Yes, same for me"),
+                      buttons=[(T + "near", "Yes, same for me" if where == "nearby" else "Yes, that's right"),
                                (T + "kinds", "No, I'll tell you"), *another])
     text = f"{why} If you know your days, tell me here. It takes a few taps."
     if wait:

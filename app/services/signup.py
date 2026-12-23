@@ -47,7 +47,7 @@ SLOW_LOOKUP_SECONDS = 20
 class StartResult:
     user: User
     prop: Property
-    source: str  # demo | council | neighbours | manual
+    source: str  # demo | council | neighbours | map | saved | manual
     error: str | None
     shared: bool  # reused a neighbour's calendar: no council lookup happened
 
@@ -110,8 +110,8 @@ def start_signup(db: Session, postcode: str, uprn: str | None = None,
             source = "neighbours"  # this address failed; a neighbour's calendar worked
         elif res.error:
             error = res.error
-            if from_the_map(db, user, prop):  # its checker is down, but its own map isn't
-                source, on_map = "map", True
+            if where := without_the_checker(db, user, prop):  # the council's own map, or what we'd saved
+                source, on_map = where, True
         else:
             source = source if source == "demo" else "council"
             if lapsed:
@@ -142,17 +142,18 @@ def start_signup(db: Session, postcode: str, uprn: str | None = None,
                        error=error, shared=shared)
 
 
-def from_the_map(db: Session, user: User, prop) -> bool:
-    """The bins the council's own map gives this home, as days of their own: they're shown to the resident
-    to say yes to, and the council's calendar takes over when it's back (own_days.adopt)."""
+def without_the_checker(db: Session, user: User, prop) -> str:
+    """The bins the council's own map gives this home, or the council gave us for the street earlier, as days
+    of their own: they're shown to the resident to say yes to, and the council's calendar takes over when
+    it's back (own_days.adopt). Says where they're from: "map", "saved", or "" when there are none."""
     from app.services import own_days
 
-    found = own_days.on_the_map(prop)
+    found, where = own_days.for_this_home(db, prop)
     for b in found:
         db.add(UserBinSetting(user_id=user.id, label=own_days.KINDS[b.category], category=BinCategory(b.category),
                               override_rule={**b.rule, own_days.STAND_IN: True}))
     db.flush()
-    return bool(found)
+    return where if found else ""
 
 
 def copy_neighbour_manual(db: Session, user: User, prop) -> bool:
