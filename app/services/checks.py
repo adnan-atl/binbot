@@ -50,9 +50,9 @@ def observe(dates: list[date], days_per_week: int = 1) -> tuple[int | None, int]
     counted = Counter(snapped)
     if not counted:
         return None, 0
-    # Even: the latest gap. Wed 23 Dec, Mon 11 and Mon 25 Jan is a fortnightly bin after Christmas,
-    # not a three-weekly one.
-    interval, n = max(counted.items(), key=lambda c: (c[1], len(snapped) - snapped[::-1].index(c[0])))
+    # Even: the shorter gap, because a holiday or a break only makes one longer. Wed 23 Dec, Mon 11
+    # and Mon 25 Jan is a fortnightly bin, and so is garden waste on 3 and 17 Dec, then 14 Jan.
+    interval, n = max(counted.items(), key=lambda c: (c[1], -c[0]))
     return interval, n
 
 

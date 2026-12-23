@@ -26,6 +26,7 @@ def _shown(dates, gss=None):
     (_d((12, 24), (12, 31), (1, 6), (1, 13)), ["WED"], "weekly"),
     (_d((12, 31), (1, 20), (2, 10)), ["WED"], "three_weekly"),
     (_d((12, 23), (1, 11), (1, 25)), ["MON"], "fortnightly"),  # the gap over Christmas doesn't decide it
+    (_d((12, 3), (12, 17), (1, 14)), ["THU"], "fortnightly"),  # nor does a break in garden waste
     (_d((12, 28), (1, 1), (1, 4), (1, 8), (1, 11), (1, 15)), ["MON", "FRI"], "weekly"),  # really twice a week
     (_d((12, 28), (12, 31), (1, 4), (1, 7)), ["MON", "THU"], "weekly"),
 ])
