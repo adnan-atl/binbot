@@ -275,6 +275,12 @@ CUSTOM: dict[str, AdapterSpec] = {
         url="https://portal.walthamforest.gov.uk/",
         needs_uprn=True, needs_postcode=True, requires=frozenset({"uprn"}),
         note="AchieveForms lookup, no browser: one request by UPRN."),
+    # Shropshire: the council's new site (Dec 2026), asked directly (~1s). The library's still reads the old one.
+    "E06000051": AdapterSpec(
+        module="BinBotShropshire", gss_code="E06000051", name="Shropshire",
+        url="https://bins.shropshire.gov.uk/",
+        needs_uprn=True, needs_postcode=True, needs_house_number=True, requires=frozenset({"postcode"}),
+        note="JSON, no browser: the homes on a postcode, then the home's bins."),
     "E08000009": AdapterSpec(
         module="BinBotTrafford", gss_code="E08000009", name="Trafford",
         url="https://apps.trafford.gov.uk/bincollections/",
@@ -339,8 +345,8 @@ def _alternates() -> dict[str, list[AdapterSpec]]:
 
 
 # Councils where our own scraper beats the library's, so it's tried first.
-# Cotswold, Forest of Dean, Gloucester, Somerset, Waltham Forest: no browser
-CUSTOM_FIRST = {"E07000079", "E07000080", "E07000081", "E06000066", "E09000031"}
+# Cotswold, Forest of Dean, Gloucester, Somerset, Waltham Forest: no browser. Shropshire: its new site
+CUSTOM_FIRST = {"E07000079", "E07000080", "E07000081", "E06000066", "E09000031", "E06000051"}
 
 # Library entries tagged with another council's code: never a second chance for that council.
 # GosportBoroughCouncil's input.json entry carries Stroud's code (E07000082); it asks Gosport's

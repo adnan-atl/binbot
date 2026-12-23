@@ -236,11 +236,11 @@ class UKBCDAdapter:
             raise
 
     def _fetch_once(self, lookup: LookupInput) -> list[RawCollection]:
-        from app.adapters import dacorum, edinburgh, trafford
+        from app.adapters import dacorum, edinburgh, shropshire, trafford
         from app.adapters.overrides import OVERRIDES
 
         ours = {**OVERRIDES, "DacorumBoroughCouncil": dacorum.fetch, "EdinburghCityCouncil": edinburgh.fetch,
-                "BinBotTrafford": trafford.fetch}
+                "BinBotTrafford": trafford.fetch, "BinBotShropshire": shropshire.fetch}
         if self.spec.module in ours:  # our own scraper (local fix, or a council the library lacks)
             return ours[self.spec.module](lookup)
         if self.spec.needs_browser:
