@@ -140,8 +140,8 @@ def handle(db: Session, phone: str, text: str, user: User | None) -> str | None:
     if upper in RESTART_WORDS or t == P + "restart":
         return _send(db, phone, _restart(user))
 
-    if _web_ready(user) and user.wa_step in (None, "web") and is_hi(t):
-        return _switch_on(db, user)  # their hi: reminders on, welcome sent
+    if is_hi(t):
+        return _said_hi(db, user)
     if user.wa_step is None:
         if _web_ready(user):  # started on the website, then messaged something else
             user.wa_step = "web"
@@ -171,8 +171,23 @@ def _send(db: Session, phone: str, reply: Reply, kind: str = "reply") -> str:
 
 
 def _web_ready(user: User) -> bool:
-    """A website sign-up that only lacks the hi: address, bins and consent are all done."""
-    return bool(user.property_id and user.consent_at and user.bin_settings)
+    """A website sign-up that only lacks the hi: address and consent are done. The bins can still be to
+    come: their council didn't answer, and they left their number to be sent their days later
+    (signup.chase_calendars)."""
+    return bool(user.property_id and user.consent_at)
+
+
+def _said_hi(db: Session, user: User) -> str:
+    """"Please start my bin reminders", from the website's last step. That's what they want, whatever we
+    were in the middle of asking. (23 Dec 2026: anyone whose council hadn't answered was asked for their
+    postcode instead, and again each time they said it.)"""
+    if _web_ready(user):
+        return _switch_on(db, user)  # reminders on, welcome sent
+    if user.property_id and user.bin_settings:  # they've seen their bins in this chat: only the terms are left
+        user.wa_step = "consent"
+        return _send(db, user.phone_e164, Reply(_consent_text(), buttons=CONSENT_BUTTONS))
+    user.wa_step = "claim"  # not a number anybody typed there
+    return _send(db, user.phone_e164, Reply(CLAIM))
 
 
 def _restart(user: User, hello: bool = False) -> Reply:

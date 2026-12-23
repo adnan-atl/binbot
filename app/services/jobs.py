@@ -12,6 +12,7 @@ A job's key is "<kind>:<what it's about>":
   page    someone joined from a council whose Christmas page nobody has read
   list    a street list is held until its dates can be confirmed
   dates   a council's calendar and its own Christmas page disagree about a home
+  stuck   someone finished joining and said hi, and their reminders still aren't on
   lookup  a council's lookup is failing for people signing up
   quiet   a resident with nothing coming up: their council's calendar may have stopped
   undelivered  WhatsApp took a reminder, then said it never arrived
@@ -205,6 +206,23 @@ def check_everyone(db: Session, today: date | None = None) -> dict:
         job["who"].append(who(u))
     sync(db, "dates", found)
     return states
+
+
+# ---- people who asked to start and aren't on ---------------------------------------------------
+
+def never_started(db: Session, now: datetime | None = None) -> int:
+    """They finished on the website, gave their number and wrote to us, and they're still not on. Nobody
+    should be here for long. Left out: people we've asked "Shall I start your reminders?"."""
+    now = now or _now()
+    found = db.scalars(select(User).where(
+        User.status == UserStatus.pending, User.phone_e164.is_not(None), User.property_id.is_not(None),
+        User.consent_at.is_not(None), User.wa_step.is_not(None), User.wa_step != "web",
+        User.last_active_at > now - timedelta(days=7), User.last_active_at < now - timedelta(minutes=10))
+        .order_by(User.last_active_at)).all()
+    sync(db, "stuck", {"stuck:joining": {
+        "title": "People who asked to start aren't on", "who": [who(u) for u in found], "needs": "claude",
+        "lines": ["They finished joining on the website and wrote to us, and no reminders are booked for them."]}} if found else {})
+    return len(found)
 
 
 # ---- reminders that never arrived --------------------------------------------------------------
@@ -499,5 +517,6 @@ def tend(db: Session) -> dict:
     drafts(db)
     lookups_mended(db)
     undelivered(db)
+    never_started(db)
     show_board(db)
     return stats
