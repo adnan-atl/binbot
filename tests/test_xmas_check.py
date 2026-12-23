@@ -190,3 +190,44 @@ def test_a_brown_bin_with_food_in_it_stops_for_the_food_too():
 def test_adur_and_worthing_share_a_lookup_that_leaves_the_garden_stop_out():
     for gss in ("E07000223", "E07000229"):
         assert holidays.pages(gss)[0].beats_lookup("garden") and not holidays.pages(gss)[0].beats_lookup("general")
+
+
+# ---- a day that could be short of a bin --------------------------------------------------------
+
+CORNWALL = "E06000052"
+
+
+def _cornwall(today, **bins):
+    kinds = {"food": "food", "rubbish": "general", "recycling": "recycling"}
+    return C.check([C.Bin(n, kinds[n], {_d(x) for x in days.split()}) for n, days in bins.items()], CORNWALL,
+                   today, shows=True)
+
+
+def test_a_list_stops_where_a_weekly_bin_could_be_missing():
+    """23 Dec 2026: two of a resident's family lists went out short. Cornwall gives each bin's next date only, and
+    food goes every week."""
+    today = date(2026, 12, 23)
+    v = _cornwall(today, food="1223", rubbish="1223", recycling="1231")
+    assert v.state == C.SO_FAR and v.until == _d("1230")  # Thu 31 Dec went out as recycling alone
+    v = _cornwall(today, food="1229", recycling="1229", rubbish="0104")
+    assert v.until == _d("0103")  # Mon 4 Jan went out without food
+
+
+def test_dates_that_show_how_often_a_bin_goes_arent_cut_short():
+    today = date(2026, 12, 23)
+    # rubbish every other Wednesday: nothing's missing on Thu 31 Dec, and it's back on Wed 6 Jan
+    assert _cornwall(today, rubbish="1209 1223", recycling="1202 1216 1231", food="1216 1223 1231").until == _d("0105")
+    assert _cornwall(today, rubbish="1209 1223 0106 0120", recycling="1216 1231 0113", food="1223 1231 0106 0113").until == C.LAST_DAY
+
+
+def test_garden_waste_with_no_dates_has_stopped_for_the_winter():
+    v = _check(LATER, ("Food", "food", "1215 1222 1230 0106 0112"), ("Garden", "garden", "1201 1215"))
+    assert v.until == C.LAST_DAY
+
+
+def test_a_calendar_page_and_a_page_nobody_has_read_stop_there_too():
+    for entry in ({"calendar": True},):
+        assert _check(entry, ("Food", "food", "1229"), ("Paper", "paper", "0105")).until == _d("0103")
+        assert _check(entry, ("Food", "food", "1215 1222 1229 0105 0112"), ("Paper", "paper", "0105 0119")).until == C.LAST_DAY
+    v = C.check([C.Bin("Food", "food", {_d("1229")}), C.Bin("Paper", "paper", {_d("0105")})], "E00000009", TODAY)
+    assert v.state == C.UNREAD and v.until == _d("0104")

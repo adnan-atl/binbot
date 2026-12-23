@@ -44,6 +44,7 @@ class Bin:
 class Verdict:
     state: str
     why: list[str] = field(default_factory=list)  # in words, for Slack
+    until: date = LAST_DAY  # the last day nothing can be missing from: after it, a bin's dates may have run out
 
     @property
     def sure(self) -> bool:
@@ -148,6 +149,24 @@ def check_bin(b: Bin, moves: dict, today: date, home_days=frozenset(), shows: bo
     return SO_FAR, ""
 
 
+def runs_out(b: Bin, moves: dict, today: date) -> date | None:
+    """The first day this bin could go out with the calendar saying nothing, up to LAST_DAY. Its dates give
+    the round. A single date can't say how often, so it could be every week. 23 Dec 2026, Cornwall: food had
+    only Wed 23 Dec published, so a list gave Thu 31 Dec as recycling alone, and food goes that day too."""
+    past = sorted(d for d in b.dates if SINCE <= d <= today and _calm(d, moves))
+    ahead = sorted(d for d in b.dates if today < d <= UNTIL)
+    if not ahead and (b.category == "garden" or not past):
+        return None  # garden waste stops for the winter, and the council says so by giving no dates
+    after = (ahead[-1] if ahead else today) + timedelta(days=1)
+    fits = []
+    if len(past[-2:]) + len(ahead) > 1:
+        fits = rounds(past[-2:], ahead, today, moves) or twice_a_week(past, ahead, today, moves)
+    if not fits:
+        last = (past + ahead)[-1]
+        fits = [(7, {u.toordinal() % 7}) for u in _back(last, moves) or [last]]
+    return min((d for every, starts in fits for d in _round(every, starts, after, LAST_DAY, moves)), default=None)
+
+
 # ---- a home ------------------------------------------------------------------------------------
 
 def check(bins: list[Bin], gss: str | None, today: date, read: dict | None = None, shows: bool = False) -> Verdict:
@@ -158,10 +177,13 @@ def check(bins: list[Bin], gss: str | None, today: date, read: dict | None = Non
     days fits an area where nothing moves just as well as one nobody has put the changes in for."""
     pages = holidays.pages(gss, read)
     if not pages:
-        return Verdict(UNREAD, ["Nobody has read this council's Christmas page yet."])
+        ends = [d for b in bins if (d := runs_out(b, {}, today))]
+        return Verdict(UNREAD, ["Nobody has read this council's Christmas page yet."],
+                       min(ends, default=LAST_DAY + timedelta(days=1)) - timedelta(days=1))
     bins = [b for b in bins if b.dates and not is_daily(describe_rule(sorted(b.dates))["days"])]
     found = [(_against(bins, page, today, shows), page) for page in pages]
     best = min((v for v, _ in found), key=lambda v: ORDER.index(v.state))
+    best.until = min((v.until for v, _ in found if v.sure), default=best.until)
     if best.sure and not all(v.sure for v, _ in found) and not any(v.sure and _has_moved(bins, page) for v, page in found):
         return Verdict(UNSURE, ["The page has a timetable for each area, and nothing here shows which one this home is on."])
     return best
@@ -193,7 +215,9 @@ def _against(bins: list[Bin], page: "holidays.Page", today: date, shows: bool) -
         if today < d <= LAST_DAY and d not in works and any(d in b.dates for b in bins):
             states.append(DIFFERS)
             why.append(f"There's a collection on {_say(d)}, and the page doesn't say they work that day.")
-    return Verdict(max(states, key=ORDER.index, default=SO_FAR), why)
+    out = [_one_runs_out(b, page, moves, today) for b, moves in zip(bins, said)]
+    until = min([d - timedelta(days=1) for d in out if d], default=LAST_DAY)
+    return Verdict(max(states, key=ORDER.index, default=SO_FAR), why, until)
 
 
 def _one(b: Bin, page: "holidays.Page", said: list[dict] | None, today: date, others, days: set[int],
@@ -216,6 +240,20 @@ def _one(b: Bin, page: "holidays.Page", said: list[dict] | None, today: date, ot
     return min((check_bin(b, moves, today, others, shows) for moves in said), key=lambda r: ORDER.index(r[0]))
 
 
+def _one_runs_out(b: Bin, page: "holidays.Page", said: list[dict] | None, today: date) -> date | None:
+    if said is None:
+        return None  # garden waste the page says nothing about: any in the list holds it (_one)
+    if page.calendar and not any(said):
+        # No table to say what moves when, so a day early counts too
+        ds = sorted(d for d in b.dates if d >= SINCE)
+        if not ds or ds[-1] <= today and b.category == "garden":
+            return None
+        gap = min((y - x for x, y in zip(ds, ds[1:])), default=timedelta(days=7))
+        d = max(ds[-1] + gap - timedelta(days=1), max(ds[-1], today) + timedelta(days=1))
+        return d if d <= LAST_DAY else None
+    return min((d for moves in said if (d := runs_out(b, moves, today))), default=None)
+
+
 def _runs_out(b: Bin) -> bool:
     """Its published dates may stop before the last day a list covers."""
     ds = sorted(b.dates)
@@ -235,10 +273,13 @@ def bins_of(db: Session, user: User) -> list[Bin]:
             out.setdefault(b["setting_id"], Bin(b["label"], b["category"])).dates.add(d)
     if user.property is not None:
         for s in db.scalars(select(UserBinSetting).where(UserBinSetting.user_id == user.id)):
-            if s.id in out and s.bin_type_id and not s.override_rule:
-                out[s.id].dates |= set(db.scalars(select(CollectionEvent.date).where(
-                    CollectionEvent.round_key == user.property.round_key,
-                    CollectionEvent.bin_type_id == s.bin_type_id, CollectionEvent.date >= SINCE)))
+            if not s.enabled or not s.bin_type_id or s.override_rule or s.id not in out and s.category.value == "garden":
+                continue
+            before = set(db.scalars(select(CollectionEvent.date).where(
+                CollectionEvent.round_key == user.property.round_key,
+                CollectionEvent.bin_type_id == s.bin_type_id, CollectionEvent.date >= SINCE)))
+            if before:  # with nothing to come, too: that bin's next date isn't out yet
+                out.setdefault(s.id, Bin(s.label, s.category.value)).dates |= before
     return list(out.values())
 
 
