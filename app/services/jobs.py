@@ -17,6 +17,7 @@ A job's key is "<kind>:<what it's about>":
   addresses  the address search is failing, so people joining have to type their house number
   spend   far more address lookups than people joining, and each one costs money
   quiet   a resident with nothing coming up: their council's calendar may have stopped
+  typed   days somebody typed in that aren't the council's, or that nothing can confirm (services/typed.py)
   undelivered  WhatsApp took a reminder, then said it never arrived
   backup  the daily database backup has stopped working (services/backups.py)
 

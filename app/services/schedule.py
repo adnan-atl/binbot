@@ -302,6 +302,15 @@ def moves_shown(db: Session, round_key: str, category: str,
                   for new in news} for found in (theirs, mine))
 
 
+def moves_for(db: Session, prop: Property, s: UserBinSetting, today: date) -> dict[str, str | None]:
+    """{usual date: new date, None for no collection} for a bin whose day the resident gave us."""
+    rule, cat = s.override_rule or {}, s.category.value
+    gss = prop.council.gss_code if prop.council else None
+    others, own = moves_shown(db, prop.round_key, cat, today)
+    page = council_moves(gss, cat, often=len(rule.get("days") or []) > 1)
+    return {**({} if has_table(gss) else others), **page, **own, **(rule.get("moves") or {})}
+
+
 def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today: date | None = None,
                    horizon: int = 60) -> list[date]:
     """
@@ -316,12 +325,7 @@ def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today:
     rule = s.override_rule or {}
     if prop is None:
         return expand_rule(rule, today, horizon)
-    cat = s.category.value
-    gss = prop.council.gss_code if prop.council else None
-    others, own = moves_shown(db, prop.round_key, cat, today)
-    page = council_moves(gss, cat, often=len(rule.get("days") or []) > 1)
-    moves = {**({} if has_table(gss) else others), **page, **own, **(rule.get("moves") or {})}
-    dates = expand_rule({**rule, "moves": moves}, today, horizon)
+    dates = expand_rule({**rule, "moves": moves_for(db, prop, s, today)}, today, horizon)
     if s.bin_type_id:
         dates = with_council_dates(db, prop.round_key, s.bin_type_id, rule, dates, today)
     return dates

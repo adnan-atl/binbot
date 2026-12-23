@@ -25,6 +25,8 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas
   Day that its page moves (`app/services/put_right.py`).
 - **Reminders.** Booked, checked and put right every hour. A gap or a stuck one tags Adnan.
+- **Typed-in days.** Every hour, against the council's calendar once there is one, or a neighbour's when
+  only their own address fails. Never changed by itself: the resident may be right.
 - **Lookups.** Tried again when they fail; the resident types their bins in meanwhile, or is
   messaged once the council answers.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
@@ -46,6 +48,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |
 | `spend` | far more address lookups than people joining, and each costs about 4p | find out what's asking. The rows are in `change_log`, kind `address_lookup`, with who asked |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
+| `typed` | days somebody typed in aren't the council's, or there's nothing to check them against (`app/services/typed.py`) | skill `mend-a-lookup`, "Days somebody typed in" |
 | `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
 | `backup` | no good database backup lately (`app/services/backups.py`) | for Adnan: `docker logs binny-backup-1` says why. Older good backups are kept until it works again |
 
@@ -80,11 +83,14 @@ one a line. Within a minute the answer is in the message there that starts "Look
     ops check hounslow       everyone there against the council's page; without a name, everyone who's not sure
     ops council elmbridge    its page as we've read it, and how its last lookups went
     ops try elmbridge        ask its lookup now, for a home we know there
+    ops typed                days people typed in, against their council's
+    ops checked 1234         what they typed has been looked into and stands
     ops lists                who joined in the last day, and what happened to their street list
     ops board                every open job in full
 
-Streets, councils and last four digits: never a house number or a full number. It can only read, and it
-only answers the people `SLACK_ALERT_MENTION` names.
+Streets, councils and last four digits: never a house number or a full number. It only reads, but
+for `checked`, which keeps a note and changes nothing anybody is sent. It only
+answers the people `SLACK_ALERT_MENTION` names.
 
 This is the way in for a shift. It doesn't need the server, whose AWS sign-in runs out after a few hours:
 on the first night shift that left every job open. On the server itself it's
