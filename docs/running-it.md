@@ -67,10 +67,14 @@ The worker looks every 30 seconds (`jobs.replies`), because a person waiting is 
 Claude is started from 7am to 11pm and Adnan tagged from 7am to 10pm: whoever writes at night is first in the
 morning. Nothing is sent to them meanwhile (Adnan, 23 Dec 2026): no "got it" before the answer.
 
+What they didn't ask for keeps out of the way: a street list, the family question and the Sunday "share me" wait
+until they've had their answer and half an hour has passed since (`inbox.talking`). An answer never waits for
+anything but its tick: the five minutes after joining are only for the street list.
+
 **To switch 1 on**, or if its token has to change: claude.ai/code/routines, Answer a resident, Edit, **+** by
 Trigger, API, Generate token. The address and the token go in `deploy/.env.production` on the server as
 `CLAUDE_FIRE_URL` and `CLAUDE_FIRE_TOKEN`, and nowhere else, then
-`docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`. All the token can do is start that
+`flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`. All the token can do is start that
 task. Without it, 2 and 3 still work, and Claude sees the message at its next look.
 
 ## Who may do what
@@ -143,7 +147,7 @@ without the exact address behind it, so when the search is down most people join
   address, and gets their days, within about half an hour.
 - **A new key**: Adnan puts `ADDRESS_PROVIDER=ideal_postcodes`, `ADDRESS_FALLBACK=none` and
   `IDEAL_POSTCODES_API_KEY` in `deploy/.env.production` on the server, then
-  `docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`.
+  `flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`.
 
 ## Turning things off
 

@@ -1783,7 +1783,7 @@ Share to WhatsApp
     if (!b.dirty && b.upcoming) { var u = b.upcoming.filter(function (d) { return d >= fromIso; })[0]; if (u) return u; }
     if (!b.days || !b.days.length) return null;
     if (CYCLE[b.freq]) {
-      var opts = cycleOptions(b.days, b.freq), o = opts.filter(function (x) { return x.anchor === binAnchor(b); })[0] || opts[0];
+      var opts = cycleOptions(b.days, b.freq), o = opts.filter(function (x) { return x.anchor === binAnchor(b); })[0];
       return o ? o.first : null;
     }
     var d = new Date(tomorrow);
@@ -1856,7 +1856,7 @@ Share to WhatsApp
     $('#c-view').hidden = editing;
     $('#c-editor').hidden = !editing;
     // Don't let people confirm a schedule we can't remind them about yet.
-    var missing = bins.filter(function (b) { return b.on !== false && !b.days.length; }).length;
+    var missing = bins.filter(dayUnknown).length;
     var kept = bins.filter(function (b) { return b.on !== false; }).length;
     $('#c-yes').textContent = cstep === 'pick' ? (kept ? 'Next' : 'Tick at least one bin') : cstep === 'colour' ? (bins.some(function (b) { return b.asked; }) ? 'Next' : 'Skip for now')
       : missing ? 'Set the missing days' : 'Yes, that\'s right';
@@ -1909,7 +1909,7 @@ Share to WhatsApp
         if (!chosen.length) return '<span class="e-miss">Day not set</span>';
         var f = (FREQ.filter(function (x) { return x.id === b.freq; })[0] || {}).label;
         var nd = nextDate(b), nx = nd ? fmtDate(nd) : '';  // same next date as the week screen
-        return (chosen.length === 7 ? 'Every day' : chosen.join(' & ')) + (f && chosen.length < 7 ? ' · ' + f : '') + (nx ? ' · next ' + nx : '');
+        return (chosen.length === 7 ? 'Every day' : chosen.join(' & ')) + (f && chosen.length < 7 ? ' · ' + f : '') + (nx ? ' · next ' + nx : dayUnknown(b) ? ' · <span class="e-miss">which week?</span>' : '');
       }
       $('#c-cards').innerHTML = '<div class="elist">' + bins.map(function (b) {
         var off = b.on === false;
@@ -2040,7 +2040,7 @@ Share to WhatsApp
   document.addEventListener('click', function (e) {
     var y = e.target.closest('#c-yes'); if (!y || !y.dataset.missing) return;
     e.preventDefault(); e.stopImmediatePropagation(); editing = true;
-    var gap = bins.filter(function (b) { return b.on !== false && !b.days.length; })[0]; openBin = gap ? gap.id : null;  // open the first bin missing a day
+    var gap = bins.filter(dayUnknown)[0]; openBin = gap ? gap.id : null;  // open the first bin missing a day
     renderConfirm(); window.scrollTo(0, 0);
   }, true);
   $('#c-save').addEventListener('click', function () { track('bins_edited', { bins: bins.length }); editing = false; adding = null; saveBins(); renderConfirm(); window.scrollTo(0, 0); });
@@ -2085,9 +2085,16 @@ Share to WhatsApp
     }
     return out;
   }
+  // No day, or every other week and nobody's said which: we can't remind them without guessing
+  function dayUnknown(b) { return b.on !== false && (!b.days.length || !!(b.dirty && CYCLE[b.freq] && !binAnchor(b))); }
   function binAnchor(b) {  // the week a bin is on: its own pick, else the one its next date falls in
-    if (b.anchor) return b.anchor;
-    var opts = cycleOptions(b.days, b.freq), nxt = (b.upcoming || [])[0];
+    var opts = cycleOptions(b.days, b.freq);
+    if (b.anchor) {  // the week on offer that's in step with it: the council's next date can be a month off
+      var a0 = new Date(b.anchor + 'T12:00:00'); a0.setDate(a0.getDate() - (a0.getDay() + 6) % 7);
+      var step = opts.filter(function (o) { return Math.round((new Date(o.anchor + 'T12:00:00') - a0) / 6048e5) % CYCLE[b.freq] === 0; })[0];
+      return step ? step.anchor : b.anchor;
+    }
+    var nxt = (b.upcoming || [])[0];
     var hit = opts.filter(function (o) { return nxt && nxt >= o.anchor && nxt < isoDate(new Date(new Date(o.anchor + 'T12:00:00').getTime() + 6048e5)); })[0];
     return hit ? hit.anchor : null;
   }

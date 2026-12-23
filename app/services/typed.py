@@ -44,6 +44,7 @@ from app.services.schedule import (
     get_or_create_council,
     moves_for,
     round_has_calendar,
+    usual_for,
 )
 from app.services.verify import rescue_round
 
@@ -64,13 +65,14 @@ class Look:
 # ---- one bin -----------------------------------------------------------------------------------
 
 def compare(label: str, rule: dict, moves: dict, council: set[date], today: date,
-            also: set[date] = frozenset(), only_one: bool = True) -> Look:
+            also: set[date] = frozenset(), only_one: bool = True, usual=lambda d: {d}) -> Look:
     """One typed bin against the council's dates for that kind of bin, as far ahead as it gives any.
 
     moves: what Christmas does to the typed days. Either the usual day or the moved one counts as
     agreeing: whether the council's calendar has its Christmas changes in is another check (xmas_check).
     also: days they're reminded of the same kind of bin anyway. only_one: the council has one bin of this
-    kind, so a day of its they'd hear nothing about is a miss, not somebody else's paper round."""
+    kind, so a day of its they'd hear nothing about is a miss, not somebody else's paper round.
+    usual: the usual days one of the council's dates can stand for (schedule.usual_for)."""
     rule = {"days": rule.get("days"), "frequency": rule.get("frequency"), "anchor": rule.get("anchor") or today.isoformat()}
 
     def typed(start: date, end: date) -> dict[date, date | None]:
@@ -88,15 +90,16 @@ def compare(label: str, rule: dict, moves: dict, council: set[date], today: date
             return Look(NOTHING, [f"the council gives no dates for {label}"])
         last = max(past)
         near = typed(last - timedelta(days=14), last + timedelta(days=14))
-        if last in near or last in near.values():
+        if usual(last) & near.keys() or last in near.values():
             return Look(AGREES)
         return Look(DIFFERS, [f"{label}: the council's last was {_say(last)}, not one of the days they typed."])
     last = max(ahead)
     mine = typed(today - timedelta(days=14), last + timedelta(days=14))
+    theirs = {u for d in council for u in usual(d)}
     extra = sorted(to for d, to in mine.items() if to and today < d <= last and today < to <= last
-                   and d not in council and to not in council)
-    known = {*mine, *mine.values(), *also}
-    missed = sorted(ahead - known) if only_one else []
+                   and d not in theirs and to not in council)
+    known = {*mine.values(), *also}
+    missed = sorted(d for d in ahead - known if not usual(d) & mine.keys()) if only_one else []
     if not extra and not missed:
         return Look(AGREES)
     return Look(DIFFERS, [f"{label}: they typed {_days(extra) or 'nothing more'}, and the council has {_days(sorted(ahead))}."])
@@ -139,6 +142,8 @@ def look(db: Session, user: User, today: date | None = None) -> Look:
 
     looks = []
     for s in typed_bins(user):
+        if s.override_rule.get("frequency") not in (None, "weekly") and not s.override_rule.get("anchor"):
+            looks.append(Look(NOTHING, [f"nobody said which week {s.label} goes, so its dates are a guess"]))
         kind = _kind(gss, s.label, s.category.value)
         if s.bin_type_id:
             if follows_council_days(db, prop.round_key, s.bin_type_id, s.override_rule, today) \
@@ -157,7 +162,8 @@ def look(db: Session, user: User, today: date | None = None) -> Look:
             elif o.bin_type_id in by_bin:
                 also |= by_bin[o.bin_type_id][1]
         dates = set().union(*(b[1] for b in theirs.values()))
-        looks.append(compare(s.label, s.override_rule, moves_for(db, prop, s, today), dates, today, also, len(theirs) == 1))
+        looks.append(compare(s.label, s.override_rule, moves_for(db, prop, s, today), dates, today, also,
+                             len(theirs) == 1, lambda d, kind=kind: usual_for(gss, kind, d)))
     if by_bin or not looks:
         state = next((x for x in (DIFFERS, NOTHING) if any(k.state == x for k in looks)), AGREES)
         return Look(state, [w for k in looks if k.state == state for w in k.why])

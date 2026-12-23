@@ -29,6 +29,7 @@ from app.models import (
 from app.services import analytics, geo, holidays, signup, split
 from app.services.reminders import handle_inbound, rebuild_reminders, send_welcome, start_link
 from app.services.schedule import (
+    bin_week,
     get_or_create_council,
     own_round,
     postcode_round_key,
@@ -253,8 +254,11 @@ def put_bins(user_id: str, body: S.BinsIn, db: Session = Depends(get_db)):
             mine = clean_moves(b.moves) if b.moves is not None else \
                 (s.override_rule or {}).get("moves", {})
             moves = {**holidays.council_moves(gss, s.category.value, often=len(b.days) > 1), **mine}
-            s.override_rule = {"days": b.days, "frequency": b.frequency or "weekly",
-                               "anchor": b.anchor, "moves": moves}
+            often = b.frequency or "weekly"
+            # Every other week, and they weren't asked which: the council's own dates say
+            week = b.anchor or (bin_week(db, user.property, s.bin_type_id, s.category.value, b.days)
+                                if often != "weekly" else None)
+            s.override_rule = {"days": b.days, "frequency": often, "anchor": week, "moves": moves}
         elif b.moves is not None and s.override_rule:
             s.override_rule = {**s.override_rule, "moves": clean_moves(b.moves)}
         elif b.setting_id is None:
