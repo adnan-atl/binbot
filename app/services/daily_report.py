@@ -178,6 +178,8 @@ def db_day(db: Session, start: datetime, end: datetime) -> DbDay:
         problems[name]["lookups"] += 1
         if u.lookup_source == "manual":
             problems[name]["lookups failed"] += 1
+        elif u.lookup_source == "map":
+            problems[name]["rescued by its map"] += 1
         elif u.lookup_source == "neighbours":
             problems[name]["rescued by a neighbour"] += 1
         if (u.lookup_seconds or 0) > SLOW_LOOKUP_SECONDS:
@@ -671,7 +673,7 @@ def build(db: Session, day: date) -> str:
             problems[name]["bin days not found on the site"] += n
     flagged = []
     for name, c in problems.items():
-        bad = {k_: n for k_, n in c.items() if k_ not in ("lookups", "rescued by a neighbour")}
+        bad = {k_: n for k_, n in c.items() if k_ not in ("lookups", "rescued by a neighbour", "rescued by its map")}
         if not bad:
             continue
         score = sum(bad.values())

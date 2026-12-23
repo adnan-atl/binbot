@@ -7,7 +7,8 @@ For somebody whose council isn't answering, so they don't have to wait for it, a
 wants to add a bin later. On 22 and 23 Dec 2026, 29 people joined while their council was down. The
 only way to tell us their days was to go back to the website, and 25 of them were left with no bins.
 
-  nearby()  what the council told us for the postcodes round the corner, to offer as a question
+  on_the_map()  what the council's own map says, where it has one (council_maps.py), and
+  nearby()  what the council told us for the postcodes round the corner, both to offer as a question
   start()   the first question; tap() and said() take it from there, by tap or in their own words
   adopt()   the council is back and agrees with what they told us: its calendar takes over
 
@@ -40,7 +41,7 @@ from app.models import (
     UserBinSetting,
     UserStatus,
 )
-from app.services import analytics, geo, holidays, quorum
+from app.services import analytics, council_maps, geo, holidays, quorum
 from app.services.schedule import (
     BORROWED_SOURCES,
     moved_dates,
@@ -168,12 +169,33 @@ def _as_rule(dates: set[date], today: date) -> dict | None:
     return rule if ahead and expand_rule(rule, today, (ahead[-1] - today).days) == ahead else None
 
 
+def on_the_map(prop: Property | None, today: date | None = None) -> list[Suggestion]:
+    """What the council's own map says for this home, with its next date the way Christmas moves it."""
+    today = today or _today()
+    out = []
+    for b in council_maps.look(prop, today):
+        moves = {**holidays.council_moves(prop.council.gss_code, b.category), **b.rule["moves"]}
+        ahead = [d for d in expand_rule({**b.rule, "moves": moves}, today, 40) if d > today]
+        if ahead:
+            out.append(Suggestion(b.category, b.rule, ahead[0]))
+    return out
+
+
+def _offer(db: Session, prop: Property | None) -> tuple[list[Suggestion], str]:
+    """Days to ask them about, and where they're from: "map" or "nearby"."""
+    found = on_the_map(prop)
+    return (found, "map") if found else (nearby(db, prop), "nearby")
+
+
 # ---- the questions -------------------------------------------------------------------------------
 
 def _reply(text: str, **kw):
     from app.services.reminders import Reply
 
     return Reply(text, **kw)
+
+
+SHARED_BINS = "If you share big bins with your neighbours, your days could be different."
 
 
 def start(db: Session, user: User, joining: bool = False):
@@ -188,12 +210,15 @@ def start(db: Session, user: User, joining: bool = False):
     wait = can_wait(council)
     why = f"I couldn't get your bin days from {who} just now." if wait else f"I can't look up bin days at {who}."
     another = [(P + "restart", "Different address")] if joining else []
-    near = nearby(db, user.property)
-    if near:
-        lines = [f"*{KINDS[s.category]}*: {_every(s.rule)}. Next: {_say(s.next)}" for s in near]
-        return _reply(f"{why} But I do have them for the streets around you:\n\n" + "\n".join(lines)
-                      + "\n\nSame for you?",
-                      buttons=[(T + "near", "Yes, same for me"), (T + "kinds", "No, I'll tell you"), *another])
+    found, where = _offer(db, user.property)
+    if found:
+        lines = [f"*{KINDS[s.category]}*: {_every(s.rule)}. Next: {_say(s.next)}" for s in found]
+        intro = f"{who}'s bin checker is down, but its map has your home:" if where == "map" \
+            else f"{why} But I do have them for the streets around you:"
+        ask = f"{SHARED_BINS} Is this right?" if where == "map" else "Same for you?"
+        return _reply(f"{intro}\n\n" + "\n".join(lines) + f"\n\n{ask}",
+                      buttons=[(T + "near", "Yes, that's right" if where == "map" else "Yes, same for me"),
+                               (T + "kinds", "No, I'll tell you"), *another])
     text = f"{why} If you know your days, tell me here. It takes a few taps."
     if wait:
         text += " Or I'll keep trying, and message you when I have them."
@@ -285,13 +310,13 @@ def _save(db: Session, user: User, kind: str, day: str, often: str, anchor: date
 def _same_as_nearby(db: Session, user: User):
     from app.services.reminders import rebuild_reminders
 
-    found = nearby(db, user.property)
+    found, where = _offer(db, user.property)
     if not found or not _wants_days(db, user):  # an old button: they've gone away, or have their bins now
         return _kinds()
     bins = [_put(db, user, s.category, s.rule) for s in found]
     rebuild_reminders(db, user)
     for s in found:
-        analytics.track(user, "bin_given_in_chat", category=s.category, frequency=s.rule["frequency"], how="nearby")
+        analytics.track(user, "bin_given_in_chat", category=s.category, frequency=s.rule["frequency"], how=where)
     return _reply(f"Got it.{_next(db, user, bins)}", buttons=_MORE)
 
 
