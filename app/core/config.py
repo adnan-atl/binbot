@@ -152,6 +152,9 @@ class Settings(BaseSettings):
     # Team numbers (E.164, comma-separated) that can type XMAS PREVIEW to see the Christmas share
     # messages on their own phone, any day: XMAS PREVIEW [STREET|FAMILY|CONTROL] [AFTER].
     xmas_preview_phones: str = ""
+    # Our own testers' numbers (E.164, comma-separated): their invite link and the people who joined with
+    # it survive DELETE and come back when they sign up again (services/kept_invites.py). Never a resident's.
+    keep_invites_phones: str = ""
     # The company behind the product, and the links in the page footer and consent text.
     parent_name: str = "Alfred"
     parent_url: str = "https://alfred.co.uk"

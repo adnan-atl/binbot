@@ -13,7 +13,8 @@
 Deleting an account removes the phone number, settings, reminders, the messages sent to it and
 any of its notes in the change log. What's left is the home's address and bin calendar, which
 is shared with neighbours on the same round and no longer linked to anyone. A friend they
-referred keeps their account, and they keep the credit for the friends they referred.
+referred keeps their account, and they keep the credit for the friends they referred. Our own testers'
+invites are the one exception: they wait for the tester to join again (kept_invites.py), 2 years at most.
 """
 import logging
 from datetime import datetime, timedelta
@@ -23,6 +24,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models import ChangeLog, Outbox, Referral, Reminder, User, UserStatus
+from app.services import kept_invites
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +49,7 @@ def purge_inactive(db: Session, now_utc: datetime | None = None) -> int:
     gone = db.execute(delete(Outbox).where(Outbox.created_at < now_utc - timedelta(days=OUTBOX_KEEP_DAYS)))
     _forget_lists(db, now_utc)
     db.execute(delete(ChangeLog).where(ChangeLog.scope == "job", ChangeLog.detected_at < now_utc - timedelta(days=JOBS_KEEP_DAYS)))
+    db.execute(delete(ChangeLog).where(ChangeLog.kind == kept_invites.KIND, ChangeLog.detected_at < idle_before))
     db.commit()
     if users or gone.rowcount:
         log.info("retention: deleted %d accounts and %d old messages", len(users), gone.rowcount)

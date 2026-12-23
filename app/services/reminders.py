@@ -990,8 +990,11 @@ def _handle_hi(db: Session, phone: str, text: str) -> tuple[str, str] | None:
         if sender and sender.status == UserStatus.active:
             return 'Your reminders are already on. Message "settings" to change them.', "reply"
         return None
+    from app.services import kept_invites
+
     holder = db.scalar(select(User).where(User.phone_e164 == phone, User.id != user.id))
     if holder:  # an older sign-up on this number: the person holding the phone moves over
+        kept_invites.put_by(db, holder)
         holder.phone_e164 = None
         holder.status = UserStatus.stopped
         rebuild_reminders(db, holder)
@@ -1000,6 +1003,7 @@ def _handle_hi(db: Session, phone: str, text: str) -> tuple[str, str] | None:
     user.start_code = None
     user.status = UserStatus.active
     rebuild_reminders(db, user)
+    kept_invites.give_back(db, user)
     credit_referral(db, user)
     return send_welcome(db, phone, user), "welcome"
 
@@ -1708,6 +1712,9 @@ DELETE_CONFIRM = ("This deletes your account for good: your number, address, bin
                   "You'll stop getting reminders straight away. Sure?")
 DELETED = ("Done. Your account and everything we held about you is deleted, and you won't hear "
            "from us again. You can sign up again any time.")
+# Our own testers only (services/kept_invites.py): the line above wouldn't be true
+DELETED_BUT_INVITES = ("Done. Your account is deleted, apart from your invites: they'll be back when you "
+                       "sign up again on this number.")
 
 
 def _erase(db: Session, user: User, phone: str, text: str) -> str | None:
@@ -1721,13 +1728,15 @@ def _erase(db: Session, user: User, phone: str, text: str) -> str | None:
         db.commit()
         return DELETE_CONFIRM
     if t == "menu:delete_yes" or words == ["DELETE", "YES"]:
+        from app.services import kept_invites
         from app.services.retention import delete_account
 
-        send_reply(db, phone, DELETED, kind="reply")
+        done = DELETED_BUT_INVITES if kept_invites.put_by(db, user) else DELETED
+        send_reply(db, phone, done, kind="reply")
         analytics.track(user, "account_deleted", via="whatsapp")
         delete_account(db, user)  # also removes the messages we sent, this one included
         db.commit()
-        return DELETED
+        return done
     return None
 
 

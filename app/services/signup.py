@@ -28,6 +28,7 @@ from app.models import (
     UserBinSetting,
     UserStatus,
 )
+from app.services import kept_invites
 from app.services.normalize import describe_rule, display_label, is_daily
 from app.services.reminders import credit_referral, rebuild_reminders
 from app.services.schedule import (NO_LOOKUP, bin_week, council_is_quick, exact_home, get_or_create_council, lapsed_bins,
@@ -342,6 +343,7 @@ def activate(db: Session, user: User) -> int:
     user.status = UserStatus.active
     user.start_code = None
     n = rebuild_reminders(db, user)
+    kept_invites.give_back(db, user)
     credit_referral(db, user)
     return n
 

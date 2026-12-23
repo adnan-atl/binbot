@@ -405,11 +405,13 @@ def get_referral(user_id: str, db: Session = Depends(get_db)):
     count = db.scalar(select(func.count()).select_from(Referral)
                       .where(Referral.referrer_id == user.id)) or 0
     level, name, nxt = level_for(count)
+    from app.services.kept_invites import code_for
     from app.services.reminders import share_link, share_message
 
+    code = code_for(db, user)
     return S.ReferralOut(
-        code=user.referral_code, link=share_link(user), referrals=count, level=level,
-        level_name=name, next_at=nxt, share_text=share_message(user),
+        code=code, link=share_link(user).replace(user.referral_code, code), referrals=count, level=level,
+        level_name=name, next_at=nxt, share_text=share_message(user).replace(user.referral_code, code),
     )
 
 
