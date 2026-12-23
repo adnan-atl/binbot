@@ -1358,19 +1358,7 @@ def street_in_house_number(lookup: LookupInput) -> LookupInput:
     return lookup
 
 
-def number_and_street(lookup: LookupInput) -> LookupInput:
-    """Nottingham searches the whole city by what's typed, so "10" isn't enough: "10 Downing Street"."""
-    import dataclasses
-
-    number = (lookup.house_number or "").strip()
-    if not number or not lookup.address_line or re.search(r"[A-Za-z]{2}", number):
-        return lookup
-    streets = street_parts(lookup.address_line)
-    return dataclasses.replace(lookup, house_number=f"{number} {streets[0]}") if streets else lookup
-
-
 INPUT_REWRITES = {
-    "NottinghamCityCouncil": number_and_street,
     "WyreForestDistrictCouncil": street_in_house_number,
 }
 
