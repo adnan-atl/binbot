@@ -15,12 +15,13 @@ from app.services.geo import AddressHit
 STREET = [AddressHit("1001", "12, ELM ROAD, LONDON, E8 3PB", "12"), AddressHit("1002", "14, ELM ROAD, LONDON, E8 3PB", "14"),
           AddressHit("1003", "12, ELM MEWS, LONDON, E8 3PB", "12A"), AddressHit("1004", "ROSE COTTAGE, ELM ROAD, LONDON, E8 3PB", "ROSE COTTAGE"),
           AddressHit("1005", "FLAT 1, 20, ELM ROAD, LONDON, E8 3PB", "20"), AddressHit("1006", "FLAT 2, 20, ELM ROAD, LONDON, E8 3PB", "20"),
-          AddressHit(None, "16, ELM ROAD, LONDON, E8 3PB", "16")]
+          AddressHit(None, "16, ELM ROAD, LONDON, E8 3PB", "16"), AddressHit("1008", "31, MILLERS LANE, LONDON, E8 3PB", "31"),
+          AddressHit("1009", "31 & A HALF, MILLERS LANE, LONDON, E8 3PB", "31 & A HALF")]
 
 
 @pytest.mark.parametrize("typed,uprn", [
     ("14", "1002"), (" 14 ", "1002"), ("14 Elm Road", "1002"), ("rose cottage", "1004"), ("Flat 2, 20 Elm Road", "1006"),
-    ("20", None), ("12 Elm", "1001x"), ("1", None), ("99", None), ("16", None), ("", None), (None, None),
+    ("31 Miller\u2019s Lane", "1008"), ("31 Miller's Lane", "1008"), ("20", None), ("12 Elm", "1001x"), ("1", None), ("99", None), ("16", None), ("", None), (None, None),
 ])
 def test_the_home_somebody_meant(typed, uprn):
     home = geo.find_home(typed, STREET)

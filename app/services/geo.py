@@ -155,7 +155,8 @@ def _looked_up(pc: str) -> list[AddressHit]:
 
 
 def _plain(text: str | None) -> str:
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).split())
+    text = re.sub(r"['\u2018\u2019`]", "", (text or "").lower())  # "Miller's Lane" is MILLERS LANE on every list
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
 
 
 def find_home(typed: str | None, hits: list[AddressHit]) -> AddressHit | None:
