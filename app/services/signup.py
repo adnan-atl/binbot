@@ -407,7 +407,6 @@ def chase_calendars(db: Session) -> dict:
     their days arrive: bins seeded, reminders booked, and a message with their first collection."""
     from app.models import Snapshot
     from app.providers.messaging import send_message
-    from app.services import inbox
     from app.services.reminders import calendar_ready_text
 
     stats = {"waiting": 0, "asked": 0, "ready": 0}
@@ -454,8 +453,10 @@ def chase_calendars(db: Session) -> dict:
         if chat_open(user):  # after that WhatsApp won't take it, and their first reminder tells them
             send_message(db, user.phone_e164, calendar_ready_text(db, user), kind="calendar_ready")
         db.commit()
-        inbox.announce_days(db, user, "council")
         stats["ready"] += 1
+        from app.services import inbox
+
+        inbox.announce_days(db, user, "council")
     if stats["ready"]:
         log.info("chase_calendars: %s", stats)
     return stats
