@@ -8,6 +8,7 @@ import pytest
 from app.adapters.base import RawCollection
 from app.models import User
 from app.services import schedule, typed
+from app.services.holidays import council_moves
 from app.services.schedule import usual_for, week_of
 
 WINDSOR, TODAY = "E06000040", date(2026, 12, 23)
@@ -16,6 +17,14 @@ WINDSOR, TODAY = "E06000040", date(2026, 12, 23)
 def test_windsors_garden_bin():
     assert usual_for(WINDSOR, "garden", date(2027, 1, 19)) == {date(2027, 1, 18), date(2027, 1, 19)}
     assert week_of(WINDSOR, "garden", [date(2027, 1, 19)], ["MON"], TODAY) == date(2027, 1, 18)
+
+
+def test_windsors_garden_bin_moves_with_the_rest_once_its_back():
+    # Its calendar has a Monday home's on Tue 19 Jan and a Tuesday home's on Thu 14 Jan, as its table says.
+    # A Thursday home that typed its days in was down for Thu 21 Jan, a day early.
+    moves = council_moves(WINDSOR, "garden")
+    assert moves["2027-01-11"] is None  # still off
+    assert [moves[d] for d in ("2027-01-12", "2027-01-18", "2027-01-21")] == ["2027-01-14", "2027-01-19", "2027-01-22"]
 
 
 def test_a_day_moved_into_the_next_week_still_belongs_to_its_own():
