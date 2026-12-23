@@ -28,7 +28,7 @@ from app.models import Property
 
 log = logging.getLogger(__name__)
 
-TIMEOUT = 12  # somebody is waiting, but Dudley can take 9
+TIMEOUT = 6  # somebody is waiting
 _DAYS = {"Monday": "MON", "Tuesday": "TUE", "Wednesday": "WED", "Thursday": "THU", "Friday": "FRI"}
 # Flats mostly share bins, and those go out on days the map doesn't have
 _SHARED = re.compile(r"\b(flats?|apartments?|apt|studios?|maisonette|penthouse)\b", re.IGNORECASE)
@@ -94,7 +94,7 @@ def hounslow(prop: Property, today: date, client: httpx.Client) -> list[MapBin]:
 
 # ---- Dudley --------------------------------------------------------------------------------------
 # "In my area": the next dates for this very home, before Christmas moves them (app/data/christmas has that)
-DUDLEY = "https://maps.dudley.gov.uk/mycouncil.aspx"
+DUDLEY = "https://maps.dudley.gov.uk/getdata.aspx"
 _DUDLEY_BINS = {"residual": "general", "recycling": "recycling", "garden": "garden"}
 
 
@@ -108,28 +108,27 @@ def _coming(text: str, today: date) -> list[date]:
 
 
 def dudley(prop: Property, today: date, client: httpx.Client) -> list[MapBin]:
-    r = client.get(DUDLEY, params={"action": "SetAddress", "UniqueId": prop.uprn.lstrip("0")})
+    r = client.get(DUDLEY, params={"RequestType": "LocalInfo", "ms": "mapsources/MyHouse", "format": "JSON",
+                                   "group": "Domestic Waste Collection", "uid": prop.uprn.lstrip("0")})
     r.raise_for_status()
-    words = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", r.text)).split())
+    said = (r.json().get("Results") or {}).get("Waste_Collection") or {}
+    said = {re.sub("_+", " ", k).lower(): v for k, v in said.items()}  # "Next___residual___waste___collections"
     bins = []
-    food = re.search(r"Food waste every: (\w+)", words)
     for kind, category in _DUDLEY_BINS.items():
-        # Garden waste says "No collection" for a home that doesn't pay for it
-        m = re.search(rf"{kind} waste every other: (\w+) Next {kind}(?: waste)? collections: "
-                      r"(\d+ \w{3}(?:, \d+ \w{3})+)", words, re.IGNORECASE)
-        if m is None:
-            continue
-        day, dates = _DAYS[m.group(1)], _coming(m.group(2), today)
-        if any(d.strftime("%A") != m.group(1) for d in dates) \
-                or any((b - a).days != 14 for a, b in pairwise(dates)):
-            return []  # not the page we read
-        bins.append(MapBin(category, {"days": [day], "frequency": "fortnightly",
+        weekday = said.get(f"{kind} waste every other")
+        if weekday not in _DAYS:
+            continue  # garden waste says "No collection" for a home that doesn't pay for it
+        dates = _coming(said.get(f"next {kind} waste collections") or said[f"next {kind} collections"], today)
+        if any(d.strftime("%A") != weekday for d in dates) or any((b - a).days != 14 for a, b in pairwise(dates)):
+            return []  # not what we read
+        bins.append(MapBin(category, {"days": [_DAYS[weekday]], "frequency": "fortnightly",
                                       "anchor": dates[0].isoformat(), "moves": {}}))
     if not any(b.category == "general" for b in bins):
         return []
-    if food and food.group(1) in _DAYS:
-        bins.append(MapBin("food", {"days": [_DAYS[food.group(1)]], "frequency": "weekly",
-                                    "anchor": _on(today, food.group(1)).isoformat(), "moves": {}}))
+    food = said.get("food waste every")
+    if food in _DAYS:
+        bins.append(MapBin("food", {"days": [_DAYS[food]], "frequency": "weekly",
+                                    "anchor": _on(today, food).isoformat(), "moves": {}}))
     return bins
 
 
@@ -164,15 +163,16 @@ def tendring(prop: Property, today: date, client: httpx.Client) -> list[MapBin]:
     if len(rounds) != 1:
         return []
     day, week, box_day, box_week = rounds.pop()
-    if (day, week) != (box_day, box_week) or day not in _DAYS or week not in TENDRING_WEEKS:
-        return []  # not on the calendar: shared bins are weekly, a few homes have a mixture
-    first = _on(TENDRING_WEEKS[week], day).isoformat()
+    if day not in _DAYS or box_day not in _DAYS or box_week not in TENDRING_WEEKS \
+            or week != "Weekly" and (day, week) != (box_day, box_week):
+        return []  # a few homes have a mixture the calendar doesn't
 
-    def every(often: str) -> dict:
-        return {"days": [_DAYS[day]], "frequency": often, "anchor": first, "moves": {}}
+    def every(often: str, on: str) -> dict:
+        return {"days": [_DAYS[on]], "frequency": often, "moves": {},
+                "anchor": _on(TENDRING_WEEKS[box_week], on).isoformat()}
 
-    return [MapBin("general", every("fortnightly")), MapBin("recycling", every("weekly")),
-            MapBin("food", every("weekly"))]
+    return [MapBin("general", every("weekly" if week == "Weekly" else "fortnightly", day)),
+            MapBin("recycling", every("weekly", box_day)), MapBin("food", every("weekly", box_day))]
 
 
 # Garden waste is left out unless the map says this home pays for it, as Dudley's does

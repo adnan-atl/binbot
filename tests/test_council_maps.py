@@ -158,12 +158,12 @@ def one_answer(gss, name, answer, **prop):
     return p, httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=answer)))
 
 
-def in_my_area(residual="1 Jan, 15 Jan, 29 Jan, 12 Feb",
-               garden="Friday <br /><strong>Next garden waste collections:</strong> 25 Dec, 8 Jan"):
-    return ("<div><strong>Food waste every:</strong> Friday <br /><strong>Residual \r\n waste  every  other:</strong> Friday <br />"
-            f"<strong>Next   residual  \r\n waste   collections:</strong> {residual} <br\r\n /><strong>Recycling waste every other:</strong>"
-            " Friday <br /><strong>Next recycling collections:</strong> 25 Dec, 8\r\n Jan, 22 Jan, 5 Feb <br />"
-            f"<strong>Garden waste every other:</strong> {garden} </div>")
+def in_my_area(residual="1 Jan, 15 Jan, 29 Jan, 12 Feb", garden="Friday"):
+    return json.dumps({"Results": {"Waste_Collection": {
+        "Food_waste_every": "Friday", "Residual__waste__every__other": "Friday",
+        "Next___residual___waste___collections": residual, "Recycling____waste____every____other": "Friday",
+        "Next_____recycling_____collections": "25 Dec, 8 Jan, 22 Jan, 5 Feb",
+        "Garden______waste______every______other": garden, "Next______garden______waste______collections": "25 Dec, 8 Jan"}}})
 
 
 def test_dudley_gives_the_homes_own_dates_and_christmas_moves_them(the_real_page):
@@ -181,7 +181,7 @@ def test_dudley_leaves_out_garden_waste_nobody_pays_for():
     assert [b.category for b in council_maps.look(p, TODAY, http)] == ["general", "recycling", "food"]
 
 
-@pytest.mark.parametrize("answer", ["No collection details found for this property", in_my_area("1 Jan, 8 Jan"),
+@pytest.mark.parametrize("answer", ['{"Results": {}}', "ERROR: 10002", in_my_area("1 Jan, 8 Jan"),
                                     in_my_area("2 Jan, 16 Jan"), in_my_area("soon")])
 def test_dudley_gives_nothing_it_cant_be_sure_of(answer):
     p, http = one_answer("E08000027", "Dudley", answer)
@@ -211,8 +211,16 @@ def test_tendring_goes_by_its_two_calendars(the_real_page, answer, general):
 
 
 @pytest.mark.parametrize("answer", [
-    homes(), homes((LOST, *A), (LOST, *B)), homes((int(UPRN), "Friday", "Weekly", "Monday", "A")),
+    homes(), homes((LOST, *A), (LOST, *B)), homes((int(UPRN), "Friday", "B", "Monday", "A")),
     homes((int(UPRN), "Friday", "A", "Friday", "B")), json.dumps({"error": {"code": 400}})])
 def test_tendring_gives_nothing_it_cant_be_sure_of(answer):
     p, http = one_answer("E07000076", "Tendring", answer, postcode="CO15 9ZZ")
     assert council_maps.look(p, TODAY, http) == []
+
+
+def test_tendrings_weekly_rubbish(the_real_page):
+    p, http = one_answer("E07000076", "Tendring", homes((int(UPRN), "Tuesday", "Weekly", "Thursday", "B")),
+                         postcode="CO15 9ZZ")
+    bins = council_maps.look(p, date(2027, 1, 18), http)
+    assert [(b.category, b.rule["days"], b.rule["frequency"]) for b in bins] == [
+        ("general", ["TUE"], "weekly"), ("recycling", ["THU"], "weekly"), ("food", ["THU"], "weekly")]
