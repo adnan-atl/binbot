@@ -27,8 +27,11 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 - **Reminders.** Booked, checked and put right every hour. A gap or a stuck one tags Adnan.
 - **Typed-in days.** Every hour, against the council's calendar once there is one, or a neighbour's when
   only their own address fails. Never changed by itself: the resident may be right.
-- **Lookups.** Tried again when they fail; the resident types their bins in meanwhile, or is
-  messaged once the council answers.
+- **Lookups.** Tried again when they fail. Meanwhile the resident tells us their days in the chat, a tap at
+  a time, or waits and is messaged once the council answers (`app/services/own_days.py`). When the two
+  postcodes nearest them agree on every date, they're asked "Same for you?" and nothing is booked until
+  they say yes. When the council is back and agrees with what they said, its own calendar takes over;
+  when it doesn't, it's a `typed` job.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
   old builds, says when the disk is filling (`deploy/autoupdate.sh`).
 

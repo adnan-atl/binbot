@@ -32,7 +32,7 @@ def _down_signup(client, db, monkeypatch):
 def test_welcome_says_we_are_still_waiting(client, db, monkeypatch):
     user, _ = _down_signup(client, db, monkeypatch)
     parts = welcome_parts(db, user)
-    assert "isn't answering right now" in parts[-1] and "got your bin rounds" not in " ".join(parts)
+    assert "I couldn't get your bin days from Hackney Council just now" in parts[-1] and "got your bin rounds" not in " ".join(parts)
 
 
 def test_days_arrive_later_and_we_message_them(client, db, monkeypatch):

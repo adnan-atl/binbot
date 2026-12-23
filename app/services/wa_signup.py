@@ -23,7 +23,7 @@ from app.core.db import session_factory
 from app.core.guard import allow
 from app.models import ChangeLog, ReminderMode, User, UserStatus, now
 from app.providers.messaging import send_reply
-from app.services import analytics, geo, signup
+from app.services import analytics, geo, own_days, signup
 from app.services.normalize import bin_emoji, bin_name
 from app.services.reminders import DAY_BEFORE_TIMES, Reply, _clock, is_hi, parse_time, send_welcome
 
@@ -154,7 +154,7 @@ def handle(db: Session, phone: str, text: str, user: User | None) -> str | None:
 
     step = {"claim": _on_claim, "postcode": _on_postcode, "address": _on_address, "house": _on_house,
             "bins": _on_bins, "off": _on_bins, "time": _on_time, "consent": _on_consent,
-            "web": _on_web}.get(user.wa_step)
+            "web": _on_web, "own": _on_own}.get(user.wa_step)
     if step is None:
         return _send(db, phone, _restart(user))
     reply = step(db, user, t)
@@ -381,6 +381,7 @@ def _run_check(user_id: str) -> None:
         d = _data(user)
         a = d.get("address") or {}
         try:
+            user.bin_settings.clear()  # bins they gave us for another address, if they've changed it
             res = signup.start_signup(db, d.get("postcode", ""), a.get("uprn"),
                                       a.get("house_number"), a.get("line"), user=user)
             signup.fill_gaps(db, user)
@@ -394,6 +395,10 @@ def _run_check(user_id: str) -> None:
             res = None
         bins = signup.bins_out(db, user) if res and not res.error else []
         if not bins or not any(b.next for b in bins):
+            if res and user.property and not bins:  # they can tell us, or leave it with us
+                user.wa_step = "own"
+                _send(db, user.phone_e164, own_days.start(db, user, joining=True))
+                return
             user.wa_step = "postcode"
             council = (res.prop.council.name if res else None) or d.get("council") or "your council"
             _send(db, user.phone_e164, Reply(NO_CALENDAR.format(council=council, site=_site())))
@@ -448,6 +453,19 @@ def _bins_reply(where: str, bins) -> Reply:
     head = f"Here's your bin calendar for {where}:" if where else "Here's your bin calendar:"
     return Reply(f"{head}\n\n" + "\n".join(lines) + "\n\nLooks right?",
                  buttons=[(P + "bins:ok", "Looks right"), (P + "bins:off", "Something's off")])
+
+
+def _on_own(db: Session, user: User, t: str) -> Reply:
+    """No calendar for their home: they tell us their days (services/own_days.py), or wait for the
+    council's. Either way they carry on joining, instead of being sent to the website."""
+    if _looks_like_postcode(t):
+        return _on_postcode(db, user, t)
+    if t == own_days.T + "done" and user.bin_settings or t == own_days.T + "wait":
+        user.wa_step = "time"
+        return _time_menu()
+    if t.startswith(own_days.T) and t != own_days.T + "start":
+        return own_days.tap(db, user, t[len(own_days.T):])
+    return own_days.said(db, user, t) or own_days.start(db, user, joining=True)
 
 
 def _time_menu() -> Reply:
