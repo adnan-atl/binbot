@@ -69,8 +69,7 @@ def main():
                   run_date=datetime.now(timezone.utc) + timedelta(minutes=3))
     # Days people typed in themselves, against the council's: what disagrees is a job
     sched.add_job(_with_db(typed.check), "cron", minute=45, id="typed")
-    # Lists whose dates now agree go out, mended lookups come off, the board is brought up to date
-    sched.add_job(_with_db(xmas_lists.second_look), "date", id="second-look")
+    # Mended lookups come off, the board is brought up to date
     sched.add_job(_with_db(jobs.tend), "interval", minutes=5, id="jobs")
     # Somebody waiting for an answer: Claude is woken, and Adnan told once there's one to tick
     sched.add_job(_with_db(jobs.replies), "interval", seconds=30, id="replies")

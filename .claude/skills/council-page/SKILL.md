@@ -37,7 +37,7 @@ About four looks a council. After that, leave the job open and say what you trie
 
 `python -c "import json,app.services.holidays as h; print(h.unsound(json.load(open('entry.json'))) or 'sound')"`
 
-Then, so the list that's waiting can go within minutes, add it to its letter's file on the branch
+Then, so the next person to join there gets their list, add it to its letter's file on the branch
 `claude/council-facts` and push. The server reads that branch every two minutes:
 
     git fetch origin && git checkout -B claude/council-facts origin/claude/council-facts 2>/dev/null || git checkout -B claude/council-facts origin/main
@@ -60,6 +60,6 @@ One of the two is wrong. Work out which, in this order:
 
 ## When it isn't clear
 
-A list that's waiting because the council has only published one date, or its page leaves a day open,
+A job that's open because the council has only published one date, or its page leaves a day open,
 may just have to wait. Don't talk yourself into an entry. If the page will never say, leave the job
 open: the family question goes without the list, and that's fine.
