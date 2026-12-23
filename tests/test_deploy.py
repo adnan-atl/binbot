@@ -42,6 +42,11 @@ def test_compose_has_the_services_and_volumes():
     assert "{$DOMAIN}" in (DEPLOY / "Caddyfile").read_text()
 
 
+def test_www_goes_to_the_same_page_on_the_bare_domain():
+    caddy = (DEPLOY / "Caddyfile").read_text()
+    assert "www.{$DOMAIN} {\n\tredir https://{$DOMAIN}{uri} permanent\n}" in caddy
+
+
 def test_secrets_stay_out_of_git_and_the_image():
     root = DEPLOY.parent
     assert "deploy/.env.production" in (root / ".gitignore").read_text().split()
