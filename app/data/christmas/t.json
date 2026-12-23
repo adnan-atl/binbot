@@ -154,7 +154,8 @@
 {
   "code": "E08000009",
   "council": "Trafford",
-  "checked": "2026-12-22, trafford.gov.uk",
+  "checked": "2026-12-23, trafford.gov.uk",
+  "lookup": true,
   "moves": {},
   "categories": {
     "general": {"moves": {"2026-12-25": "2026-12-29", "2027-01-01": "2027-01-03"}},
