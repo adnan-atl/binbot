@@ -14,7 +14,7 @@ def _settings():
 
 def test_background_timeout_sends_no_alert(monkeypatch):
     sent = []
-    monkeypatch.setattr("app.services.inbox.alert_address_lookup_failed", lambda pc, e: sent.append(pc))
+    monkeypatch.setattr("app.services.jobs.address_search_failed", lambda pc, e, refused: sent.append(pc))
     def boom(s, pc):
         raise httpx.ReadTimeout("The read operation timed out")
     monkeypatch.setitem(geo._PROVIDERS, "os_places", boom)
