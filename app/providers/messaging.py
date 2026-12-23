@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models import Outbox
+from app.services import unasked
 
 log = logging.getLogger(__name__)
 
@@ -163,15 +164,23 @@ def contact_readable(card: dict) -> str:
     return f"[Contact card: {card.get('name', {}).get('formatted_name', '')} {phone}]"
 
 
-def send_contact(db: Session, to_phone: str, card: dict, kind: str) -> Outbox:
+def _refused(db: Session, to_phone: str, kind: str, asked: bool) -> Outbox | None:
+    """Every send asks this first: is it one message too many (services/unasked.py)? If so, what comes
+    back is a row with the reason as its error, and nothing is sent or kept."""
+    why = None if asked else unasked.why_not(db, to_phone, kind)
+    if why is None:
+        return None
+    log.info("not sent to …%s (%s): %s", to_phone[-4:], kind, why)
+    return Outbox(to_phone=to_phone, body="", kind=kind, provider=get_provider().name, error=f"Not sent: {why}")
+
+
+def send_contact(db: Session, to_phone: str, card: dict, kind: str, asked: bool = False) -> Outbox:
     """Send a contact card and record it."""
+    refused = _refused(db, to_phone, kind, asked)
+    if refused is not None:
+        return refused
     p = get_provider()
-    res = p.send_contact(to_phone, card)
-    row = Outbox(to_phone=to_phone, body=contact_readable(card), kind=kind, provider=p.name,
-                 provider_message_id=res.message_id, error=res.error)
-    db.add(row)
-    db.flush()
-    return row
+    return _record(db, p, to_phone, contact_readable(card), kind, p.send_contact(to_phone, card), asked)
 
 
 def readable(body: str, buttons=(), sections=(), link=None) -> str:
@@ -192,31 +201,31 @@ def get_provider() -> MessageProvider:
     return {"meta": MetaProvider}.get(name, StubProvider)()
 
 
-def send_message(db: Session, to_phone: str, body: str, kind: str, preview: bool = True) -> Outbox:
+def send_message(db: Session, to_phone: str, body: str, kind: str, preview: bool = True,
+                 asked: bool = False) -> Outbox:
     """Send and record. Every message lands in `outbox` regardless of provider. preview=False: no
-    picture card under a link."""
+    picture card under a link. asked: they've just asked for exactly this, so the weekly limit on
+    what they didn't ask for (services/unasked.py) has nothing to say about it."""
+    refused = _refused(db, to_phone, kind, asked)
+    if refused is not None:
+        return refused
     p = get_provider()
     res = p.send(to_phone, body) if preview else p.send(to_phone, body, preview=False)
-    row = Outbox(to_phone=to_phone, body=body, kind=kind, provider=p.name,
-                 provider_message_id=res.message_id, error=res.error)
-    db.add(row)
-    db.flush()
-    return row
+    return _record(db, p, to_phone, body, kind, res, asked)
 
 
 def send_image(db: Session, to_phone: str, data: bytes, mime: str, caption: str,
                kind: str) -> Outbox:
     """Send a picture and record it (the outbox keeps a line saying so, not the image)."""
+    refused = _refused(db, to_phone, kind, False)
+    if refused is not None:
+        return refused
     p = get_provider()
     try:
         res = p.send_image(to_phone, data, mime, caption)
     except Exception as e:  # a timeout on the upload fails this picture, not the caller
         res = SendResult(ok=False, error=str(e)[:300])
-    row = Outbox(to_phone=to_phone, body=image_readable(len(data), caption), kind=kind,
-                 provider=p.name, provider_message_id=res.message_id, error=res.error)
-    db.add(row)
-    db.flush()
-    return row
+    return _record(db, p, to_phone, image_readable(len(data), caption), kind, res)
 
 
 def template_and_lang(template: str) -> tuple[str, str]:
@@ -245,9 +254,11 @@ def _deliver_template(p, to_phone: str, template: str, params: list[str], body: 
         return SendResult(ok=False, error=str(e)[:300])
 
 
-def _record(db: Session, p, to_phone: str, body: str, kind: str, res: SendResult) -> Outbox:
+def _record(db: Session, p, to_phone: str, body: str, kind: str, res: SendResult,
+            asked: bool = False) -> Outbox:
     row = Outbox(to_phone=to_phone, body=body, kind=kind, provider=p.name,
-                 provider_message_id=res.message_id, error=res.error)
+                 provider_message_id=res.message_id, error=res.error,
+                 unasked=not asked and unasked.counts(db, to_phone, kind))
     db.add(row)
     db.flush()
     return row
@@ -257,6 +268,9 @@ def send_template_message(db: Session, to_phone: str, template: str, params: lis
                           body: str, kind: str, buttons=False) -> Outbox:
     """Send an approved template when one is configured and the provider supports templates;
     otherwise send `body` as free text. `body` is what's recorded in the outbox either way."""
+    refused = _refused(db, to_phone, kind, False)
+    if refused is not None:
+        return refused
     p = get_provider()
     return _record(db, p, to_phone, body, kind, _deliver_template(p, to_phone, template, params,
                                                                    body, buttons))
@@ -271,18 +285,24 @@ def send_template_batch(db: Session, template: str, jobs: list[tuple[str, list[s
                         kind: str, buttons=False) -> list[Outbox]:
     """send_template_message for many people at once: jobs are (phone, params, body). The HTTP
     calls run SEND_CONCURRENCY at a time; the outbox rows are written here, on the caller's
-    thread, in the same order as jobs."""
+    thread, in the same order as jobs. Nobody is in a batch twice: the limit is asked once, before it."""
     p = get_provider()
+    refused = [_refused(db, phone, kind, False) for phone, _, _ in jobs]
     with ThreadPoolExecutor(max_workers=SEND_CONCURRENCY) as pool:
-        results = list(pool.map(lambda j: _deliver_template(p, j[0], template, j[1], j[2], buttons),
-                                jobs))
-    return [_record(db, p, phone, body, kind, res) for (phone, _, body), res in zip(jobs, results)]
+        results = list(pool.map(
+            lambda j: None if j[1] is not None else _deliver_template(p, j[0][0], template, j[0][1], j[0][2], buttons),
+            zip(jobs, refused)))
+    return [no if no is not None else _record(db, p, phone, body, kind, res)
+            for (phone, _, body), no, res in zip(jobs, refused, results)]
 
 
 def send_reply(db: Session, to_phone: str, text: str, kind: str, buttons=(), list_button: str = "",
                sections=(), link=None) -> Outbox:
     """Send a reply that may carry tap options: a list menu, reply buttons, or plain text.
     The outbox records the readable version (body plus options)."""
+    refused = _refused(db, to_phone, kind, False)
+    if refused is not None:
+        return refused
     p = get_provider()
     if link:  # (label, url): one button that opens a web link
         res = p.send_link_button(to_phone, text, link[0], link[1])
@@ -292,8 +312,4 @@ def send_reply(db: Session, to_phone: str, text: str, kind: str, buttons=(), lis
         res = p.send_buttons(to_phone, text, list(buttons))
     else:
         res = p.send(to_phone, text)
-    row = Outbox(to_phone=to_phone, body=readable(text, buttons, sections, link), kind=kind,
-                 provider=p.name, provider_message_id=res.message_id, error=res.error)
-    db.add(row)
-    db.flush()
-    return row
+    return _record(db, p, to_phone, readable(text, buttons, sections, link), kind, res)

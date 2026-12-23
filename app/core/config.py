@@ -97,6 +97,14 @@ class Settings(BaseSettings):
     # Send a street's Christmas list with nobody looking when every date agrees with the council's own
     # Christmas page (services/xmas_check.py). Off = those wait for a tick in Slack, as before 23 Dec 2026.
     lists_by_page: bool = True
+    # The most messages anybody gets in seven days that they didn't ask for, all kinds together
+    # (services/unasked.py). A street's list is two and the family question one. 0 = none at all.
+    unasked_a_week: int = 3
+    # Each can be switched off for everybody: the street's Christmas list after joining, "Off to family
+    # for Christmas?", and the Sunday evening "share me" (off since 23 Dec 2026: 85 sent, nobody joined).
+    street_lists: bool = True
+    family_question: bool = True
+    sunday_share: bool = False
     # Start Claude's scheduled task "Answer a resident" as soon as somebody writes, instead of at the next
     # look: the task's /fire address and token, made on claude.ai under its API trigger. Empty = off.
     claude_fire_url: str = ""

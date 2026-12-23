@@ -331,8 +331,7 @@ def test_they_are_not_in_the_christmas_share_test(client, db, slack, xmas, monke
     _trust(monkeypatch), _calendar(monkeypatch)
     uid = _on(client)
     _send_first(db, uid)
-    assert say(client, "DONE") == "Nice one \U0001F44D"
-    assert _sent(db, "xmas_signoff") == ["Enjoy Christmas, I've got the bin days covered \U0001F384"]
+    assert say(client, "DONE") == "Nice one \U0001F44D Enjoy Christmas, I've got the bin days covered \U0001F384"
     assert _sent(db, "xmas_share", "share") == []
     assert db.scalar(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)) is None
 

@@ -304,13 +304,13 @@ def test_welcome_names_their_home_and_council_the_way_people_say_them():
     assert council_name(N(property=N(council=N(name="Westminster City Council")))) == "Westminster City Council"
 
 
-def test_the_welcome_ends_with_his_contact_card_to_save(client, db, live, midday):
+def test_saving_him_is_a_line_in_the_welcome_not_two_more_messages(client, db, live, midday):
     uid, res = _turn_on(client)
     _say(client, "+447700900123", f"Hi Binny, start my reminders {res['start_code']}")
     db.expire_all()
     out = db.scalars(select(Outbox).order_by(Outbox.created_at)).all()
-    assert [o.kind for o in out][-3:] == ["welcome_more", "welcome_save", "save_card"]
-    assert out[-2].body.startswith("Save me as a contact") and out[-1].body.startswith("[Contact card: Binny ")
+    assert [o.kind for o in out] == ["welcome", "welcome_more"]
+    assert out[-1].body.endswith("\n\nSave this number as a contact so you don't lose me.")
 
 
 def test_a_failed_contact_card_never_costs_them_the_welcome(client, db, live, midday, monkeypatch):

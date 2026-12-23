@@ -41,6 +41,10 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
 - `docs/` — running it, inbox playbook, WhatsApp templates, analytics events.
 
 ## Product rules (don't break these)
+- Never bombard people (Adnan, 23 Dec 2026). They get the welcome, their reminders, and answers to what they
+  write. Everything else counts towards one limit, three messages in seven days, held in the code for every
+  way of sending (`app/services/unasked.py`). Once a street's list has gone, nothing updates or corrects it.
+  A new kind of message counts as unasked until it's let through there on purpose.
 - Never guess a date. Nothing goes to a resident unless the council's calendar and its own page agree, or
   a person has looked.
 - Never guess a bin colour. Only use the council's own words; if unsure, leave it blank.
@@ -53,7 +57,7 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
   reminders", pre-typed): it proves the number is theirs and opens WhatsApp's free 24h window,
   so no template is needed. The website's last step explains this in plain words on every
   device and only says "all set" once the message has arrived. No "I'm Bin" joke.
-- After sign-up: the street's list five minutes later, then the family question. Never the other way round.
+- After sign-up: the street's list five minutes later, then the family question. Never the other way round, and nothing else unasked that week.
 - British English. Brand name comes from settings (`brand_name`), never hard-coded in copy.
 - Analytics stay cookieless (page memory only) with no autocapture or recording, and never
   carry a phone number, postcode, address or message text. Add new events to docs/analytics.md.

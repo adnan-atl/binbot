@@ -18,7 +18,10 @@ they've written more, cover it; if somebody has answered, leave it.
 - **Dates only from their own calendar** (the first post in the thread, or `ops resident <last four>`),
   checked against their council's Christmas page. If the two disagree, don't answer the date: that's a
   `dates` job first.
-- **If we got it wrong, say so** in the first line, then what's right. No excuses, one sorry.
+- **If we got their own bins wrong**, open with "Quick update", then what's right. No excuses, no sorry. If they
+  haven't written to us, it takes ❗ from Adnan, not ✅: say so in a note for the team.
+- **Never write to somebody who hasn't asked** about their street's list or their neighbours' bins, even to put it
+  right. It wouldn't go (`app/services/unasked.py`).
 - **Don't send them away.** "Check your council's website" isn't an answer. If it's something only the
   council does, name it and give the page you've opened.
 - Short and dry, like a person who knows bins. The evening before, never the night before. No money or

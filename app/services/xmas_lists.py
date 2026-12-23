@@ -36,7 +36,7 @@ from app.core.guard import allow
 from app.models import (BinType, ChangeLog, CollectionEvent, Council, InboxReply, InboxThread, Outbox,
                         Snapshot, User, UserBinSetting, UserStatus)
 from app.providers.messaging import send_reply
-from app.services import analytics, geo, holidays, jobs, xmas_check
+from app.services import analytics, geo, holidays, jobs, unasked, xmas_check
 from app.services.normalize import bin_tag, describe_rule, is_daily
 
 log = logging.getLogger(__name__)
@@ -435,7 +435,8 @@ def release(db: Session, now: datetime | None = None) -> dict:
         v = agrees(db, prop.council, prop.round_key, today, user, read)
         since = now - inbox._aware(row.detected_at)
         up = (_awake(now) or since < timedelta(minutes=30)) and not inbox.talking(db, user, now)
-        if v.sure and up and since >= STREET_AFTER and in_window(own_days(db, user), today):
+        fits = get_settings().street_lists and not unasked.why_not(db, user.phone_e164, LIST_KIND, 2, now)
+        if fits and v.sure and up and since >= STREET_AFTER and in_window(own_days(db, user), today):
             row.diff = {**{k: x for k, x in row.diff.items() if k == "looked"}, "list": "sent", "how": "page"}
             user.share_nudged_at = now  # their one thing to pass on
             db.commit()  # before sending, so nothing can go twice
@@ -444,7 +445,7 @@ def release(db: Session, now: datetime | None = None) -> dict:
             if inbox.enabled():
                 offer_family(db, user)
             stats["sent"] += 1
-        elif _last_chance(user, now) and up:
+        elif (_last_chance(user, now) or not fits) and up:
             row.diff = {**row.diff, "list": "none"}
             db.commit()
             if inbox.enabled():
@@ -488,7 +489,7 @@ def second_look(db: Session, now: datetime | None = None) -> int:
     then or it was waiting for a tick, is held like anyone else, so a page or a fix that came with
     the deploy reaches them too."""
     now, again = now or datetime.now(timezone.utc), 0
-    if not get_settings().lists_by_page:
+    if not get_settings().lists_by_page or not get_settings().street_lists:
         return 0
     for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.detected_at >= now - timedelta(hours=23))).all():
         user = db.get(User, row.scope_id)
@@ -546,7 +547,7 @@ def offer_family(db: Session, user: User) -> None:
     """The family question, once, after a list that waited for a person."""
     from app.services.reminders import _send_all
 
-    if _today() > TO or db.scalar(select(Outbox.id).where(Outbox.to_phone == user.phone_e164,
+    if not get_settings().family_question or _today() > TO or db.scalar(select(Outbox.id).where(Outbox.to_phone == user.phone_e164,
                                                           Outbox.kind == FAMILY_KIND).limit(1)):
         return
     _send_all(db, user.phone_e164, [(FAMILY_KIND, family_line(_today()))])
@@ -593,8 +594,8 @@ def line_up(db: Session, user: User) -> bool:
     """Queue the street list and the family question (send_due sends them), or hold the list until
     its dates agree with the council's page (release). True when it needs a person's ✅ first
     (LISTS_BY_PAGE off). Nothing the rest of the year, or when we don't have their bins yet."""
-    today = _today()
-    if not FROM <= today <= TO or not user.bin_settings or user.property is None:
+    today, s = _today(), get_settings()
+    if not FROM <= today <= TO or not user.bin_settings or user.property is None or not (s.street_lists or s.family_question):
         return False
     if row_for(db, user) is not None:
         return False  # they've had theirs: signing up again doesn't bring another
@@ -604,7 +605,9 @@ def line_up(db: Session, user: User) -> bool:
     name = road(user.property.address_line)
     why = problems(db, days, council, user.property.round_key, today, user)
     diff: dict = {"list": "none", "due": True, "queue": []}
-    if get_settings().lists_by_page and in_window(days, today):
+    if not s.street_lists:
+        pass  # just the family question
+    elif s.lists_by_page and in_window(days, today):
         v = agrees(db, council, user.property.round_key, today, user)
         if v.sure:
             diff = {"list": "sent", "how": "page", "due": True, "queue": _messages(db, user, today, v)}
@@ -648,7 +651,9 @@ def send_due(db: Session, now: datetime | None = None) -> int:
         if user is None or not user.phone_e164 or user.status != UserStatus.active:
             continue  # deleted, or said STOP in the meantime
         try:
-            _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in queue])
+            if queue and (not get_settings().street_lists or
+                          _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in queue])):
+                row.diff = {**row.diff, "list": "none"}  # it didn't go
             if inbox.enabled():  # a postcode needs someone there to answer it
                 offer_family(db, user)
             db.commit()
@@ -953,7 +958,7 @@ def _send_now(db: Session, user: User, where: str, council: str, messages: list[
     from app.services import inbox
     from app.services.reminders import _send_all
 
-    if _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in messages]):
+    if _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in messages], asked=True):  # they sent us the postcode
         db.commit()
         return False
     db.add(ChangeLog(scope="user", scope_id=user.id, kind=DRAFT,
@@ -1070,6 +1075,10 @@ def approve(db: Session, ts: str, approver: str) -> tuple[str, str] | None:
     if last_in is None or inbox._now() - last_in > inbox.WINDOW:
         return d["thread_ts"], ("Not sent: it's been more than 24 hours since they last messaged, so "
                                 "WhatsApp won't deliver a free reply.")
+    family = d.get("what") == "family"  # they sent us the postcode: it's an answer
+    why = None if family else unasked.why_not(db, user.phone_e164, LIST_KIND, len(d["messages"]))
+    if why:
+        return d["thread_ts"], f"Not sent: {why}."
     row.diff = {**d, "sent_by": approver or "?"}
     db.add(InboxReply(thread_id=d["thread_id"], slack_ts=ts, approved_by=approver or "?"))
     got = row_for(db, user) if d.get("what") == "street" else None
@@ -1080,7 +1089,7 @@ def approve(db: Session, ts: str, approver: str) -> tuple[str, str] | None:
         at = _due_at(got).astimezone(ZoneInfo("Europe/London"))
         return d["thread_ts"], f"Approved by <@{approver}> :white_check_mark: It goes at {at:%H:%M}, 5 minutes after they signed up."
     db.commit()  # before sending, so a second ✅ can't send it twice
-    errors = _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in d["messages"]])
+    errors = _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in d["messages"]], asked=family)
     if errors:
         db.commit()
         return d["thread_ts"], f"Couldn't send: {errors[0][:200]}"

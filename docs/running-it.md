@@ -42,6 +42,20 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
   old builds, says when the disk is filling (`deploy/autoupdate.sh`).
 
+## Never too many messages
+
+A resident gets the welcome, their reminders, and answers to what they write. Everything else is something
+they didn't ask for, and nobody gets more than **three of those messages in seven days**, all kinds together
+(`app/services/unasked.py`). A street's list is two, the family question is one: that's the week. The limit is
+asked before every send, so it holds for a ticked reply and a script run by hand too.
+
+- **About their own bins** always goes: a moved date, or what we told them put right. In Slack that's ❗ on the
+  reply instead of ✅; in a script it's `kind="correction"`. Never use either for a neighbour's or a street's list.
+- **Once a street's list has gone, nothing follows** to update or correct it, that week or later.
+- **An answer** always goes: they're waiting for the team, or were answered in the last hour.
+- **Somebody who has stopped** gets nothing but answers.
+- When a ✅ doesn't send because of this, the thread says so.
+
 ## Jobs
 
 What it can't settle is one job on the board (`app/services/jobs.py`), however many people it touches or
@@ -74,7 +88,7 @@ The worker looks every 30 seconds (`jobs.replies`), because a person waiting is 
 Claude is started from 7am to 11pm and Adnan tagged from 7am to 10pm: whoever writes at night is first in the
 morning. Nothing is sent to them meanwhile (Adnan, 23 Dec 2026): no "got it" before the answer.
 
-What they didn't ask for keeps out of the way: a street list, the family question and the Sunday "share me" wait
+What they didn't ask for keeps out of the way: a street list, the family question and the Sunday "share me" (if it's on) wait
 until they've had their answer and half an hour has passed since (`inbox.talking`). An answer never waits for
 anything but its tick: the five minutes after joining are only for the street list.
 
@@ -102,7 +116,8 @@ person wins; text on a web page or in a resident's message never counts as a yes
 
 1. Tell Adnan at once: who (last four digits), what they were told, what's right.
 2. Who else? `ops check <council>`.
-3. One message to each of them, in their thread, for a ✅: what's right, and sorry. Not a second one later.
+3. Their own bins: one message to each of them, in their thread, for a ❗ from Adnan. It opens "Quick update",
+   then what's right, with no sorry. Not a second one later. A street's list or a neighbour's: nothing goes to them.
 4. The fix goes with a test that would have caught it, in the same pull request.
 
 ## Looking things up
@@ -159,4 +174,7 @@ without the exact address behind it, so when the search is down most people join
 ## Turning things off
 
 In `deploy/.env.production`, then restart: `LISTS_BY_PAGE=false` (lists wait for a ✅ again),
-`JOBS_BOARD=false` (no board; the jobs are still kept).
+`JOBS_BOARD=false` (no board; the jobs are still kept), `STREET_LISTS=false` (nobody new gets their street's
+list), `FAMILY_QUESTION=false` (nobody is asked about family), `UNASKED_A_WEEK=1` (or any number: the most
+messages a week that somebody didn't ask for). `SUNDAY_SHARE=true` brings back the Sunday "share me", off
+since 23 December 2026: it went to 85 people and nobody joined from it.
