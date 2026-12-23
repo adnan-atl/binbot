@@ -296,6 +296,28 @@ def test_sign_up_card_says_how_the_checker_went():
     assert card(34.6, "council") == "Glasgow City · checker took 35s"
 
 
+def test_sign_up_card_for_somebody_who_was_stuck():
+    # 23 Dec 2026: three people switched on with their council's own dates, a day after their first try
+    # failed, came out as "checker failed after 0s, bins added by hand"
+    from types import SimpleNamespace as N
+    from app.services.inbox import signup_card
+
+    class Q:
+        def scalar(self, *a): return 7
+        def scalars(self, *a): return []
+    def card(joined, bin_type, source="manual"):
+        u = N(property=N(council=N(name="Trafford")), lookup_seconds=0.0, lookup_source=source,
+              created_at=joined, bin_settings=[N(bin_type_id=bin_type)])
+        return signup_card(Q(), u, "WhatsApp").split("\n")[1]
+    now = datetime.now(timezone.utc)
+    late = card(now - timedelta(hours=20), "b1")
+    assert late.startswith("Trafford · no days from the council at first, but it has them now · joined ")
+    assert late.endswith("only switched on now") and "failed" not in late
+    assert "joined" not in card(now, "b1")
+    assert card(now, None) == "Trafford · checker failed after 0s, bins added by hand"
+    assert "only switched on now" in card(now - timedelta(hours=20), "b1", "council")
+
+
 def test_sign_up_card_for_a_council_we_never_ask():
     # Buckinghamshire, 23 Dec 2026: "checker failed after 0s", when there was no checker to fail
     from types import SimpleNamespace as N
@@ -321,8 +343,9 @@ def test_sign_up_card_flags_bins_changed_by_hand(client, db, slack, monkeypatch)
                           override_rule={"days": ["TUE"], "frequency": "weekly"}))
     db.commit()
     assert "1 bin added by hand" in signup_card(db, db.get(User, uid), "website")
-    db.get(User, uid).lookup_source = "manual"
-    assert "checker failed after" in signup_card(db, db.get(User, uid), "website")
+    db.get(User, uid).lookup_source = "manual"  # the first try failed, and the council's bins came later
+    card = signup_card(db, db.get(User, uid), "website")
+    assert "it has them now · 1 bin added by hand" in card and "failed" not in card
     db.get(User, uid).lookup_source = "council"
     # Only "how often" on a council bin (same day as the council's) is routine, and says so;
     # a different day is a disagreement.

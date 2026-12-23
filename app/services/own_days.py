@@ -304,6 +304,10 @@ def _put(db: Session, user: User, kind: str, rule: dict) -> UserBinSetting:
     the council already gives them is an extra bin, and is called that."""
     if _wants_days(db, user) and can_wait(_council(user)):
         rule = {**rule, STAND_IN: True}
+    if user.status == UserStatus.active and not user.bin_settings:  # on, and waiting until now
+        from app.services import inbox
+
+        inbox.announce_days(db, user, "told")
     mine = [b for b in user.bin_settings if b.category.value == kind]
     councils = any(b.bin_type_id for b in mine)
     label = f"Extra {KINDS[kind].lower()}" if councils else KINDS[kind]

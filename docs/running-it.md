@@ -13,6 +13,7 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 | **Residents** | One thread each in #binjamin-inbox. ✅ on a reply sends it. 👌 says there's nothing to answer |
 | **Fixes** | Pull requests on GitHub. Merging one puts it live in about 8 minutes |
 | **The numbers** | #binjamin-analytics, at midnight |
+| **Sign-ups** | #binjamin-signups: everyone switched on, and when days arrive for somebody who joined without any |
 
 ## What the server does alone
 
