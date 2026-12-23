@@ -296,6 +296,22 @@ def test_sign_up_card_says_how_the_checker_went():
     assert card(34.6, "council") == "Glasgow City · checker took 35s"
 
 
+def test_sign_up_card_for_a_council_we_never_ask():
+    # Buckinghamshire, 23 Dec 2026: "checker failed after 0s", when there was no checker to fail
+    from types import SimpleNamespace as N
+    from app.services.inbox import signup_card
+
+    class Q:
+        def scalar(self, *a): return 7
+        def scalars(self, *a): return []
+    def card(bins):
+        u = N(property=N(council=N(name="Buckinghamshire", gss_code="E06000060")), lookup_seconds=0.0,
+              lookup_source="manual", bin_settings=bins)
+        return signup_card(Q(), u, "website").split("\n")[1]
+    assert card(["Recycling"]) == "Buckinghamshire · their council doesn't let us look, so they typed their bins in"
+    assert card([]) == "Buckinghamshire · their council doesn't let us look, and they haven't typed any bins in"
+
+
 def test_sign_up_card_flags_bins_changed_by_hand(client, db, slack, monkeypatch):
     from app.models import CollectionEvent, UserBinSetting, User
     from app.services.inbox import signup_card
