@@ -389,3 +389,11 @@ def test_it_says_why_when_it_cant_send_a_file(client, db, slack, monkeypatch):
     db.expire_all()
     assert not db.scalars(select(Outbox).where(Outbox.kind == "team_reply")).all()
     assert not db.scalars(select(InboxReply)).all()
+
+
+def test_a_link_whose_name_slack_cut_short_goes_out_as_the_link():
+    from app.services.inbox import to_whatsapp
+
+    assert to_whatsapp("Courtesy of Binny: <https://binjamin.uk/r/abc12345|binjamin.uk/r/…>") == \
+        "Courtesy of Binny: https://binjamin.uk/r/abc12345"
+    assert to_whatsapp("<https://example.org/a|our page>") == "our page (https://example.org/a)"

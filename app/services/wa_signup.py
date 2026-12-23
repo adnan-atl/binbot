@@ -152,6 +152,10 @@ def handle(db: Session, phone: str, text: str, user: User | None) -> str | None:
                 buttons=[(P + "web:yes", "Start reminders"), (P + "web:over", "Start over")]))
         return _send(db, phone, _restart(user, hello=True))
 
+    if user.wa_step == "postcode" and user.property and _data(user).get("address") \
+            and (t.startswith(own_days.T) or own_days.ADD_RE.search(t)):
+        # We couldn't find their days earlier and left it there; now they're telling us them
+        user.wa_step = "own"
     step = {"claim": _on_claim, "postcode": _on_postcode, "address": _on_address, "house": _on_house,
             "bins": _on_bins, "off": _on_bins, "time": _on_time, "consent": _on_consent,
             "web": _on_web, "own": _on_own}.get(user.wa_step)
