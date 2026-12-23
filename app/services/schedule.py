@@ -1052,7 +1052,8 @@ def schedule_for(db: Session, prop: Property, with_checks: bool = False):
         if not evs:
             continue
         bt = evs[0].bin_type
-        rule = describe_rule([e.date for e in all_evs])
+        gss, kind = prop.council.gss_code if prop.council else None, bt.category.value
+        rule = describe_rule([e.date for e in all_evs], lambda d, k=kind, g=gss: usual_for(g, k, d))
         rule["next"] = evs[0].date.isoformat()
         colour = known_colour(db, bt, prop.round_key)
         parts = recycling_containers(db, bt, prop.round_key, categories)

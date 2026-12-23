@@ -274,10 +274,11 @@ def is_daily(days: list[str]) -> bool:
     return len(set(days)) >= DAILY_MIN_DAYS
 
 
-def describe_rule(dates: list[date]) -> dict:
+def describe_rule(dates: list[date], usual_for=lambda d: {d}) -> dict:
     """
     Derive a display rule from concrete dates: which weekday(s) and how often.
-    Purely for the UI. Dates stay the source of truth.
+    Purely for the UI. Dates stay the source of truth. usual_for: the usual days a holiday date
+    can stand for (schedule.usual_for), to tell a bin's own day from the one it was moved to.
     """
     ds = sorted(set(dates))
     if not ds:
@@ -295,6 +296,14 @@ def describe_rule(dates: list[date]) -> dict:
     kept.sort(key=_WEEKDAYS.index)
 
     gaps = [(b - a).days for a, b in zip(ds, ds[1:])]
+    drifts = len(gaps) > 1 and len(set(gaps)) == 1 and gaps[0] % 7  # every 16 days has no day of its own
+    if len(kept) > 1 and gaps and not drifts and sum(g <= 4 for g in gaps) * 4 < len(gaps):
+        # Never twice in one week, so it has one day, and a holiday moved some of its dates. A
+        # fortnightly bin on Thu 31 Dec, Wed 13 and Wed 27 Jan was shown as every Wed and Thu; the
+        # resident took Thursday off and was left with every Wednesday (Birmingham, Dec 2026).
+        # Even between two days, the later date is the one further from the holiday.
+        could = [{_WEEKDAYS[u.weekday()] for u in usual_for(d)} for d in ds]
+        kept = [max(kept, key=lambda k: (sum(k in c for c in could), max(d for d, own in zip(ds, days) if own == k)))]
     freq = Frequency.irregular
     if gaps:
         typical = Counter(gaps).most_common(1)[0][0]
