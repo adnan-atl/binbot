@@ -51,7 +51,7 @@ asked before every send, so it holds for a ticked reply and a script run by hand
 
 - **About their own bins** always goes: a moved date, or what we told them put right. In Slack that's ❗ on the
   reply instead of ✅; in a script it's `kind="correction"`. Never use either for a neighbour's or a street's list.
-- **Once a street's list has gone, nothing follows** to update or correct it, that week or later.
+- **Once a list has gone, a street's or a relative's, nothing follows** to update or correct it, that week or later.
 - **An answer** always goes: they're waiting for the team, or were answered in the last hour.
 - **Somebody who has stopped** gets nothing but answers.
 - When a ✅ doesn't send because of this, the thread says so.

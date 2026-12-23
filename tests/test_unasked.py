@@ -74,7 +74,7 @@ def test_nor_can_a_tick_in_slack_and_it_says_why(client, db, slack, xmas, monkey
     ts = slack.human_reply(slack.posts[-1].get("thread_ts") or slack.posts[-1]["ts"], "Quick update: your bins are Friday.")
     react(ts)
     assert _sent(db, "team_reply") == []
-    assert slack.posts[-1]["text"].startswith("Not sent: they've had their street's list") and ":exclamation:" in slack.posts[-1]["text"]
+    assert slack.posts[-1]["text"].startswith("Not sent: they've had their list") and ":exclamation:" in slack.posts[-1]["text"]
     react(ts, reaction="exclamation")  # it's their own bins: it goes, once
     react(ts, reaction="exclamation")
     assert _sent(db, "correction") == ["Quick update: your bins are Friday."]
@@ -173,6 +173,9 @@ def test_a_relatives_list_they_asked_for_goes(client, db, slack, family, monkeyp
     before = len(_sent(db, "xmas_list"))
     say(client, "E8 4QA")
     assert len(_sent(db, "xmas_list")) == before + 2
+    _setting(monkeypatch, "UNASKED_A_WEEK", "50")
+    _days_pass(db, 1)  # and nothing follows that one up either
+    assert "nothing follows it up" in M.send_message(db, PHONE, "About mum's bins", kind="news").error
 
 
 # ---- the switches ------------------------------------------------------------------------------

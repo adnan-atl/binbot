@@ -8,7 +8,7 @@ ticked reply in Slack and a script run by hand alike. A kind of message nobody h
 unasked: a new one has to be let through on purpose.
 
   - Something about their own bins always goes: a moved date, or what we told them put right ("correction").
-  - Once their street's list has gone, nothing follows to update or correct it.
+  - Once a list has gone, their street's or a relative's, nothing follows to update or correct it.
   - Nobody who has stopped, or left, gets anything but an answer.
 """
 from datetime import UTC, datetime, timedelta
@@ -68,10 +68,12 @@ def why_not(db: Session, phone: str, kind: str, messages: int = 1, now: datetime
         return None
     theirs = (Outbox.to_phone == phone, Outbox.error.is_(None),
               or_(Outbox.unasked.is_(True), Outbox.unasked.is_(None) & Outbox.kind.in_(BEFORE)))
+    # A relative's list they asked for isn't followed up either, though their own street's may still come
+    lists = theirs if kind == LIST else theirs[:2]
     if kind not in AFTER_A_LIST and db.scalar(select(Outbox.id).where(
-            *theirs, Outbox.kind == LIST, Outbox.created_at > now - LIST_STANDS,
+            *lists, Outbox.kind == LIST, Outbox.created_at > now - LIST_STANDS,
             Outbox.created_at < now - TOGETHER).limit(1)):
-        return "they've had their street's list, and nothing follows it up"
+        return "they've had their list, and nothing follows it up"
     had = db.scalar(select(func.count()).select_from(Outbox).where(*theirs, Outbox.created_at > now - WEEK)) or 0
     most = get_settings().unasked_a_week
     if had + messages > most:
