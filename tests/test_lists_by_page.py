@@ -110,7 +110,6 @@ def test_a_held_list_doesnt_interrupt_either(client, db, slack, xmas, monkeypatc
     say(client, "do you do bulky waste?")
     jobs.add_page(db, PAGE)
     assert X.release(db, NOON + timedelta(minutes=10)) == {"sent": 0, "held": 1, "gave_up": 0}
-    assert X.release(db, NOON + timedelta(hours=23, minutes=20))["gave_up"] == 0  # nor at the last minute
     _answered(db, client, slack, NOON + timedelta(minutes=15))
     assert X.release(db, NOON + timedelta(minutes=20))["sent"] == 0
     assert X.release(db, NOON + timedelta(minutes=50))["sent"] == 1
@@ -190,19 +189,31 @@ def test_nobody_is_woken_up_by_a_list(client, db, slack, xmas, monkeypatch):
     _row(db).diff = {"list": "held"}
     db.execute(delete(Outbox))  # as if it hadn't: nobody gets a second one
     db.commit()
-    assert X.release(db, late + timedelta(hours=2)) == {"sent": 0, "held": 1, "gave_up": 0}
-    assert X.release(db, datetime(2026, 12, 23, 8, 1, tzinfo=timezone.utc))["sent"] == 1
+    assert X.release(db, late + timedelta(minutes=45)) == {"sent": 0, "held": 1, "gave_up": 0}
+    assert X.release(db, datetime(2026, 12, 23, 8, 1, tzinfo=timezone.utc)) == {"sent": 0, "held": 0, "gave_up": 1}
 
 
-def test_a_list_that_never_agrees_lets_the_family_question_go_before_whatsapp_closes(client, db, slack, xmas, monkeypatch):
+def test_an_hour_after_joining_nobody_is_chased(client, db, slack, xmas, monkeypatch):
+    """Adnan, 23 Dec 2026: nobody who missed the list or the family question gets them later."""
     _calendar(monkeypatch)
     _on(client)
     _joined(db, NOON)
-    assert X.release(db, NOON + timedelta(hours=8))["held"] == 1
-    assert X.release(db, NOON + timedelta(hours=22))["held"] == 1  # 10 in the morning: two hours left
-    assert X.release(db, NOON + timedelta(hours=22, minutes=50))["gave_up"] == 1
-    assert _sent(db, "xmas_list") == [] and len(_sent(db, "xmas_family")) == 1
-    assert _row(db).diff["list"] == "none"
+    assert X.release(db, NOON + timedelta(minutes=55))["held"] == 1
+    assert X.release(db, NOON + timedelta(minutes=65))["gave_up"] == 1 and _row(db).diff["list"] == "none"
+    # Nobody has read the page still, and the next person to join there needs it
+    assert [j.scope_id for j in jobs.open_jobs(db)] == [f"page:{GSS}"]
+    jobs.add_page(db, PAGE)
+    for hours in (2, 8, 21, 22.9):
+        assert X.release(db, NOON + timedelta(hours=hours)) == {"sent": 0, "held": 0, "gave_up": 0}
+    assert jobs.open_jobs(db) == [] and _sent(db, "xmas_list", "xmas_family") == []
+
+
+def test_nor_when_the_worker_was_down_or_they_were_talking(client, db, slack, xmas, monkeypatch):
+    _calendar(monkeypatch), _page(monkeypatch)
+    _on(client)
+    assert X.send_due(db, datetime.now(timezone.utc) + timedelta(minutes=61)) == 0
+    assert _sent(db, "xmas_list", "xmas_family") == [] and _row(db).diff["list"] == "none"
+    assert _due(db) == 0
 
 
 def test_someone_who_told_us_their_own_days_isnt_kept_waiting(client, db, slack, xmas, monkeypatch):
@@ -212,34 +223,15 @@ def test_someone_who_told_us_their_own_days_isnt_kept_waiting(client, db, slack,
     assert _sent(db, "xmas_list") == [] and len(_sent(db, "xmas_family")) == 1 and _row(db).diff["list"] == "none"
 
 
-def test_a_deploy_gives_yesterdays_people_a_second_look(client, db, slack, xmas, monkeypatch):
-    monkeypatch.setattr(X.get_settings(), "lists_by_page", False)
-    monkeypatch.setattr(X, "confident", lambda *a: False)
-    _calendar(monkeypatch)
-    _on(client), _due(db)
-    assert _row(db).diff == {"list": "none"} and len(_sent(db, "xmas_family")) == 1
-    monkeypatch.setattr(X.get_settings(), "lists_by_page", True)
-    _joined(db, NOON)
-    _page(monkeypatch)
-    assert X.second_look(db, NOON + timedelta(hours=1)) == 1 and _row(db).diff["list"] == "held"
-    assert X.release(db, NOON + timedelta(hours=1))["sent"] == 1
-    assert len(_sent(db, "xmas_list")) == 2 and len(_sent(db, "xmas_family")) == 1  # never asked twice
-    assert X.second_look(db, NOON + timedelta(hours=2)) == 0
-
-
-def test_a_card_still_waiting_for_a_tick_goes_by_itself_and_cant_go_twice(client, db, slack, xmas, monkeypatch):
+def test_a_tick_an_hour_later_doesnt_send_a_streets_list(client, db, slack, xmas, monkeypatch):
     monkeypatch.setattr(X.get_settings(), "lists_by_page", False)
     _calendar(monkeypatch)
     _on(client)
     assert _row(db).diff == {"list": "waiting"}
     card = slack.posts[-1]
-    monkeypatch.setattr(X.get_settings(), "lists_by_page", True)
-    _joined(db, NOON)
-    _page(monkeypatch)
-    X.second_look(db, NOON + timedelta(hours=1)), X.release(db, NOON + timedelta(hours=1))
-    assert len(_sent(db, "xmas_list")) == 2
+    _joined(db, datetime.now(timezone.utc) - timedelta(hours=2), inbound=datetime.now(timezone.utc))
     react(card["ts"])
-    assert len(_sent(db, "xmas_list")) == 2
+    assert _sent(db, "xmas_list", "xmas_family") == [] and "more than an hour ago" in slack.posts[-1]["text"]
 
 
 def test_a_page_nobody_has_read_waits_even_if_that_councils_calendar_is_usually_right(client, db, slack, xmas, monkeypatch):

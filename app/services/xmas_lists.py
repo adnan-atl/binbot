@@ -5,11 +5,11 @@ It isn't an ad for Binjamin: the neighbours get their dates without tapping anyt
 one small line at the bottom.
 
   1. Street: the list follows 5 minutes after sign-up (send_due, every minute in the worker), then
-     the family question. It goes by itself when every date in it agrees with the council's own
+     the family question. Neither goes later than an hour after sign-up (SOON). It goes by itself when every date in it agrees with the council's own
      Christmas page (agrees: Adnan's rule, 22 Dec). A council that only publishes the next date or
      two gets a list that says "so far". When they don't agree, or nobody has read the page, the
-     list is held and becomes a job (jobs.py); the moment they agree it goes (release). Nobody has
-     to tick anything.
+     list is held and becomes a job (jobs.py); if they agree within the hour it goes (release), and if not
+     nobody is chased with it. Nobody has to tick anything.
   2. Family: "Off to family for Christmas? Send me their postcode". He looks the road up and sends
      the list back, by the same rule. If it's still held after two hours, it's in #binjamin-inbox for
      a person, because someone is waiting for an answer.
@@ -48,7 +48,7 @@ XMAS_EVE, XMAS_DAY, NEW_YEAR = date(2026, 12, 24), date(2026, 12, 25), date(2027
 
 STREET_AFTER = timedelta(minutes=5)  # Adnan's rule: the street list comes 5 minutes after sign-up
 
-GIVE_UP = timedelta(hours=1)  # this long before WhatsApp stops delivering, a held list won't make it
+SOON = timedelta(hours=1)  # after this the list and the family question don't go at all (Adnan, 23 Dec 2026: nobody is chased)
 ASK_ADNAN = timedelta(hours=2)  # a relative's postcode still held after this goes to a person
 
 GOT = "xmas_welcome"  # ChangeLog kind, scope user: diff {"list": sent | held | waiting | none}
@@ -393,21 +393,10 @@ def _awake(now: datetime) -> bool:
     return (8, 0) <= (t.hour, t.minute) < (21, 30)
 
 
-def _last_chance(user: User, now: datetime) -> bool:
-    """WhatsApp delivers for a day after they last wrote. Is this about the last time we could?"""
-    from app.services import inbox
-
-    last = inbox._aware(user.last_inbound_at)
-    if last is None:
-        return True
-    ends, later = last + inbox.WINDOW - GIVE_UP, now + timedelta(minutes=15)
-    morning = (now.astimezone(ZoneInfo("Europe/London")) + timedelta(hours=11)).replace(hour=8, minute=15)
-    return ends <= later or not _awake(later) and ends <= morning
-
-
 def release(db: Session, now: datetime | None = None) -> dict:
-    """Every few minutes: whatever is held and now agrees with its council's page goes out, and what
-    doesn't is on the board as a job. If it never does, the family question goes without it."""
+    """Every few minutes: whatever is held and now agrees with its council's page goes out, up to an hour
+    after they joined (SOON). After that neither it nor the family question ever goes. A council whose dates
+    we can't stand behind stays on the board for a day either way: the next person to join there needs them."""
     from app.services import inbox
     from app.services.reminders import _send_all
 
@@ -416,7 +405,7 @@ def release(db: Session, now: datetime | None = None) -> dict:
 
     def waiting_for(council, v, person: str) -> None:
         found, key, title = (unread, "page", "nobody has read its Christmas page") if v.state == xmas_check.UNREAD else \
-            (stuck, "list", "a Christmas list is waiting for its dates")
+            (stuck, "list", "its Christmas dates aren't settled, so no list goes")
         job = found.setdefault(f"{key}:{council.gss_code}", {"title": f"{council.name}: {title}", "lines": [], "who": [],
                                                             "needs": "claude"})
         if v.state != xmas_check.UNREAD:
@@ -424,7 +413,8 @@ def release(db: Session, now: datetime | None = None) -> dict:
         job["who"].append(person)
 
     for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.detected_at >= now - timedelta(hours=25))).all():
-        if (row.diff or {}).get("list") != "held":
+        late = bool((row.diff or {}).get("late"))
+        if (row.diff or {}).get("list") != "held" and not late:
             continue
         user = db.get(User, row.scope_id)
         if user is None or not user.phone_e164 or user.status != UserStatus.active or user.property is None:
@@ -433,27 +423,33 @@ def release(db: Session, now: datetime | None = None) -> dict:
             continue
         prop = user.property
         v = agrees(db, prop.council, prop.round_key, today, user, read)
+        if not v.sure:
+            waiting_for(prop.council, v, jobs.who(user))
         since = now - inbox._aware(row.detected_at)
+        if late or since > SOON:
+            if not late:
+                row.diff = {**row.diff, "list": "none", "late": True}
+                stats["gave_up"] += 1
+                db.commit()
+            continue
         up = (_awake(now) or since < timedelta(minutes=30)) and not inbox.talking(db, user, now)
         fits = get_settings().street_lists and not unasked.why_not(db, user.phone_e164, LIST_KIND, 2, now)
         if fits and v.sure and up and since >= STREET_AFTER and in_window(own_days(db, user), today):
-            row.diff = {**{k: x for k, x in row.diff.items() if k == "looked"}, "list": "sent", "how": "page"}
+            row.diff = {"list": "sent", "how": "page"}
             user.share_nudged_at = now  # their one thing to pass on
             db.commit()  # before sending, so nothing can go twice
             _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in _messages(db, user, today, v)])
             _drafts_done(db, user, "Binjamin")  # a card still waiting for a tick has nothing left to send
             if inbox.enabled():
-                offer_family(db, user)
+                offer_family(db, user, now)
             stats["sent"] += 1
-        elif (_last_chance(user, now) or not fits) and up:
+        elif not fits and up:
             row.diff = {**row.diff, "list": "none"}
             db.commit()
             if inbox.enabled():
-                offer_family(db, user)
+                offer_family(db, user, now)
             stats["gave_up"] += 1
         else:
-            if not v.sure:
-                waiting_for(prop.council, v, jobs.who(user))
             stats["held"] += 1
         db.commit()
     for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == FAMILY_HELD, ChangeLog.detected_at >= now - timedelta(hours=25))).all():
@@ -482,27 +478,6 @@ def release(db: Session, now: datetime | None = None) -> dict:
     jobs.sync(db, "page", unread)
     jobs.sync(db, "list", stuck)
     return stats
-
-
-def second_look(db: Session, now: datetime | None = None) -> int:
-    """After a deploy: whoever joined in the last day and got no list, because we couldn't check it
-    then or it was waiting for a tick, is held like anyone else, so a page or a fix that came with
-    the deploy reaches them too."""
-    now, again = now or datetime.now(timezone.utc), 0
-    if not get_settings().lists_by_page or not get_settings().street_lists:
-        return 0
-    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == GOT, ChangeLog.detected_at >= now - timedelta(hours=23))).all():
-        user = db.get(User, row.scope_id)
-        if (row.diff or {}).get("list") not in ("none", "waiting") or row.diff.get("due") or row.diff.get("looked") or user is None \
-                or user.property is None or db.scalar(select(Outbox.id).where(
-                    Outbox.to_phone == user.phone_e164, Outbox.kind == LIST_KIND).limit(1)):
-            continue
-        if xmas_check.not_the_councils(db, user.property.round_key, _today(), user):
-            continue  # they typed their own days: nothing to check them against
-        row.diff = {**row.diff, "list": "held", "looked": now.isoformat()}
-        again += 1
-    db.commit()
-    return again
 
 
 def _messages(db: Session, user: User, today: date, v: xmas_check.Verdict) -> list[str]:
@@ -543,10 +518,16 @@ def end_welcome(db: Session, user: User, phone: str) -> None:
         log.exception("Christmas list failed")
 
 
-def offer_family(db: Session, user: User) -> None:
-    """The family question, once, after a list that waited for a person."""
+def _too_late(row: ChangeLog | None, now: datetime) -> bool:
+    return row is not None and _due_at(row) - STREET_AFTER + SOON < now
+
+
+def offer_family(db: Session, user: User, now: datetime | None = None) -> None:
+    """The family question, once, and only soon after they joined."""
     from app.services.reminders import _send_all
 
+    if _too_late(row_for(db, user), now or datetime.now(timezone.utc)):
+        return
     if not get_settings().family_question or _today() > TO or db.scalar(select(Outbox.id).where(Outbox.to_phone == user.phone_e164,
                                                           Outbox.kind == FAMILY_KIND).limit(1)):
         return
@@ -647,6 +628,10 @@ def send_due(db: Session, now: datetime | None = None) -> int:
             continue  # it goes once they've had their answer
         queue = row.diff.get("queue") or []
         row.diff = {k: v for k, v in row.diff.items() if k not in ("due", "queue")}
+        if _too_late(row, now):
+            row.diff = {**row.diff, "list": "none"}
+            db.commit()
+            continue  # they were talking to us, or the worker was down: the moment has passed
         db.commit()  # before sending, so nothing can go twice
         if user is None or not user.phone_e164 or user.status != UserStatus.active:
             continue  # deleted, or said STOP in the meantime
@@ -655,7 +640,7 @@ def send_due(db: Session, now: datetime | None = None) -> int:
                           _send_all(db, user.phone_e164, [(LIST_KIND, m) for m in queue])):
                 row.diff = {**row.diff, "list": "none"}  # it didn't go
             if inbox.enabled():  # a postcode needs someone there to answer it
-                offer_family(db, user)
+                offer_family(db, user, now)
             db.commit()
             sent += 1
         except Exception:
@@ -1076,6 +1061,8 @@ def approve(db: Session, ts: str, approver: str) -> tuple[str, str] | None:
         return d["thread_ts"], ("Not sent: it's been more than 24 hours since they last messaged, so "
                                 "WhatsApp won't deliver a free reply.")
     family = d.get("what") == "family"  # they sent us the postcode: it's an answer
+    if not family and _too_late(row_for(db, user), datetime.now(timezone.utc)):
+        return d["thread_ts"], "Not sent: they joined more than an hour ago, and a street's list doesn't go later than that."
     why = None if family else unasked.why_not(db, user.phone_e164, LIST_KIND, len(d["messages"]))
     if why:
         return d["thread_ts"], f"Not sent: {why}."

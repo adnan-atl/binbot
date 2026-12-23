@@ -188,7 +188,6 @@ def test_each_can_be_switched_off(client, db, slack, xmas, monkeypatch, off, lis
         _setting(monkeypatch, name, "false")
     _on(client), _later(db)
     assert len(_sent(db, "xmas_list")) == lists and len(_sent(db, "xmas_family")) == questions
-    assert X.second_look(db) == 0
 
 
 def test_lists_already_waiting_dont_go_once_switched_off(client, db, slack, xmas, monkeypatch):  # noqa: F811

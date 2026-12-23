@@ -20,8 +20,9 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 - **Street lists.** Five minutes after someone joins, then the family question. A list goes when every
   date in it agrees with the council's own Christmas page (`app/services/xmas_check.py`). Where a council
   gives only each bin's next date, it stops before the first day a weekly bin could be missing from, and
-  says "so far". If the dates don't agree, or no day has every bin in it, it's held and goes the moment
-  that changes; an hour before WhatsApp closes, the family question goes without it.
+  says "so far". If the dates don't agree, or no day has every bin in it, it's held, and goes if that
+  changes within the hour. An hour after somebody joined, neither the list nor the family question goes any
+  more, whatever changes: nobody who missed them gets them later (Adnan, 23 December 2026).
 - **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves
   are worked out again when the page says otherwise. A council's own dates are only ever changed
   where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas
@@ -64,8 +65,8 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | Job | What it means | What to do |
 |---|---|---|
 | `reply` | a resident wrote something Binjamin can't answer | write the answer in their thread: skill `resident-reply` |
-| `page` | someone joined from a council whose Christmas page nobody has read, so their list waits | read it: skill `council-page` |
-| `list` | a list is waiting: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
+| `page` | someone joined from a council whose Christmas page nobody has read, so nobody joining there gets a list | read it: skill `council-page` |
+| `list` | nobody joining there gets a list: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
 | `lookup` | a council's lookup is failing, for people joining or in the nightly check, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
