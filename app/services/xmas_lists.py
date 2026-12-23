@@ -501,7 +501,7 @@ def today_line(db: Session, now: datetime) -> str:
         ChangeLog.kind == GOT, ChangeLog.detected_at > now - timedelta(hours=24)))]
     if not rows:
         return ""
-    alone = sum(1 for d in rows if d.get("list") == "sent" and d.get("how") in ("page", "calendar"))
+    alone = sum(1 for d in rows if d.get("list") == "sent" and d.get("how") == "page")
     ticked, held = sum(1 for d in rows if d.get("list") == "sent") - alone, sum(1 for d in rows if d.get("list") in ("held", "waiting"))
     return (f"_{len(rows)} joined in the last 24 hours. Street lists: {alone} went by themselves"
             + (f", {ticked} needed someone" if ticked else "") + (f", {held} waiting" if held else "") + "._")
@@ -584,8 +584,6 @@ def line_up(db: Session, user: User) -> bool:
         v = agrees(db, council, user.property.round_key, today, user)
         if v.sure:
             diff = {"list": "sent", "how": "page", "due": True, "queue": _messages(db, user, today, v)}
-        elif v.state == xmas_check.UNREAD and not why:  # its calendar is known to show its changes
-            diff = {"list": "sent", "how": "calendar", "due": True, "queue": _messages(db, user, today, xmas_check.Verdict(xmas_check.OK))}
         elif not xmas_check.not_the_councils(db, user.property.round_key, today, user):
             diff = {"list": "held", "why": v.why[:3]}  # release() sends it once they agree
     elif not why:
@@ -1056,7 +1054,7 @@ def report_lines(db: Session, end: datetime) -> list[str]:
                                                               ChangeLog.detected_at < end)) if r.scope_id in ids)
     joined = sum(1 for r in db.scalars(select(Referral)) if r.referrer_id in ids)
     waiting = sum(1 for d in drafts if not d.get("sent_by")) + state.count("held")
-    alone = sum(1 for r in rows if r.diff.get("list") == "sent" and r.diff.get("how") in ("page", "calendar"))
+    alone = sum(1 for r in rows if r.diff.get("list") == "sent" and r.diff.get("how") == "page")
     return ["*🎁 Christmas lists for new sign-ups* _(from Tue 22 Dec)_",
             f"• Signed up: {len(rows)}  ·  got their road's list: *{state.count('sent')}*"
             + (f" ({alone} with nobody looking)" if alone else "") + (f"  ·  waiting: *{waiting}*" if waiting else ""),
