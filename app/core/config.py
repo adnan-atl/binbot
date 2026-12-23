@@ -100,6 +100,14 @@ class Settings(BaseSettings):
     # The after-a-week test: people who signed up by themselves on 22 Dec 2026 and had a Christmas list
     # still get the share message after a Done (services/reminders.py). Off = the list was their only ask.
     share_after_list: bool = True
+    # The most messages anybody gets in seven days that they didn't ask for, all kinds together
+    # (services/unasked.py). A street's list is two and the family question one. 0 = none at all.
+    unasked_a_week: int = 3
+    # Each can be switched off for everybody: the street's Christmas list after joining, "Off to family
+    # for Christmas?", and the Sunday evening "share me" (off since 23 Dec 2026: 85 sent, nobody joined).
+    street_lists: bool = True
+    family_question: bool = True
+    sunday_share: bool = False
     # Start Claude's scheduled task "Answer a resident" as soon as somebody writes, instead of at the next
     # look: the task's /fire address and token, made on claude.ai under its API trigger. Empty = off.
     claude_fire_url: str = ""

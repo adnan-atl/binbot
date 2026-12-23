@@ -13,7 +13,7 @@ A job's key is "<kind>:<what it's about>":
   list    a street list is held until its dates can be confirmed
   dates   a council's calendar and its own Christmas page disagree about a home
   stuck   someone finished joining and said hi, and their reminders still aren't on
-  lookup  a council's lookup is failing for people signing up
+  lookup  a council's lookup is failing, for people signing up or in the nightly check (services/lookup_check.py)
   addresses  the address search is failing, so people joining have to type their house number
   spend   far more address lookups than people joining, and each one costs money
   quiet   a resident with nothing coming up: their council's calendar may have stopped
@@ -28,6 +28,7 @@ reply to tick, our WhatsApp account itself, or a backup to mend on the server.
 import hashlib
 import logging
 import re
+import socket
 import threading
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -132,6 +133,7 @@ def sync(db: Session, kind: str, found: dict[str, dict]) -> None:
 
 # ---- the kinds that need more than a line ------------------------------------------------------
 
+NOT_FOUND = "it couldn't find that address"
 _PLAIN = (  # what a scraper says -> what it means
     (("dates have all passed",), "every date it gives has passed"),
     (("403", "forbidden", "blocked", "blocks", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
@@ -139,7 +141,7 @@ _PLAIN = (  # what a scraper says -> what it means
     (("ssl", "certificate"), "its site has a broken security certificate"),
     (("timeout", "timed out", "took too long"), "its site didn't answer in time"),
     (("connection", "resol", "max retries", "unreachable", "502", "503", "504", "500", "server error"), "its site is down"),
-    (("no bin", "no collection", "not found", "no address", "uprn", "404"), "it couldn't find that address"),
+    (("no bin", "no collection", "not found", "no address", "uprn", "404"), NOT_FOUND),
 )
 
 
@@ -149,34 +151,54 @@ def plain(error: str | None) -> str:
     return next((say for needles, say in _PLAIN if any(n in e for n in needles)), "it gave an answer we couldn't read")
 
 
-# About 36 of the lookups are one supplier's online forms, each on its council's own address: when it goes
+# About 45 of the lookups are one supplier's online forms, each on its council's own address: when it goes
 # down they all do (Granicus, for days from 22 Dec 2026). That's one job, and nobody here can mend it.
+GRANICUS = "lookup:granicus"
 _GRANICUS = re.compile(r"authapi/|apibroker|achieveforms|achieveservice", re.I)
+_OFFLINE = "site-maintenance.achieveservice.com"  # where it points a council's address while it's down
 
 
-def lookup_failed(db: Session, council: Council, district: str, error: str) -> None:
+def supplier_down(council: Council, error: str) -> bool:
+    """This council's trouble is Granicus's. Some scrapers only say that a browser couldn't open the page,
+    so we also look at where the council's own addresses lead."""
     from app.adapters.base import unreachable
-    from app.adapters.registry import candidates
+    from app.adapters.registry import candidates, hosts
+
+    specs = candidates(council.gss_code, council.name)
+    if unreachable(error) and _GRANICUS.search(f"{error} {' '.join(s.url for s in specs)}"):
+        return True
+    return any(_leads_to(h, _OFFLINE) for s in specs for h in hosts(s))
+
+
+def _leads_to(host: str, target: str) -> bool:
+    try:
+        name, others, _ = socket.gethostbyname_ex(host)
+    except OSError:
+        return False
+    return target in (name, *others)
+
+
+def lookup_failed(db: Session, council: Council, district: str, error: str, supplier: bool | None = None) -> None:
+    """district: where somebody met it, or "" when the nightly check did (services/lookup_check.py)."""
     from app.services.schedule import NO_LOOKUP
 
     if NO_ADDRESS in error and open_jobs(db, "addresses"):
         return  # with no address search there's nothing to ask them with, and that's a job already
-    urls = " ".join(s.url for s in candidates(council.gss_code, council.name))
-    if unreachable(error) and _GRANICUS.search(f"{error} {urls}"):
-        key = "lookup:granicus"
-        known = next((r.diff.get("councils") or {} for r in open_jobs(db, "lookup") if r.scope_id == key), {})
+    met = [district] if district else []
+    if supplier_down(council, error) if supplier is None else supplier:
+        known = next((r.diff.get("councils") or {} for r in open_jobs(db, "lookup") if r.scope_id == GRANICUS), {})
         councils = dict(sorted({**known, council.gss_code: council.name}.items(), key=lambda c: c[1]))
-        raise_job(db, key, "Granicus is down, and councils' lookups with it",
-                  [f"{', '.join(councils.values())} so far. It runs the online forms of about 36 councils, so there's nothing "
+        raise_job(db, GRANICUS, "Granicus is down, and councils' lookups with it",
+                  [f"{', '.join(councils.values())} so far. It runs the online forms of about 45 councils, so there's nothing "
                    "to mend here. People there are switched on, told their days will follow, and we keep asking."],
-                  who=[district], councils=councils, raw=error[:300])
+                  who=met, councils=councils, raw=error[:300])
         settle(db, f"lookup:{council.gss_code}", "it's the supplier")
         return
     title, said = "lookups are failing", f"Last one: {plain(error)}"
     if NO_LOOKUP in error:
         title, said = "we have no lookup for it", "Nobody has built one"
     raise_job(db, f"lookup:{council.gss_code}", f"{council.name}: {title}",
-              [f"{said}. People there are asked to type their bins in."], who=[district],
+              [f"{said}. People there are asked to type their bins in."], who=met,
               raw=" ".join(f"{council.adapter or ''} {error}".split())[:300])
 
 

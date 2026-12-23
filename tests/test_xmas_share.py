@@ -1,5 +1,5 @@
 """Christmas share test (18 Dec - 3 Jan): on the reply to Done, the prompt arm gets a prompt and
-a post with the holiday changes once; everyone gets a festive sign-off as the closing message."""
+a post with the holiday changes once; everyone gets a festive sign-off in the reply itself."""
 from datetime import date
 
 from sqlalchemy import select
@@ -28,18 +28,17 @@ def _out(db, kind):
     return [o.body for o in db.scalars(select(Outbox).where(Outbox.kind == kind).order_by(Outbox.created_at))]
 
 
-def test_prompt_arm_gets_prompt_post_then_signoff_once(client, db, monkeypatch):
+def test_prompt_arm_gets_prompt_and_post_once(client, db, monkeypatch):
     monkeypatch.setattr(R, "_today_london", lambda: date(2026, 12, 20))
     uid = _on(client)
     _force(db, uid, "prompt")
     _moves(db, uid)
     _send_first(db, uid)
-    assert _say(client, "DONE") == "Nice one \U0001F44D"
+    assert _say(client, "DONE") == "Nice one \U0001F44D Enjoy Christmas, I've got the bin days covered \U0001F384"
     prompt, post = _out(db, "xmas_share")
     assert prompt.startswith("If you'd like to give your neighbours a heads-up about the Christmas changes")
     assert post.splitlines()[1:] == ["\u2022 Fri 25 Dec \u2192 Sat 26 Dec", "\u2022 Fri 1 Jan \u2192 Sat 2 Jan"]
     assert "binjamin" not in post.lower() and "website" not in post.lower()
-    assert _out(db, "xmas_signoff") == ["Enjoy Christmas, I've got the bin days covered \U0001F384"]
     assert _out(db, "share") == []  # no usual share nudge during the test
     _send_first(db, uid)
     _say(client, "DONE")
@@ -51,9 +50,8 @@ def test_control_gets_only_the_signoff_and_holidays_after_christmas(client, db, 
     uid = _on(client)
     _force(db, uid, "control")
     _send_first(db, uid)
-    _say(client, "DONE")
+    assert _say(client, "DONE") == "Nice one \U0001F44D Enjoy the holidays, I've got the bin days covered \U0001F384"
     assert _out(db, "xmas_share") == []
-    assert _out(db, "xmas_signoff") == ["Enjoy the holidays, I've got the bin days covered \U0001F384"]
 
 
 def test_family_prompt_wording():
@@ -67,7 +65,7 @@ def test_outside_the_window_nothing_changes(client, db, monkeypatch):
     uid = _on(client)
     _send_first(db, uid)
     assert _say(client, "DONE") == "Nice one. I'll be in touch before the next one."
-    assert _out(db, "xmas_signoff") == [] and db.scalars(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)).all() == []
+    assert db.scalars(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)).all() == []
 
 
 def test_no_real_dates_no_prompt_just_the_signoff(client, db, monkeypatch):
@@ -76,9 +74,8 @@ def test_no_real_dates_no_prompt_just_the_signoff(client, db, monkeypatch):
     uid = _on(client)
     _force(db, uid, "prompt", "family")
     _send_first(db, uid)
-    _say(client, "DONE")
+    assert _say(client, "DONE").endswith("Enjoy Christmas, I've got the bin days covered \U0001F384")
     assert _out(db, "xmas_share") == []
-    assert _out(db, "xmas_signoff") == ["Enjoy Christmas, I've got the bin days covered \U0001F384"]
     row = db.scalar(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND))
     assert not row.diff.get("sent")  # not counted as prompted
 
@@ -90,10 +87,9 @@ def test_xmas_preview_for_team_numbers_only(client, db, monkeypatch):
     _moves(db, uid)
     assert "Nice one" not in _say(client, "XMAS PREVIEW")  # not a team number: ordinary message
     monkeypatch.setattr(get_settings(), "xmas_preview_phones", "+447700900123")
-    assert _say(client, "xmas preview after") == "Nice one \U0001F44D"
+    assert _say(client, "xmas preview after") == "Nice one \U0001F44D Enjoy the holidays, I've got the bin days covered \U0001F384"
     prompt, post = _out(db, "xmas_share")
     assert "holiday changes" in prompt and post.startswith("\U0001F384") and "the holidays:" in post
-    assert _out(db, "xmas_signoff") == ["Enjoy the holidays, I've got the bin days covered \U0001F384"]
     assert db.scalars(select(ChangeLog).where(ChangeLog.kind == R.XMAS_KIND)).all() == []  # not counted
-    _say(client, "XMAS PREVIEW CONTROL")
-    assert len(_out(db, "xmas_share")) == 2 and _out(db, "xmas_signoff")[-1].startswith("Enjoy Christmas")
+    assert "Enjoy Christmas" in _say(client, "XMAS PREVIEW CONTROL")
+    assert len(_out(db, "xmas_share")) == 2

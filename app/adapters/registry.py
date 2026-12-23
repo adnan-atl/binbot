@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from app.adapters import newer
+
 
 @dataclass(frozen=True)
 class AdapterSpec:
@@ -70,6 +72,14 @@ def _input_json_path() -> Path:
     return root / "tests" / "input.json"
 
 
+def library_input() -> dict[str, dict]:
+    """The library's input.json, with what changed for the councils we've taken from a newer one."""
+    data = json.loads(_input_json_path().read_text())
+    for module, changes in newer.INPUT.items():
+        data[module] = {k: v for k, v in {**data.get(module, {}), **changes}.items() if v is not None}
+    return data
+
+
 def library_version() -> str:
     try:
         return importlib.metadata.version("uk-bin-collection")
@@ -80,7 +90,7 @@ def library_version() -> str:
 @lru_cache
 def load_specs() -> dict[str, AdapterSpec]:
     """gss_code -> AdapterSpec. Councils without a LAD code are skipped (can't be routed)."""
-    data = json.loads(_input_json_path().read_text())
+    data = library_input()
     specs: dict[str, AdapterSpec] = {}
     for module, v in data.items():
         gss = _gss(module, v)
@@ -108,6 +118,24 @@ def _gss(module: str, v: dict) -> str | None:
     return v.get("LAD24CD") or MISSING_LAD.get(module)
 
 
+def _source(module: str) -> str:
+    """The library's own code for a council; empty for one of ours."""
+    import uk_bin_collection
+
+    folder = Path(list(uk_bin_collection.__path__)[0]) / "uk_bin_collection" / "councils"
+    if module in newer.COUNCILS:
+        folder = Path(newer.__file__).parent
+    try:
+        return (folder / f"{module}.py").read_text()
+    except OSError:
+        return ""
+
+
+def hosts(spec: AdapterSpec) -> set[str]:
+    """The council sites a scraper asks: many ask another one than the page it's listed under."""
+    return set(re.findall(r"https?://([\w.-]+\.gov\.uk)", f"{spec.url} {_source(spec.module)}"))
+
+
 @lru_cache(maxsize=None)
 def _code_needs(module: str) -> frozenset[str]:
     """
@@ -116,13 +144,7 @@ def _code_needs(module: str) -> frozenset[str]:
     Westminster's postcode...), and every miss was a council that silently got no input
     and failed. The code is the ground truth; input.json is just one example call.
     """
-    import uk_bin_collection
-
-    f = Path(list(uk_bin_collection.__path__)[0]) / "uk_bin_collection" / "councils" / f"{module}.py"
-    try:
-        src = f.read_text()
-    except OSError:
-        return frozenset()
+    src = _source(module)
     keys = set(re.findall(r"kwargs(?:\.get\(|\[)\s*[\"'](\w+)[\"']", src))
     for fn, key in (("check_uprn(", "uprn"), ("check_paon(", "paon"), ("check_postcode(", "postcode")):
         if fn in src:
@@ -291,7 +313,7 @@ CUSTOM: dict[str, AdapterSpec] = {
 
 def audit() -> list[str]:
     """Codes that don't exist, or that two modules both claim (one silently loses)."""
-    data = json.loads(_input_json_path().read_text())
+    data = library_input()
     geo = json.loads((_input_json_path().parent.parent / "Local_Authority_Boundaries.geojson")
                      .read_text())
     real = {f["properties"]["LAD24CD"] for f in geo["features"]}
@@ -318,7 +340,7 @@ def _norm(name: str) -> str:
 
 @lru_cache
 def _by_name() -> dict[str, AdapterSpec]:
-    data = json.loads(_input_json_path().read_text())
+    data = library_input()
     out: dict[str, AdapterSpec] = {}
     for module, v in data.items():
         spec = _spec(module, v, v.get("LAD24CD") or MISSING_LAD.get(module, ""))
@@ -334,7 +356,7 @@ def _by_name() -> dict[str, AdapterSpec]:
 def _alternates() -> dict[str, list[AdapterSpec]]:
     """Every other module that claims a council (input.json's own code, before LAD_FIX):
     Ealing's deprecated module, Eden's for Westmorland and Furness. Second chances."""
-    data = json.loads(_input_json_path().read_text())
+    data = library_input()
     out: dict[str, list[AdapterSpec]] = {}
     for module, v in data.items():
         for gss in {_gss(module, v), v.get("LAD24CD") or MISSING_LAD.get(module)} - {None}:
@@ -371,6 +393,11 @@ BLOCKED: dict[str, str] = {
     "E06000060": "https://www.buckinghamshire.gov.uk/waste-and-recycling/find-out-when-its-your-bin-collection/",  # Buckinghamshire (its form now needs a reCAPTCHA token), 2026-12-21
     "E06000037": "https://www.westberks.gov.uk/binday",  # West Berkshire (Cloudflare check since Nov 2026), 2026-12-22
     "E09000010": "https://www.enfield.gov.uk/services/rubbish-and-recycling/find-my-collection-day",  # Enfield (Cloudflare check; the library got in by posing as an ordinary browser), 2026-12-22
+    # These check that a person is there before they show anything:
+    "E08000037": "https://www.gateshead.gov.uk/article/3150/Bin-collection-day-checker",  # Gateshead, 2026-12-23
+    "E08000024": "https://www.sunderland.gov.uk/article/12142/Find-your-bin-collection-day",  # Sunderland, 2026-12-23
+    "E07000123": "https://selfservice.preston.gov.uk/service/Forms/FindMyNearest.aspx?Service=bins",  # Preston (asks our server to type the text in a picture), 2026-12-23
+    "E08000030": "https://cag.walsall.gov.uk/BinCollections",  # Walsall, 2026-12-23
 }
 
 

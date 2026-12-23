@@ -19,6 +19,8 @@ def _outside_christmas(monkeypatch):
     changes that reply (tests/test_xmas_share.py), so pin "today" to an ordinary day."""
     from app.services import reminders as R
     monkeypatch.setattr(R, "_today_london", lambda: date(2026, 12, 10))
+    monkeypatch.setenv("SUNDAY_SHARE", "true")  # off since 23 Dec 2026 (test_unasked.py)
+    get_settings.cache_clear()
 
 PHONE = "+447700900123"
 LONDON = ZoneInfo("Europe/London")

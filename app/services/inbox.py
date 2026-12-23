@@ -33,6 +33,7 @@ from app.core.config import get_settings
 from app.core.db import session_factory
 from app.models import ChangeLog, InboxReply, InboxThread, Outbox, Reminder, ReminderStatus, User, UserStatus
 from app.providers.messaging import send_image, send_message
+from app.services import unasked
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ THREAD_DAYS = 7  # a new message after this long starts a new thread
 WINDOW = timedelta(hours=24)  # WhatsApp's free-reply window
 TALK_OVER = timedelta(minutes=30)  # this long after our last answer, the conversation has ended
 APPROVE = {"white_check_mark", "heavy_check_mark", "ballot_box_with_check"}  # ✅ ✔️ ☑️
+OWN_BINS = {"exclamation", "heavy_exclamation_mark"}  # ❗ on a reply: it puts their own bins right, so it goes whatever they've had (services/unasked.py)
 NO_ANSWER = {"ok_hand"}  # 👌 on a resident's thread: nothing to add, so nobody's waiting (jobs.answered)
 ASKS = {"unrecognised", "human", "wrong_day", "signup", "xmas_ask"}  # what's posted that someone has to answer
 IMAGE_TYPES = {"image/jpeg", "image/png"}  # what WhatsApp takes as a picture
@@ -167,7 +169,7 @@ def talking(db: Session, user: User, now: datetime | None = None) -> bool:
                                                           InboxThread.id.in_(waiting)).limit(1)):
         return True
     return bool(db.scalar(select(Outbox.id).where(
-        Outbox.to_phone == user.phone_e164, Outbox.kind == "team_reply", Outbox.error.is_(None),
+        Outbox.to_phone == user.phone_e164, Outbox.kind.in_(("team_reply", "correction")), Outbox.error.is_(None),
         Outbox.created_at > now - TALK_OVER).limit(1)))
 
 
@@ -599,12 +601,12 @@ def handle_event(payload: dict) -> None:
     sends it; 👌 anywhere in it says there's nothing to answer. Runs off the request; tests and demo
     mode run it straight away."""
     ev = payload.get("event") or {}
-    if ev.get("type") != "reaction_added" or ev.get("reaction") not in APPROVE | NO_ANSWER:
+    if ev.get("type") != "reaction_added" or ev.get("reaction") not in APPROVE | OWN_BINS | NO_ANSWER:
         return
     item = ev.get("item") or {}
     if item.get("type") != "message":
         return
-    do = _approve if ev["reaction"] in APPROVE else _no_answer
+    do = _approve if ev["reaction"] in APPROVE else _put_right if ev["reaction"] in OWN_BINS else _no_answer
     if get_settings().demo_mode:
         do(item.get("channel", ""), item.get("ts", ""), ev.get("user", ""))
     else:
@@ -638,7 +640,13 @@ def _no_answer(channel: str, ts: str, _who: str) -> None:
         db.close()
 
 
-def _approve(channel: str, ts: str, approver: str) -> None:
+def _put_right(channel: str, ts: str, approver: str) -> None:
+    """❗ on a reply: what we told them about their own bins, put right. It goes like a ticked one, but
+    never waits for the limit on what they didn't ask for."""
+    _approve(channel, ts, approver, kind="correction")
+
+
+def _approve(channel: str, ts: str, approver: str, kind: str = "team_reply") -> None:
     me = _identity()
     if approver and approver == me.get("user_id"):
         return
@@ -647,13 +655,13 @@ def _approve(channel: str, ts: str, approver: str) -> None:
         if db.scalar(select(InboxReply.id).where(InboxReply.slack_ts == ts)):
             return  # already sent (a second ✅, or Slack retrying)
         from app.workers import monitor  # a held collection move (monitor.hold_move)
-        said = monitor.approve_held_move(db, ts, approver)
+        said = monitor.approve_held_move(db, ts, approver) if kind == "team_reply" else None
         if said is not None:
             if said:
                 _say(channel, ts, said)
             return
         from app.services import xmas_lists  # a Christmas list, checked and ready to go
-        draft = xmas_lists.approve(db, ts, approver)
+        draft = xmas_lists.approve(db, ts, approver) if kind == "team_reply" else None
         if draft is not None:
             if draft[1]:
                 _say(channel, draft[0], draft[1])
@@ -689,6 +697,13 @@ def _approve(channel: str, ts: str, approver: str) -> None:
                                      "messaged, so WhatsApp won't deliver a free reply. It'll go "
                                      "through if they message again.")
             return
+        caption = text if images and len(text) <= CAPTION_MAX else ""
+        why = unasked.why_not(db, thread.phone_e164, kind, len(images) + bool(text and not caption))
+        if why:
+            _say(channel, thread_ts, f"Not sent: {why}." + (
+                " If this puts their own bins right, add :exclamation: to it and it goes."
+                if kind == "team_reply" and user.status == UserStatus.active else ""))
+            return
         pictures = []
         for f in images:
             if (f.get("size") or 0) > IMAGE_MAX:
@@ -701,17 +716,16 @@ def _approve(channel: str, ts: str, approver: str) -> None:
                                          "Slack app needs the files:read permission.")
                 return
             pictures.append((data, f["mimetype"]))
-        # The text rides as the first picture's caption when it fits, else goes first on its own
-        caption = text if pictures and len(text) <= CAPTION_MAX else ""
+        # The text is the first picture's caption when it fits (above), else it goes first on its own
         if text and not caption:
-            row = send_message(db, thread.phone_e164, text[:4096], kind="team_reply")
+            row = send_message(db, thread.phone_e164, text[:4096], kind=kind)
             if row.error:
                 db.rollback()
                 _say(channel, thread_ts, f"Couldn't send: {row.error[:200]}")
                 return
         for i, (data, mime) in enumerate(pictures):
             row = send_image(db, thread.phone_e164, data, mime, caption if i == 0 else "",
-                             kind="team_reply")
+                             kind=kind)
             if row.error:
                 db.commit()  # keep a record of anything that did go
                 _say(channel, thread_ts, f"Couldn't send the picture: {row.error[:200]}")

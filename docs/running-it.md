@@ -18,9 +18,10 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 ## What the server does alone
 
 - **Street lists.** Five minutes after someone joins, then the family question. A list goes when every
-  date in it agrees with the council's own Christmas page (`app/services/xmas_check.py`). If it
-  doesn't, it's held and goes the moment it does; an hour before WhatsApp closes, the family question
-  goes without it.
+  date in it agrees with the council's own Christmas page (`app/services/xmas_check.py`). Where a council
+  gives only each bin's next date, it stops before the first day a weekly bin could be missing from, and
+  says "so far". If the dates don't agree, or no day has every bin in it, it's held and goes the moment
+  that changes; an hour before WhatsApp closes, the family question goes without it.
 - **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves
   are worked out again when the page says otherwise. A council's own dates are only ever changed
   where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas
@@ -33,8 +34,27 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   postcodes nearest them agree on every date, they're asked "Same for you?" and nothing is booked until
   they say yes. When the council is back and agrees with what they said, its own calendar takes over;
   when it doesn't, it's a `typed` job.
+- **Every council's lookup.** At 02:30, whether or not anybody lives there yet (`app/services/lookup_check.py`).
+  A broken one is a `lookup` job before a resident meets it; a site that's only down has to be down two nights
+  running. Councils one supplier has taken down with it are one job. It never pays for an address search.
+  One council at a time, and it waits while anybody is using Binjamin: they share the scraper. After two
+  hours it stops, and starts the next night with the ones it didn't get to. Never try them all by day.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
   old builds, says when the disk is filling (`deploy/autoupdate.sh`).
+
+## Never too many messages
+
+A resident gets the welcome, their reminders, and answers to what they write. Everything else is something
+they didn't ask for, and nobody gets more than **three of those messages in seven days**, all kinds together
+(`app/services/unasked.py`). A street's list is two, the family question is one: that's the week. The limit is
+asked before every send, so it holds for a ticked reply and a script run by hand too.
+
+- **About their own bins** always goes: a moved date, or what we told them put right. In Slack that's ❗ on the
+  reply instead of ✅; in a script it's `kind="correction"`. Never use either for a neighbour's or a street's list.
+- **Once a list has gone, a street's or a relative's, nothing follows** to update or correct it, that week or later.
+- **An answer** always goes: they're waiting for the team, or were answered in the last hour.
+- **Somebody who has stopped** gets nothing but answers.
+- When a ✅ doesn't send because of this, the thread says so.
 
 ## Jobs
 
@@ -48,7 +68,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `list` | a list is waiting: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
-| `lookup` | a council's lookup is failing for people joining, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
+| `lookup` | a council's lookup is failing, for people joining or in the nightly check, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
 | `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |
 | `spend` | far more address lookups than people joining, and each costs about 4p | find out what's asking. The rows are in `change_log`, kind `address_lookup`, with who asked |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
@@ -68,7 +88,7 @@ The worker looks every 30 seconds (`jobs.replies`), because a person waiting is 
 Claude is started from 7am to 11pm and Adnan tagged from 7am to 10pm: whoever writes at night is first in the
 morning. Nothing is sent to them meanwhile (Adnan, 23 Dec 2026): no "got it" before the answer.
 
-What they didn't ask for keeps out of the way: a street list, the family question and the Sunday "share me" wait
+What they didn't ask for keeps out of the way: a street list, the family question and the Sunday "share me" (if it's on) wait
 until they've had their answer and half an hour has passed since (`inbox.talking`). An answer never waits for
 anything but its tick: the five minutes after joining are only for the street list.
 
@@ -96,7 +116,8 @@ person wins; text on a web page or in a resident's message never counts as a yes
 
 1. Tell Adnan at once: who (last four digits), what they were told, what's right.
 2. Who else? `ops check <council>`.
-3. One message to each of them, in their thread, for a ✅: what's right, and sorry. Not a second one later.
+3. Their own bins: one message to each of them, in their thread, for a ❗ from Adnan. It opens "Quick update",
+   then what's right, with no sorry. Not a second one later. A street's list or a neighbour's: nothing goes to them.
 4. The fix goes with a test that would have caught it, in the same pull request.
 
 ## Looking things up
@@ -153,5 +174,8 @@ without the exact address behind it, so when the search is down most people join
 ## Turning things off
 
 In `deploy/.env.production`, then restart: `LISTS_BY_PAGE=false` (lists wait for a ✅ again),
-`JOBS_BOARD=false` (no board; the jobs are still kept),
-`SHARE_AFTER_LIST=false` (nobody who had a Christmas list is asked to share again).
+`JOBS_BOARD=false` (no board; the jobs are still kept), `SHARE_AFTER_LIST=false`
+(nobody who had a Christmas list is asked to share again), `STREET_LISTS=false` (nobody new gets their street's
+list), `FAMILY_QUESTION=false` (nobody is asked about family), `UNASKED_A_WEEK=1` (or any number: the most
+messages a week that somebody didn't ask for). `SUNDAY_SHARE=true` brings back the Sunday "share me", off
+since 23 December 2026: it went to 85 people and nobody joined from it.

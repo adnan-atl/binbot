@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from app.core.config import get_settings
-from app.models import ChangeLog, User
+from app.models import ChangeLog, Outbox, User
 from app.services import reminders as R
 from app.services import xmas_lists as X
 from tests.test_share_nudge import _on, _say, _send_first, _shares, _week_ago
@@ -98,5 +98,16 @@ def test_switched_off(client, db, monkeypatch):
     monkeypatch.setenv("SHARE_AFTER_LIST", "false")
     get_settings.cache_clear()
     _joined(client, db)
+    _say(client, "DONE")
+    assert _bodies(db) == []
+
+
+def test_not_when_theyve_had_enough_this_week(client, db):
+    """Three messages a week that nobody asked for (services/unasked.py): the ask is two of them."""
+    _joined(client, db)
+    for _ in range(2):
+        db.add(Outbox(to_phone="+447700900123", body="Hello", kind="xmas_family", provider="demo", unasked=True,
+                      created_at=datetime.now(UTC) - timedelta(days=2)))
+    db.commit()
     _say(client, "DONE")
     assert _bodies(db) == []
