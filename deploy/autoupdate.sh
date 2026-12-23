@@ -86,7 +86,7 @@ check_all() {
   fi
   if [ ! -f "$ALERTED" ]; then  # once per outage, not every 2 minutes
     touch "$ALERTED"
-    alert ":rotating_light: binjamin.uk needs a look: ${missing:+not running: $(echo $missing). }${domain:+$(curl -fsS -o /dev/null --max-time 15 "https://$domain/api/health" 2>/dev/null || echo "the site isn't answering. ")}Tried restarting once. On the server: docker ps -a, then docker compose -f deploy/docker-compose.prod.yml up -d"
+    alert ":rotating_light: binjamin.uk needs a look: ${missing:+not running: $(echo $missing). }${domain:+$(curl -fsS -o /dev/null --max-time 15 "https://$domain/api/health" 2>/dev/null || echo "the site isn't answering. ")}Tried restarting once. On the server: docker ps -a, then flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d"
   fi
   return 1
 }
