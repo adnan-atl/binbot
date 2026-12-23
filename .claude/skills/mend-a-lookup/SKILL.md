@@ -7,7 +7,8 @@ description: Find out why a council's bin lookup is failing and mend it. Use for
 
 ## First, is it ours to mend?
 
-Look at the error in the job (the board's thread, or `ops council <name>`) and at the page itself.
+Look at the error in the job (the board's thread, or `ops council <name>`) and at the page itself. `ops try
+<name>` in the board's thread asks the council again now: it may have mended itself.
 
 | What you see | What it is | What to do |
 |---|---|---|
@@ -30,7 +31,8 @@ Look at the error in the job (the board's thread, or `ops council <name>`) and a
 4. **Test it** against a made-up page with made-up addresses (the repository is public), including the
    wrong-house trap.
 5. **Try it for real** from the server before opening the pull request: two or three homes in different
-   parts of the council, and a flat. Say in the pull request what came back and how long it took.
+   parts of the council, and a flat. Say in the pull request what came back and how long it took. Can't get
+   to the server? Open it as a draft and say this check is missing.
 6. Check what it gives against the council's Christmas page.
 
 Never put a resident's address in a test, a commit or a pull request. Go easy on the council: a handful of
