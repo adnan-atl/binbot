@@ -8,6 +8,7 @@ from app.core.db import session_factory
 from app.services import backups, daily_report, geo, jobs, lookup_check, put_right, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
+from app.services import address_credit
 from app.workers import monitor
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -67,6 +68,8 @@ def main():
     sched.add_job(_with_db(jobs.check_everyone), "cron", minute=40, id="dates")
     sched.add_job(_with_db(jobs.check_everyone), "date", id="dates-now",
                   run_date=datetime.now(timezone.utc) + timedelta(minutes=3))
+    # Paid address searches: said while there's still time to buy more
+    sched.add_job(_with_db(address_credit.check), "cron", minute=55, id="address-credit")
     # Days people typed in themselves, against the council's: what disagrees is a job
     sched.add_job(_with_db(typed.check), "cron", minute=45, id="typed")
     # Mended lookups come off, the board is brought up to date

@@ -67,6 +67,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `reply` | a resident wrote something Binjamin can't answer | write the answer in their thread: skill `resident-reply` |
 | `page` | someone joined from a council whose Christmas page nobody has read, so nobody joining there gets a list | read it: skill `council-page` |
 | `list` | nobody joining there gets a list: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
+| `credit` | the address searches we've paid for are running out, or we can't see how many are left | Adnan buys more, or puts the key right. It comes off by itself within the hour |
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
 | `lookup` | a council's lookup is failing, for people joining or in the nightly check, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |

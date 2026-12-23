@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     os_places_api_key: str = ""
     os_places_per_minute: int = 45  # OS allows 50/min on our plan; keep a margin
     ideal_postcodes_api_key: str = ""
+    # The account's own key (uk_...): lets us see how many searches are left and say so before they
+    # run out (services/address_credit.py). Empty = no warning.
+    ideal_postcodes_management_key: str = ""
 
     # Council scraping
     scrape_timeout_seconds: int = 90
