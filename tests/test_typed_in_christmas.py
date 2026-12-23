@@ -1,19 +1,19 @@
 """Where people type their bins in, only our table knows what Christmas does to them. On 22 Dec 2026
 someone in Rutland typed Wednesdays and was told their bin was due "tomorrow": Rutland had moved it
 to that same day."""
-import json
 from datetime import date
-from pathlib import Path
 
 import pytest
 
 from app.adapters.base import RawCollection
 from app.adapters.manual import MAX_MOVE_DAYS, clean_moves, expand_rule
 from app.adapters.registry import BLOCKED
+from app.services import holidays
 from app.services.holidays import council_moves, lookup_moves
 
-TABLE = json.loads((Path(__file__).parent.parent / "app/data/holiday_moves.json").read_text(encoding="utf-8"))
-COUNCILS = {g: v for g, v in TABLE.items() if g != "_note"}
+COUNCILS = holidays._table()
+# Their pages have crews out on New Year's Day
+NEW_YEARS_DAY = {"Cornwall", "Dover", "Folkestone and Hythe", "Birmingham", "Gwynedd"}
 KINDS = ("general", "recycling", "food", "garden", "paper", "glass", "other")
 
 
@@ -57,9 +57,10 @@ def test_every_table_is_sound(gss):
         moves = council_moves(gss, kind)
         assert clean_moves(moves) == moves, "a resident saving the form would lose some"
         for usual, new in moves.items():
-            assert date(2026, 12, 14) <= date.fromisoformat(usual) <= date(2027, 1, 31)
+            assert date(2026, 12, 14) <= date.fromisoformat(usual) <= date(2027, 3, 31)
             if new is not None:
-                assert new not in ("2026-12-25", "2027-01-01") and new != usual
+                assert new != usual and new != "2026-12-25"
+                assert new != "2027-01-01" or COUNCILS[gss]["council"] in NEW_YEARS_DAY
                 assert abs((date.fromisoformat(new) - date.fromisoformat(usual)).days) <= MAX_MOVE_DAYS
 
 

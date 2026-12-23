@@ -8,10 +8,21 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
 - FastAPI + SQLAlchemy + Postgres, Docker on AWS Lightsail (instance `binjamin`).
 - Two processes: the API (`app/main.py`) and the worker (`app/workers/main.py`, APScheduler:
   dispatch every minute, `send_fallbacks` every 15s, nightly monitor/purge jobs).
-- Deploy = `git push origin everything:main` from `~/binbot` (auto-deploys). Work happens on the
-  local branch `everything`. Only Adnan pushes.
+- Deploy = Adnan merges a pull request into `main`. GitHub runs the tests, then moves `live`, and the
+  server rebuilds itself within about 8 minutes (`deploy/autoupdate.sh`). Never push to `main`.
+- Work goes on a branch from `origin/main`, one job a branch. Until 2 January 2027 the branch
+  `everything` (a bigger rebuild) stays out of `main`.
 - Server config: `deploy/.env.production` on the server (never commit it; example file in repo).
-- Tests: `python -m pytest -q` (must stay green before every commit).
+- Tests: `python -m pytest -q` (must stay green before every commit), and `ruff check` on what you changed.
+- This repository is public. No resident's name, address or number, no server address and no key goes in a
+  commit, a test, a document or a pull request.
+
+## Looking after it
+- `docs/running-it.md` — what runs by itself, what Claude may do alone and what waits for a person.
+  Read it before working on a job from the board. The how-to for each kind of job is in
+  `.claude/skills/`: `shift`, `council-page`, `mend-a-lookup`, `resident-reply`.
+- `app/services/jobs.py` — the board in #binjamin-inbox. `python -m app.tools.ops` — look things up on
+  the server without writing a script.
 
 ## Where things live
 - `app/services/reminders.py` — all WhatsApp copy and inbound handling (`handle_inbound`),
@@ -24,9 +35,14 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
   Don't edit silly.
 - `app/services/analytics.py` + `docs/analytics.md` — PostHog product analytics (site and server,
   one person per user id). Off without `POSTHOG_KEY`.
-- `docs/` — inbox playbook, WhatsApp templates, analytics events.
+- `app/data/christmas/` — what each council's own Christmas page says (its README has the format).
+  `app/services/xmas_check.py` checks calendars against it, `xmas_lists.py` sends a street's list when
+  they agree, `put_right.py` corrects our own dates.
+- `docs/` — running it, inbox playbook, WhatsApp templates, analytics events.
 
 ## Product rules (don't break these)
+- Never guess a date. Nothing goes to a resident unless the council's calendar and its own page agree, or
+  a person has looked.
 - Never guess a bin colour. Only use the council's own words; if unsure, leave it blank.
   Colours come from: the bin's label, then residents' picks, then council_colours.json.
   Where a council uses a few colours ("black or grey"), `options` limits the picker to those.
@@ -37,6 +53,7 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
   reminders", pre-typed): it proves the number is theirs and opens WhatsApp's free 24h window,
   so no template is needed. The website's last step explains this in plain words on every
   device and only says "all set" once the message has arrived. No "I'm Bin" joke.
+- After sign-up: the street's list five minutes later, then the family question. Never the other way round.
 - British English. Brand name comes from settings (`brand_name`), never hard-coded in copy.
 - Analytics stay cookieless (page memory only) with no autocapture or recording, and never
   carry a phone number, postcode, address or message text. Add new events to docs/analytics.md.
@@ -47,5 +64,4 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
 - Never commit secrets or `.env` files; never print keys.
 - Running several sessions at once: give each its own branch or git worktree
   (`git worktree add ../binbot-<task> -b <task>`), so they don't edit the same files.
-  Merge into `everything` when done, then push.
 - Show screenshots for UI changes (phone and desktop).

@@ -1,0 +1,37 @@
+---
+name: mend-a-lookup
+description: Find out why a council's bin lookup is failing and mend it. Use for a lookup or quiet job, or when people joining from a council are asked to type their bins in.
+---
+
+# Mending a council's lookup
+
+## First, is it ours to mend?
+
+Look at the error in the job (the board's thread, or `ops council <name>`) and at the page itself.
+
+| What you see | What it is | What to do |
+|---|---|---|
+| several councils at once, all `achieveservice.com` or an SSL error | their supplier is down (22 Dec 2026: Granicus maintenance took out five from 6pm) | nothing. Say so once, look again next time |
+| "Just a moment…", a CAPTCHA, a 403 with a challenge | the council doesn't want automated visits | never get round it. Add it to `BLOCKED` in `app/adapters/registry.py` with today's date and the link to its own checker, so people go straight to typing their bins in |
+| a browser timeout after 90s | the page changed, or the library waits for something that never comes | write our own, over plain HTTP |
+| "no collections" for one address | a flat, a shop, or a new home | not a broken lookup. Leave it |
+| a parse error | the page's wording changed | mend the parsing, with the new page as the test |
+
+## Mending it
+
+1. **See what the form really does.** Most need two or three plain requests: get the page, send the
+   postcode, send the address. ASP.NET pages want their hidden fields back each time. No browser unless
+   there's no other way: it's 20 to 90 seconds against 1.
+2. **Pick the home by its UPRN.** Failing that, by the number at the start of the address. Never the first
+   address that contains it: "1" is in most of the street.
+3. **Write it** as its own file in `app/adapters/`, like `dacorum.py`, and add it in `ukbcd.py`. Use the
+   council's own words for each bin. Raise `NoCollectionsForAddress` when it answers with nothing,
+   `AdapterError` for the rest.
+4. **Test it** against a made-up page with made-up addresses (the repository is public), including the
+   wrong-house trap.
+5. **Try it for real** from the server before opening the pull request: two or three homes in different
+   parts of the council, and a flat. Say in the pull request what came back and how long it took.
+6. Check what it gives against the council's Christmas page.
+
+Never put a resident's address in a test, a commit or a pull request. Go easy on the council: a handful of
+requests, not hundreds.

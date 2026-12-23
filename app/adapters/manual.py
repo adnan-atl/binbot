@@ -6,6 +6,7 @@ _PERIOD = {"weekly": 7, "fortnightly": 14, "three_weekly": 21, "four_weekly": 28
 
 
 MAX_MOVE_DAYS = 10  # a holiday shifts a collection by a few days, never weeks
+MAX_MOVES = 120
 
 
 def expand_rule(rule: dict, start: date, horizon_days: int) -> list[date]:
@@ -33,9 +34,10 @@ def expand_rule(rule: dict, start: date, horizon_days: int) -> list[date]:
 
 
 def clean_moves(raw: dict | None) -> dict:
-    """Keep only sensible holiday changes: real dates, a few days apart, at most 30."""
+    """Keep only sensible holiday changes: real dates, a few days apart. At most MAX_MOVES: a garden
+    round that stops for the winter is one entry a day (holidays.council_moves)."""
     out: dict = {}
-    for k, v in list((raw or {}).items())[:30]:
+    for k, v in list((raw or {}).items())[:MAX_MOVES]:
         try:
             usual = date.fromisoformat(k)
             new = date.fromisoformat(v) if v else None

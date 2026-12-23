@@ -42,10 +42,24 @@ down() {
   comm -23 <($C config --services | sort) <($C ps --services --status running | sort)
 }
 
+# Said once when the disk is nearly full, while there's still time to clear it: a full one stops the
+# database.
+disk() {
+  local used said=/tmp/binjamin-disk-said
+  used=$(df --output=pcent / | tail -1 | tr -dc 0-9)
+  if [ "${used:-0}" -ge 88 ] && [ ! -f "$said" ]; then
+    touch "$said"
+    alert ":floppy_disk: The server's disk is ${used}% full. On the server: docker system df says what's using it."
+  elif [ "${used:-0}" -lt 80 ]; then
+    rm -f "$said"
+  fi
+}
+
 # Every container up and the site answering through Caddy. Checked on every run, deploy or
 # not, so a container that stops for any reason is restarted within a couple of minutes.
 check_all() {
   local missing domain
+  disk || true
   missing=$(down)
   if [ -n "$missing" ]; then
     echo "not running: $(echo $missing); starting them" >&2
@@ -68,10 +82,26 @@ check_all() {
   return 1
 }
 
+# What Claude has read off councils' Christmas pages since the last deploy: entries added to
+# app/data/christmas on a branch of its own, so a street's list doesn't wait for a deploy. They can
+# let a list go out, when the council's calendar agrees; they never change a date
+# (app/services/jobs.py). The app turns away an entry that isn't sound.
+FACTS=claude/council-facts
+facts() {
+  local rev f
+  git fetch -q origin "+refs/heads/$FACTS:refs/remotes/origin/$FACTS" 2>/dev/null || return 0
+  rev=$(git rev-parse -q --verify "refs/remotes/origin/$FACTS") || return 0
+  [ "$rev" != "$(cat /tmp/binjamin-facts 2>/dev/null)" ] || return 0
+  for f in $(git diff --name-only --diff-filter=AM "HEAD...$rev" -- app/data/christmas | grep '/[a-z]\.json$' || true); do
+    git show "$rev:$f" | $C exec -T worker python -m app.tools.ops add-page || return 0  # next run tries again
+  done
+  echo "$rev" > /tmp/binjamin-facts
+}
+
 git fetch -q origin live
 new=$(git rev-parse origin/live)
 old=$(git rev-parse HEAD)
-if [ "$new" = "$old" ]; then check_all || exit 1; exit 0; fi
+if [ "$new" = "$old" ]; then facts || true; check_all || exit 1; exit 0; fi
 # Forward only: if this server is already ahead of live (started by hand from a newer main),
 # wait for live to catch up rather than going back to an older version.
 if git merge-base --is-ancestor "$new" "$old"; then check_all || exit 1; exit 0; fi
@@ -113,6 +143,9 @@ if healthy; then
   fi
   echo "live on ${new:0:7}"
   docker image prune -f >/dev/null
+  # Every build leaves its layers behind: 50 GB of an 80 GB disk by 22 Dec 2026. Keep the newest
+  # few, which are what makes the next one quick.
+  docker builder prune -f --max-used-space 8GB >/dev/null 2>&1 || docker builder prune -f --filter until=72h >/dev/null 2>&1 || true
   check_all || exit 1
   exit 0
 fi

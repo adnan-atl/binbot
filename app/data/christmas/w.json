@@ -1,0 +1,323 @@
+[
+{
+  "code": "E08000036",
+  "council": "Wakefield",
+  "checked": "2026-12-22, wakefield.gov.uk",
+  "moves": {"2026-12-21": "unknown", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-04"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+},
+{
+  "code": "E08000030",
+  "council": "Walsall",
+  "checked": "2026-12-22, go.walsall.gov.uk",
+  "moves": {"2026-12-25": "2026-12-19", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+},
+{
+  "code": "E09000031",
+  "council": "Waltham Forest",
+  "checked": "2026-12-22, walthamforest.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E09000032",
+  "council": "Wandsworth",
+  "checked": "2026-12-22, wandsworth.gov.uk",
+  "timetable": "fridays_to_saturday",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E06000007",
+  "council": "Warrington",
+  "checked": "2026-12-22, warrington.gov.uk",
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-05", "2027-03-01"]}
+  }
+},
+{
+  "code": "E07000222",
+  "council": "Warwick",
+  "checked": "2026-12-22, warwickdc.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000103",
+  "council": "Watford",
+  "checked": "2026-12-22, watford.gov.uk",
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-04", "2027-01-04": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07", "2027-01-07": "2027-01-08", "2027-01-08": "2027-01-09"},
+  "categories": {
+    "garden": {"paused": ["2026-12-23", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000216",
+  "council": "Waverley",
+  "checked": "2026-12-22, waverley.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-26": "2026-12-28", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-04", "2027-01-04": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07", "2027-01-07": "2027-01-08", "2027-01-08": "2027-01-09"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E07000065",
+  "council": "Wealden",
+  "checked": "2026-12-22, wadhurst-pc.gov.uk",
+  "secondary": true,
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "E07000241",
+  "council": "Welwyn Hatfield",
+  "checked": "2026-12-22, welhat.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-28": "2026-12-30", "2026-12-29": "2026-12-31", "2026-12-30": "2027-01-04", "2026-12-31": "2027-01-05", "2027-01-01": "2027-01-06", "2027-01-04": "2027-01-07", "2027-01-05": "2027-01-08", "2027-01-06": "2027-01-09", "2027-01-07": "2027-01-11", "2027-01-08": "2027-01-12", "2027-01-11": "2027-01-13", "2027-01-12": "2027-01-14", "2027-01-13": "2027-01-15", "2027-01-14": "2027-01-16", "2027-01-15": "2027-01-18", "2027-01-18": "2027-01-19", "2027-01-19": "2027-01-20", "2027-01-20": "2027-01-21", "2027-01-21": "2027-01-22", "2027-01-22": "2027-01-23"}
+},
+{
+  "code": "E06000037",
+  "council": "West Berkshire",
+  "checked": "2026-12-22, westberks.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000047",
+  "council": "West Devon",
+  "checked": "2026-12-22, westdevon.gov.uk",
+  "timetable": "two_days_later"
+},
+{
+  "code": "S12000039",
+  "council": "West Dunbartonshire",
+  "checked": "2026-12-22, west-dunbarton.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-11-30", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000127",
+  "council": "West Lancashire",
+  "checked": "2026-12-22, westlancs.gov.uk",
+  "moves": {"2026-12-22": "2026-12-19", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-01"]}
+  }
+},
+{
+  "code": "E07000142",
+  "council": "West Lindsey",
+  "checked": "2026-12-22, west-lindsey.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-11-21", "2027-03-14"]}
+  }
+},
+{
+  "code": "S12000040",
+  "council": "West Lothian",
+  "checked": "2026-12-22, westlothian.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2026-12-26": "2026-12-27", "2027-01-01": "2027-01-03", "2027-01-02": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "E06000062",
+  "council": "West Northamptonshire",
+  "checked": "2026-12-22, westnorthants.gov.uk",
+  "areas": {
+    "Daventry": {"timetable": "fridays_to_the_weekend", "categories": {"garden": {"paused": ["2026-12-28", "2027-01-10"]}}},
+    "South Northamptonshire": {"timetable": "fridays_to_monday", "categories": {"garden": {"paused": ["2026-12-29", "2027-01-10"]}}},
+    "Northampton": {"moves": {"2026-12-25": "2026-12-26"}, "categories": {"garden": {"paused": ["2026-12-28", "2027-01-10"]}}}
+  }
+},
+{
+  "code": "E07000181",
+  "council": "West Oxfordshire",
+  "checked": "2026-12-22, uk.news.yahoo.com",
+  "secondary": true,
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "E07000245",
+  "council": "West Suffolk",
+  "checked": "2026-12-22, westsuffolk.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E09000033",
+  "council": "Westminster",
+  "checked": "2026-12-22, westminster.gov.uk",
+  "moves": {},
+  "as_usual": ["2027-01-01"],
+  "categories": {
+    "general": {"moves": {"2026-12-25": "unknown"}},
+    "recycling": {"moves": {"2026-12-25": "2026-12-26"}},
+    "food": {"moves": {"2026-12-25": "2026-12-26"}},
+    "garden": {"paused": ["2026-12-23", "2027-01-05"]}
+  }
+},
+{
+  "code": "E06000064",
+  "council": "Westmorland and Furness",
+  "checked": "2026-12-22, westmorlandandfurness.gov.uk",
+  "areas": {
+    "Eden": {"timetable": "a_day_early", "categories": {"garden": {"paused": ["2026-12-21", "2027-02-28"]}}},
+    "South Lakeland": {"moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-04", "2027-01-04": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07", "2027-01-07": "2027-01-08", "2027-01-08": "2027-01-09"}, "categories": {"garden": {"paused": ["2026-12-21", "2027-02-28"]}}},
+    "Furness": {"moves": {}, "categories": {"general": {"moves": {"2026-12-25": "unknown", "2027-01-01": "2027-01-08"}}, "recycling": {"moves": {"2026-12-25": "unknown", "2026-12-29": "2027-01-12", "2026-12-30": "2027-01-13", "2026-12-31": "2027-01-14", "2027-01-01": "2027-01-15"}}, "garden": {"paused": ["2026-12-21", "2027-02-28"]}}}
+  }
+},
+{
+  "code": "E08000010",
+  "council": "Wigan",
+  "checked": "2026-12-22, britbrief.co.uk",
+  "secondary": true,
+  "calendar": true,
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"},
+  "categories": {
+    "garden": {"paused": ["2026-12-28", "2027-01-10"]},
+    "food": {"paused": ["2026-12-28", "2027-01-10"]}
+  }
+},
+{
+  "code": "E06000054",
+  "council": "Wiltshire",
+  "checked": "2026-12-22, wiltshire.gov.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000094",
+  "council": "Winchester",
+  "checked": "2026-12-22, binday.org.uk",
+  "secondary": true,
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E06000040",
+  "council": "Windsor and Maidenhead",
+  "checked": "2026-12-22, rbwm.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-28": "2026-12-30", "2026-12-29": "2026-12-31", "2026-12-30": "2027-01-04", "2026-12-31": "2027-01-05", "2027-01-01": "2027-01-06", "2027-01-04": "2027-01-07", "2027-01-05": "2027-01-08", "2027-01-06": "2027-01-09", "2027-01-07": "2027-01-11", "2027-01-08": "2027-01-12", "2027-01-11": "2027-01-13", "2027-01-12": "2027-01-14", "2027-01-13": "2027-01-15", "2027-01-14": "2027-01-16", "2027-01-15": "2027-01-18", "2027-01-18": "2027-01-19", "2027-01-19": "2027-01-20", "2027-01-20": "2027-01-21", "2027-01-21": "2027-01-22", "2027-01-22": "2027-01-23"},
+  "categories": {
+    "garden": {"paused": ["2026-12-29", "2027-01-11"], "moves": {}}
+  }
+},
+{
+  "code": "E08000015",
+  "council": "Wirral",
+  "checked": "2026-12-22, wirralview.com",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-17"]}
+  }
+},
+{
+  "code": "E07000217",
+  "council": "Woking",
+  "checked": "2026-12-22, jointwastesolutions.org",
+  "timetable": "a_day_later"
+},
+{
+  "code": "E06000041",
+  "council": "Wokingham",
+  "checked": "2026-12-22, wokingham.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E08000031",
+  "council": "Wolverhampton",
+  "checked": "2026-12-22, wolverhampton.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "general": {"moves": {"2026-12-25": "2026-12-23", "2027-01-01": "2026-12-30"}},
+    "recycling": {"moves": {"2026-12-25": "2026-12-24", "2027-01-01": "2026-12-31"}},
+    "garden": {"paused": ["2026-12-21", "2027-01-31"]}
+  }
+},
+{
+  "code": "E07000237",
+  "council": "Worcester",
+  "checked": "2026-12-22, worcester.gov.uk",
+  "timetable": "fridays_to_monday",
+  "categories": {
+    "garden": {"paused": ["2026-12-07", "2027-01-18"]}
+  }
+},
+{
+  "code": "E07000229",
+  "council": "Worthing",
+  "checked": "2026-12-22, adur-worthing.gov.uk",
+  "calendar": true,
+  "lookup": ["garden"],
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-12"]}
+  }
+},
+{
+  "code": "W06000006",
+  "council": "Wrexham",
+  "checked": "2026-12-22, news.wrexham.gov.uk",
+  "moves": {"2026-12-25": null, "2027-01-01": "2027-01-08"},
+  "categories": {
+    "general": {"moves": {"2026-12-25": "2026-12-28", "2026-12-28": null, "2026-12-29": null, "2026-12-30": null, "2026-12-31": null, "2027-01-01": "2027-01-08"}}
+  }
+},
+{
+  "code": "E07000238",
+  "council": "Wychavon",
+  "checked": "2026-12-22, wychavon.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000128",
+  "council": "Wyre",
+  "checked": "2026-12-22, wyre.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-05", "2027-01-03"]}
+  }
+},
+{
+  "code": "E07000239",
+  "council": "Wyre Forest",
+  "checked": "2026-12-22, wyreforestdc.gov.uk",
+  "timetable": "fridays_to_monday",
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-02-28"]}
+  }
+}
+]

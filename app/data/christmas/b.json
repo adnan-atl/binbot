@@ -1,0 +1,308 @@
+[
+{
+  "code": "E07000200",
+  "council": "Babergh",
+  "checked": "2026-12-22, babergh.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"moves": {"2026-12-25": "2026-12-29"}, "paused": ["2026-12-28", "2027-01-10"]}
+  }
+},
+{
+  "code": "E09000002",
+  "council": "Barking and Dagenham",
+  "checked": "2026-12-22, binday.org.uk",
+  "secondary": true,
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-07", "2027-02-28"]}
+  }
+},
+{
+  "code": "E09000003",
+  "council": "Barnet",
+  "checked": "2026-12-22, barnet.gov.uk",
+  "lookup": true,
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-13", "2027-01-24"]}
+  }
+},
+{
+  "code": "E08000038",
+  "council": "Barnsley",
+  "checked": "2026-12-22, barnsley.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2027-01-01": "2026-12-31"},
+  "bins": {"blue": "paper", "brown": "recycling"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-05", "2027-01-01": "2027-01-05", "2027-01-05": "2027-01-06"}},
+    "glass": {"moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-05", "2027-01-01": "2027-01-05", "2027-01-05": "2027-01-06"}},
+    "paper": {"moves": {"2026-12-25": "2026-12-29", "2026-12-29": null, "2026-12-30": null, "2026-12-31": null, "2027-01-01": null, "2027-01-04": null, "2027-01-05": null, "2027-01-06": null, "2027-01-07": null, "2027-01-08": null}},
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000084",
+  "council": "Basingstoke and Deane",
+  "checked": "2026-12-22, basingstoke.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"], "moves": {}}
+  }
+},
+{
+  "code": "E07000171",
+  "council": "Bassetlaw",
+  "checked": "2026-12-22, bassetlaw.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-01-31"]}
+  }
+},
+{
+  "code": "E06000022",
+  "council": "Bath and North East Somerset",
+  "checked": "2026-12-22, bathnes.gov.uk",
+  "calendar": true,
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "garden": {"paused": ["2026-12-06", "2027-01-15"]}
+  }
+},
+{
+  "code": "E06000055",
+  "council": "Bedford",
+  "checked": "2026-12-22, bedford.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "N09000003",
+  "council": "Belfast",
+  "checked": "2026-12-22, belfastcity.gov.uk",
+  "moves": {"2026-12-25": "2026-12-19", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "glass": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-02"}},
+    "garden": {}
+  }
+},
+{
+  "code": "E09000004",
+  "council": "Bexley",
+  "checked": "2026-12-22, bexley.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"moves": {"2026-12-25": "2026-12-28"}, "paused": ["2026-12-29", "2027-01-09"]}
+  }
+},
+{
+  "code": "E08000025",
+  "council": "Birmingham",
+  "checked": "2026-12-22, birmingham.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-01", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+},
+{
+  "code": "E06000008",
+  "council": "Blackburn with Darwen",
+  "checked": "2026-12-22, yahoo.com",
+  "secondary": true,
+  "moves": {},
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-02-28"]}
+  }
+},
+{
+  "code": "E06000009",
+  "council": "Blackpool",
+  "checked": "2026-12-22, blackpool.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-11-20", "2027-01-17"]}
+  }
+},
+{
+  "code": "W06000019",
+  "council": "Blaenau Gwent",
+  "checked": "2026-12-22, blaenau-gwent.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-11-07", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000033",
+  "council": "Bolsover",
+  "checked": "2026-12-22, bolsover.gov.uk",
+  "areas": {
+    "Calendar A": {"moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"}, "categories": {"general": {"moves": {"2026-12-22": null, "2026-12-23": null, "2026-12-24": null, "2026-12-25": null, "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"}}, "recycling": {"moves": {"2026-12-22": null, "2026-12-23": null, "2026-12-24": null, "2026-12-25": null, "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"}}}},
+    "Calendar B": {"moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"}, "categories": {"general": {"moves": {"2026-12-22": null, "2026-12-23": null, "2026-12-24": null, "2026-12-25": null, "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"}}}}
+  }
+},
+{
+  "code": "E08000001",
+  "council": "Bolton",
+  "checked": "2026-12-22, bolton.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": "2026-12-30", "2027-01-01": "2027-01-06"}},
+    "glass": {"moves": {"2026-12-25": "2026-12-30", "2027-01-01": "2027-01-06"}},
+    "paper": {"moves": {"2026-12-25": "2026-12-31", "2027-01-01": "2027-01-07"}},
+    "garden": {"paused": ["2026-12-28", "2027-01-08"]},
+    "food": {"paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000136",
+  "council": "Boston",
+  "checked": "2026-12-22, boston.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28"},
+  "categories": {
+    "paper": {"moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29"}},
+    "garden": {}
+  }
+},
+{
+  "code": "E06000058",
+  "council": "Bournemouth, Christchurch and Poole",
+  "checked": "2026-12-22, bcpcouncil.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-12", "2027-01-24"]}
+  }
+},
+{
+  "code": "E06000036",
+  "council": "Bracknell Forest",
+  "checked": "2026-12-22, bracknell-forest.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-29", "2027-01-08"]}
+  }
+},
+{
+  "code": "E08000032",
+  "council": "Bradford",
+  "checked": "2026-12-22, bradford.gov.uk",
+  "timetable": "fridays_to_monday",
+  "categories": {
+    "garden": {"paused": ["2026-12-19", "2027-01-18"]}
+  }
+},
+{
+  "code": "E07000067",
+  "council": "Braintree",
+  "checked": "2026-12-22, braintree.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000143",
+  "council": "Breckland",
+  "checked": "2026-12-22, breckland.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E09000005",
+  "council": "Brent",
+  "checked": "2026-12-22, brent.gov.uk",
+  "moves": {"2026-12-21": "2026-12-20", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "W06000013",
+  "council": "Bridgend County Borough",
+  "checked": "2026-12-22, bridgend.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+},
+{
+  "code": "E06000043",
+  "council": "Brighton and Hove",
+  "checked": "2026-12-22, brighton-hove.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"], "moves": {}}
+  }
+},
+{
+  "code": "E06000023",
+  "council": "Bristol",
+  "checked": "2026-12-22, bristolwastecompany.co.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-24"]}
+  }
+},
+{
+  "code": "E07000144",
+  "council": "Broadland",
+  "checked": "2026-12-22, southnorfolkandbroadland.gov.uk",
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-04", "2027-01-04": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07", "2027-01-07": "2027-01-08", "2027-01-08": "2027-01-09"},
+  "categories": {
+    "garden": {"moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24"}, "paused": ["2026-12-28", "2027-01-10"]}
+  }
+},
+{
+  "code": "E09000006",
+  "council": "Bromley",
+  "checked": "2026-12-22, bromley.gov.uk",
+  "timetable": "two_days_later"
+},
+{
+  "code": "E07000234",
+  "council": "Bromsgrove",
+  "checked": "2026-12-22, bromsgrove.gov.uk",
+  "timetable": "fridays_to_monday",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+},
+{
+  "code": "E07000095",
+  "council": "Broxbourne",
+  "checked": "2026-12-22, broxbourne.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000172",
+  "council": "Broxtowe",
+  "checked": "2026-12-22, uk.news.yahoo.com",
+  "secondary": true,
+  "timetable": "a_day_early"
+},
+{
+  "code": "E06000060",
+  "council": "Buckinghamshire",
+  "checked": "2026-12-22, buckinghamshire.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-01-22"], "moves": {}}
+  }
+},
+{
+  "code": "E08000002",
+  "council": "Bury",
+  "checked": "2026-12-22, mynewsdesk.com",
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-04"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+}
+]

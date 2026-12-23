@@ -1,16 +1,24 @@
 """Christmas bin lists: the road's dates at the end of the welcome, and a family postcode answered
-from Slack. A list only goes out by itself when every date in it can be trusted."""
+from Slack. This is the way it works with LISTS_BY_PAGE off: what can't be trusted waits for a ✅.
+With it on, see test_lists_by_page.py."""
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.models import ChangeLog, CollectionEvent, InboxReply, Outbox, Snapshot, User
 from app.services import geo, schedule, xmas_lists as X
 from app.services import reminders as R
 from tests.test_inbox import PHONE, _on, react, say, slack  # noqa: F401
 
 TODAY = date(2026, 12, 22)
+
+
+@pytest.fixture(autouse=True)
+def ticks(monkeypatch):
+    monkeypatch.setenv("LISTS_BY_PAGE", "false")
+    get_settings.cache_clear()
 
 
 @pytest.fixture
@@ -566,7 +574,7 @@ def test_the_nightly_report_counts_them(client, db, slack, family, monkeypatch):
     end = datetime.now(timezone.utc) + timedelta(minutes=1)
     db.expire_all()
     lines = X.report_lines(db, end)
-    assert "got their road's list: *1*" in lines[1] and "waiting for a \u2705: *1*" in lines[1]
+    assert "got their road's list: *1*" in lines[1] and "waiting: *1*" in lines[1]
     assert lines[2] == "\u2022 Family lists: 2 looked up, 1 sent"
 
 

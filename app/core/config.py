@@ -87,10 +87,21 @@ class Settings(BaseSettings):
     slack_signups_channel: str = "binjamin-signups"  # every new sign-up is posted here; empty turns it off
     # The nightly growth report goes here at midnight (services/daily_report.py); empty turns it off
     slack_analytics_channel: str = "binjamin-analytics"
-    # Slow or failed council lookups during sign-up are posted here, tagging these people
-    # (Slack mentions, e.g. "<@U0C2FMB5RHD> <@U0123CLAUDE>"). Empty channel turns it off.
+    # What needs a person at once (a reminder that didn't go, replies ready to tick) is posted here,
+    # tagging these people (Slack mentions). Empty channel turns it off.
     slack_alerts_channel: str = "binjamin-inbox"
     slack_alert_mention: str = "<@U0C2FMB5RHD>"
+    # One message a day in the inbox with what's open and what's been sorted, kept up to date
+    # (services/jobs.py). Off = nothing is posted; the jobs are still kept.
+    jobs_board: bool = True
+    # Send a street's Christmas list with nobody looking when every date agrees with the council's own
+    # Christmas page (services/xmas_check.py). Off = those wait for a tick in Slack, as before 23 Dec 2026.
+    lists_by_page: bool = True
+    # Start Claude's scheduled task the moment a job comes up, instead of at its next hour: the
+    # task's /fire address and token, made on claude.ai under the task's API trigger. Empty = off.
+    claude_fire_url: str = ""
+    claude_fire_token: str = ""
+    claude_fire_beta: str = "experimental-cc-routine-2026-04-01"
 
     public_base_url: str = "http://localhost:8000"
 

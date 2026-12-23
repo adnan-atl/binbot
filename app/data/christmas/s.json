@@ -1,0 +1,348 @@
+[
+{
+  "code": "E08000006",
+  "council": "Salford",
+  "checked": "2026-12-22, salford.gov.uk",
+  "moves": {"2026-12-25": "2026-12-19", "2027-01-01": "2027-01-02"}
+},
+{
+  "code": "E08000028",
+  "council": "Sandwell",
+  "checked": "2026-12-22, sandwell.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-02-28"]}
+  }
+},
+{
+  "code": "S12000026",
+  "council": "Scottish Borders",
+  "checked": "2026-12-22, scotborders.gov.uk",
+  "lookup": true,
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"}
+},
+{
+  "code": "E08000014",
+  "council": "Sefton",
+  "checked": "2026-12-22, sefton.gov.uk",
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-29": "2026-12-28", "2026-12-30": "2026-12-29", "2026-12-31": "2026-12-30", "2027-01-01": "2026-12-31"}
+},
+{
+  "code": "E07000111",
+  "council": "Sevenoaks",
+  "checked": "2026-12-22, sevenoaks.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-17"]}
+  }
+},
+{
+  "code": "E08000039",
+  "council": "Sheffield",
+  "checked": "2026-12-22, sheffield.veolia.co.uk",
+  "timetable": "fridays_to_the_weekend"
+},
+{
+  "code": "S12000027",
+  "council": "Shetland Islands",
+  "checked": "2026-12-22, shetland.gov.uk",
+  "moves": {"2026-12-21": "2026-12-20", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2026-12-28": "2026-12-29", "2027-01-01": "2027-01-03"}
+},
+{
+  "code": "E06000051",
+  "council": "Shropshire",
+  "checked": "2026-12-22, bincollectiondays.co.uk",
+  "secondary": true,
+  "timetable": "a_day_early"
+},
+{
+  "code": "E08000029",
+  "council": "Solihull",
+  "checked": "2026-12-22, solihull.gov.uk",
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-04", "2027-01-04": "2027-01-05", "2027-01-05": "2027-01-06", "2027-01-06": "2027-01-07", "2027-01-07": "2027-01-08", "2027-01-08": "2027-01-09"},
+  "categories": {
+    "garden": {"paused": ["2026-12-19", "2027-01-17"]}
+  }
+},
+{
+  "code": "E06000066",
+  "council": "Somerset",
+  "checked": "2026-12-22, somerset.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-08"]}
+  }
+},
+{
+  "code": "S12000028",
+  "council": "South Ayrshire",
+  "checked": "2026-12-22, south-ayrshire.gov.uk",
+  "timetable": "fridays_to_saturday",
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"}},
+    "garden": {"moves": {"2026-12-25": "2026-12-24", "2027-01-01": "2026-12-31"}}
+  }
+},
+{
+  "code": "E07000012",
+  "council": "South Cambridgeshire",
+  "checked": "2026-12-22, scambs.gov.uk",
+  "moves": {"2026-12-25": "2026-12-21", "2027-01-01": "2027-01-04"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"]}
+  }
+},
+{
+  "code": "E06000025",
+  "council": "South Gloucestershire",
+  "checked": "2026-12-22, southglos.gov.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000044",
+  "council": "South Hams",
+  "checked": "2026-12-22, southhams.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-17"]}
+  }
+},
+{
+  "code": "E07000140",
+  "council": "South Holland",
+  "checked": "2026-12-22, sholland.gov.uk",
+  "moves": {"2026-12-21": "2026-12-19", "2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24"},
+  "categories": {
+    "paper": {"moves": {"2027-01-01": "2027-01-02"}}
+  }
+},
+{
+  "code": "E07000141",
+  "council": "South Kesteven District Council",
+  "checked": "2026-12-22, southkesteven.gov.uk",
+  "timetable": "a_day_early"
+},
+{
+  "code": "S12000029",
+  "council": "South Lanarkshire",
+  "checked": "2026-12-22, southlanarkshire.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-12-19", "2027-01-03"]},
+    "food": {"paused": ["2026-12-19", "2027-01-03"]}
+  }
+},
+{
+  "code": "E07000149",
+  "council": "South Norfolk",
+  "checked": "2026-12-22, southnorfolkandbroadland.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-04"},
+  "categories": {
+    "garden": {"moves": {"2026-12-25": "2027-01-08"}, "paused": ["2026-12-28", "2027-01-07"]}
+  }
+},
+{
+  "code": "E07000179",
+  "council": "South Oxfordshire",
+  "checked": "2026-12-22, southoxon.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-10"]}
+  }
+},
+{
+  "code": "E07000126",
+  "council": "South Ribble",
+  "checked": "2026-12-22, southribble.gov.uk",
+  "moves": {"2026-12-25": "2026-12-24", "2027-01-01": "2026-12-31"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": "2026-12-23", "2027-01-01": "2026-12-30"}},
+    "food": {"moves": {"2026-12-25": "2026-12-23", "2027-01-01": "2026-12-30"}},
+    "garden": {"paused": ["2026-12-19", "2027-01-17"]}
+  }
+},
+{
+  "code": "E07000196",
+  "council": "South Staffordshire",
+  "checked": "2026-12-22, sstaffs.gov.uk",
+  "calendar": true,
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E08000023",
+  "council": "South Tyneside",
+  "checked": "2026-12-22, southtyneside.gov.uk",
+  "timetable": "fridays_to_monday",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-03-31"]}
+  }
+},
+{
+  "code": "E06000033",
+  "council": "Southend-on-Sea City",
+  "checked": "2026-12-22, southend.gov.uk",
+  "areas": {
+    "Houses (kerbside wheelie bins or sacks)": {"moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-04"}, "categories": {"garden": {"paused": ["2026-12-22", "2027-01-11"]}}},
+    "Flats with communal bins": {"timetable": "fridays_to_saturday", "categories": {"garden": {"paused": ["2026-12-22", "2027-01-11"]}}}
+  }
+},
+{
+  "code": "E09000028",
+  "council": "Southwark",
+  "checked": "2026-12-22, southwark.gov.uk",
+  "timetable": "fridays_to_the_weekend"
+},
+{
+  "code": "E07000213",
+  "council": "Spelthorne",
+  "checked": "2026-12-22, spelthorne.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-14", "2027-02-07"]}
+  }
+},
+{
+  "code": "E07000240",
+  "council": "St Albans",
+  "checked": "2026-12-22, stalbans.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-10"]}
+  }
+},
+{
+  "code": "E08000013",
+  "council": "St. Helens",
+  "checked": "2026-12-22, britbrief.co.uk",
+  "secondary": true,
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000197",
+  "council": "Stafford",
+  "checked": "2026-12-22, staffordbc.gov.uk",
+  "calendar": true,
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"}
+},
+{
+  "code": "E07000198",
+  "council": "Staffordshire Moorlands",
+  "checked": "2026-12-22, staffsmoorlands.gov.uk",
+  "moves": {"2026-12-25": "2026-12-23", "2026-12-28": "2026-12-24", "2027-01-01": "2026-12-31"},
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "E07000243",
+  "council": "Stevenage",
+  "checked": "2026-12-22, stevenage.gov.uk",
+  "timetable": "a_day_early"
+},
+{
+  "code": "S12000030",
+  "council": "Stirling",
+  "checked": "2026-12-22, stirling.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-03"]}
+  }
+},
+{
+  "code": "E08000007",
+  "council": "Stockport",
+  "checked": "2026-12-22, stockport.gov.uk",
+  "calendar": true
+},
+{
+  "code": "E06000004",
+  "council": "Stockton-on-Tees",
+  "checked": "2026-12-22, stockton.gov.uk",
+  "timetable": "fridays_to_monday",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-15"], "moves": {}}
+  }
+},
+{
+  "code": "E06000021",
+  "council": "Stoke-on-Trent",
+  "checked": "2026-12-22, stoke.gov.uk",
+  "calendar": true,
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000221",
+  "council": "Stratford-on-Avon",
+  "checked": "2026-12-22, stratford.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000082",
+  "council": "Stroud",
+  "checked": "2026-12-22, stroud.gov.uk",
+  "timetable": "fridays_to_monday",
+  "categories": {
+    "garden": {"paused": ["2026-12-05", "2027-01-31"]}
+  }
+},
+{
+  "code": "E08000024",
+  "council": "Sunderland",
+  "checked": "2026-12-22, sunderland.gov.uk",
+  "timetable": "fridays_to_monday",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-03-31"]}
+  }
+},
+{
+  "code": "E07000214",
+  "council": "Surrey Heath",
+  "checked": "2026-12-22, jointwastesolutions.org",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E09000029",
+  "council": "Sutton",
+  "checked": "2026-12-22, sutton.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2027-01-06", "2027-01-31"]}
+  }
+},
+{
+  "code": "E07000113",
+  "council": "Swale",
+  "checked": "2026-12-22, news.swale.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "W06000011",
+  "council": "Swansea",
+  "checked": "2026-12-22, swanseabaynews.com",
+  "secondary": true,
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-31"]}
+  }
+}
+]

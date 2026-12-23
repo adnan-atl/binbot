@@ -55,6 +55,16 @@ def midday(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_page_for_the_demo_council(monkeypatch):
+    """What Hackney does at Christmas is nothing to do with most tests that borrow its postcodes."""
+    from app.services import holidays
+    from app.services.demo import demo_postcode
+
+    real, demo = holidays._table(), demo_postcode("E8 3PB").gss_code
+    monkeypatch.setattr(holidays, "_table", lambda: {g: e for g, e in real.items() if g != demo})
+
+
+@pytest.fixture(autouse=True)
 def _no_christmas_lists(monkeypatch):
     """22-31 Dec the welcome ends with the road's Christmas bins (services/xmas_lists.py). Every
     other test is about an ordinary day, whatever day it's run on."""

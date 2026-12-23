@@ -1,0 +1,423 @@
+"""
+Jobs: what needs looking into, one per problem, from the moment it shows until it's gone.
+
+22 Dec 2026, the first busy evening: #binjamin-inbox got 67 posts in five hours. Eleven were raw
+errors from lookups, the same two residents came up eight times (every deploy made the watchdog
+forget it had said so) and 21 tagged Adnan. So a problem is one row here. It's said once, on a board
+that's kept up to date (board), and it comes off by itself when the server sees it's gone, whoever
+fixed it.
+
+A job's key is "<kind>:<what it's about>":
+  reply   a resident is waiting for an answer in #binjamin-inbox
+  page    someone joined from a council whose Christmas page nobody has read
+  list    a street list is held until its dates can be confirmed
+  dates   a council's calendar and its own Christmas page disagree about a home
+  lookup  a council's lookup is failing for people signing up
+  quiet   a resident with nothing coming up: their council's calendar may have stopped
+
+Who it needs: "claude" is on the board only, and Claude works through them (docs/running-it.md).
+"adnan" is also posted once with his name on it, so nothing is unless only a person can do it: a
+reply to tick.
+"""
+import hashlib
+import logging
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models import ChangeLog, Council, InboxThread, Snapshot, User, UserStatus
+from app.services import holidays
+
+log = logging.getLogger(__name__)
+
+JOB, BOARD, PAGE = "job", "job_board", "council_page"  # ChangeLog kinds
+SHOWN = 8  # jobs listed on the board before "and 4 more"
+SLACK_EDIT = 3900  # Slack edits a message up to 4,000 characters
+STILL_FAILING = timedelta(hours=2)  # a lookup that failed this recently isn't mended yet
+WAKE_EVERY = timedelta(minutes=30)  # Claude is woken at most this often
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _london(at: datetime | None = None) -> datetime:
+    return (at or _now()).astimezone(ZoneInfo("Europe/London"))
+
+
+def _at(iso: str) -> datetime:
+    return datetime.fromisoformat(iso)
+
+
+# ---- one job -----------------------------------------------------------------------------------
+
+def open_jobs(db: Session, kind: str = "") -> list[ChangeLog]:
+    """What's open now: Adnan's first, then the oldest."""
+    rows = [r for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == JOB, ChangeLog.scope == "job",
+                                                          ChangeLog.scope_id.startswith(f"{kind}:" if kind else ""))
+                                  .order_by(ChangeLog.detected_at)) if not r.diff.get("closed")]
+    return sorted(rows, key=lambda r: r.diff.get("needs") != "adnan")
+
+
+def raise_job(db: Session, key: str, title: str, lines: list[str] = (), who: list[str] = (),
+              needs: str = "claude", **more) -> bool:
+    """Open a job, or bring the open one up to date. True when it's new. more: anything else to keep
+    with it (link: where in Slack; raw: the error as it came, for whoever mends it)."""
+    key, now = key[:64], _now().isoformat()
+    row = next((r for r in open_jobs(db) if r.scope_id == key), None)
+    if row is not None:
+        d = row.diff
+        row.diff = {**d, "title": title, "lines": list(lines), "last": now, "times": d.get("times", 1) + 1,
+                    "who": list(dict.fromkeys([*d.get("who", []), *who])), "needs": needs, **more}
+        db.commit()
+        return False
+    db.add(ChangeLog(scope="job", scope_id=key, kind=JOB, diff={
+        "title": title, "lines": list(lines), "who": list(dict.fromkeys(who)), "needs": needs,
+        "last": now, "times": 1, **more}))
+    db.commit()
+    log.info("job: %s (%s)", key, title)
+    if needs == "claude":
+        wake_claude(db, f"{key}: {title}")
+    return True
+
+
+def settle(db: Session, key: str, how: str = "") -> bool:
+    """The problem has gone."""
+    rows = [r for r in open_jobs(db) if r.scope_id == key[:64]]
+    for r in rows:
+        r.diff = {**r.diff, "closed": _now().isoformat(), "how": how}
+    db.commit()
+    return bool(rows)
+
+
+def sync(db: Session, kind: str, found: dict[str, dict]) -> None:
+    """Everything of one kind that's wrong now: {key: title, lines, who, needs}. What isn't in it
+    any more has gone."""
+    for key, job in found.items():
+        same = next((r for r in open_jobs(db, kind) if r.scope_id == key[:64]), None)
+        if same is None or any(same.diff.get(k) != v for k, v in job.items()):
+            raise_job(db, key, **{**job, "who": job.get("who", [])})
+            row = next(r for r in open_jobs(db, kind) if r.scope_id == key[:64])
+            row.diff = {**row.diff, "who": list(job.get("who", []))}  # who it's about now, not who it was
+            db.commit()
+    for r in open_jobs(db, kind):
+        if r.scope_id not in {k[:64] for k in found}:
+            settle(db, r.scope_id, "gone when last checked")
+
+
+# ---- the kinds that need more than a line ------------------------------------------------------
+
+_PLAIN = (  # what a scraper says -> what it means
+    (("403", "forbidden", "blocked", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
+    (("ssl", "certificate"), "its site has a broken security certificate"),
+    (("timeout", "timed out", "took too long"), "its site didn't answer in time"),
+    (("connection", "resol", "max retries", "unreachable", "502", "503", "504", "500", "server error"), "its site is down"),
+    (("no bin", "no collection", "not found", "no address", "uprn", "404"), "it couldn't find that address"),
+)
+
+
+def plain(error: str | None) -> str:
+    """A lookup's error in a few words. The raw one stays in the snapshot for whoever fixes it."""
+    e = (error or "").lower()
+    return next((say for needles, say in _PLAIN if any(n in e for n in needles)), "it gave an answer we couldn't read")
+
+
+def lookup_failed(db: Session, council: Council, district: str, error: str) -> None:
+    raise_job(db, f"lookup:{council.gss_code}", f"{council.name}: lookups are failing",
+              [f"Last one: {plain(error)}. People there are asked to type their bins in."], who=[district],
+              raw=" ".join(f"{council.adapter or ''} {error}".split())[:300])
+
+
+def lookups_mended(db: Session) -> None:
+    """A council that has answered since it last failed, with nothing failing for a while."""
+    for r in open_jobs(db, "lookup"):
+        last = _at(r.diff["last"])
+        council = db.scalar(select(Council).where(Council.gss_code == r.scope_id.split(":", 1)[1]))
+        if council is not None and _now() - last > STILL_FAILING and db.scalar(select(Snapshot.id).where(
+                Snapshot.council_id == council.id, Snapshot.ok.is_(True), Snapshot.source.in_(("council", "prefetch")),
+                Snapshot.fetched_at > last).limit(1)):
+            settle(db, r.scope_id, "it's answering again")
+
+
+def who(user: User) -> str:
+    """'…1234 · Elm Road, E8': never the house number."""
+    from app.services.inbox import _street
+
+    return f"…{(user.phone_e164 or '')[-4:]} · {_street(user)}"
+
+
+def run_dry(db: Session, now: datetime | None = None) -> int:
+    """A resident with nothing coming up (the watchdog's rule: two weeks, four over Christmas): their
+    council's calendar may have stopped. One job a road, off the board when dates turn up again."""
+    from app.services import reminders as R
+
+    today, quiet = _london(now).date(), {}
+    until = today + (R.WATCH_DRY_XMAS if R._over_christmas(today, today + R.WATCH_DRY) else R.WATCH_DRY)
+    for u in db.scalars(select(User).where(User.status == UserStatus.active, User.phone_e164.is_not(None))):
+        if u.property is None or any(today < d <= until for d in R.effective_collections(db, u)):
+            continue
+        council = u.property.council.name if u.property.council else "Their council"
+        road = hashlib.sha256(u.property.round_key.encode()).hexdigest()[:12]  # the key can hold an address
+        quiet.setdefault(f"quiet:{road}", {"title": f"{council}: a calendar has run dry", "who": [], "needs": "claude",
+                                           "lines": ["Nothing coming up in the next two weeks."]})["who"].append(who(u))
+    sync(db, "quiet", quiet)
+    return len(quiet)
+
+
+def check_everyone(db: Session, today: date | None = None) -> dict:
+    """Every hour over Christmas: each resident's calendar against their council's page. Only the
+    council's own dates: someone who told us their day knows better than its website."""
+    from app.services import xmas_check as C, xmas_lists
+
+    run_dry(db)
+    today = today or _london().date()
+    if not xmas_lists.FROM <= today < C.LAST_DAY:
+        sync(db, "dates", {})
+        return {}
+    read, found, states = read_pages(db), {}, {}
+    for u in db.scalars(select(User).where(User.status == UserStatus.active, User.phone_e164.is_not(None))):
+        if u.property is None or u.property.council is None:
+            continue
+        v = C.check_user(db, u, today, read, xmas_lists.shows_its_moves(db, u.property.council))
+        states[v.state] = states.get(v.state, 0) + 1
+        if v.state != C.DIFFERS or C.not_the_councils(db, None, today, u):
+            continue
+        c = u.property.council
+        job = found.setdefault(f"dates:{c.gss_code}", {"title": f"{c.name}: its calendar and its Christmas page disagree",
+                                                       "lines": [], "who": [], "needs": "claude"})
+        job["lines"] = list(dict.fromkeys([*job["lines"], *v.why]))[:6]
+        job["who"].append(who(u))
+    sync(db, "dates", found)
+    return states
+
+
+# ---- people waiting for an answer --------------------------------------------------------------
+
+MISSED = "nobody answered in time"  # WhatsApp takes a free reply for a day after they write
+
+
+def asked(db: Session, thread: InboxThread, ts: str) -> None:
+    """A resident's message is in the inbox. Claude writes the answer in the thread; then it's Adnan's,
+    to tick (drafts). A second message starts that again: the answer has to cover it too."""
+    from app.services import inbox
+
+    user = db.scalar(select(User).where(User.phone_e164 == thread.phone_e164))
+    name = who(user) if user is not None else f"…{thread.phone_e164[-4:]} · not signed up"
+    link = inbox._get("chat.getPermalink", channel=thread.channel, message_ts=thread.thread_ts).get("permalink", "")
+    raise_job(db, f"reply:{thread.id}", "Waiting for an answer", who=[name], link=link, at=ts, told=None)
+
+
+def answered(db: Session, thread: InboxThread, how: str = "answered") -> bool:
+    return settle(db, f"reply:{thread.id}", how)
+
+
+def drafts(db: Session, now: datetime | None = None) -> None:
+    """Has somebody written an answer that only needs a tick? And who did we miss?"""
+    from app.services import inbox
+
+    now = now or _now()
+    for r in open_jobs(db, "reply"):
+        thread = db.get(InboxThread, r.scope_id.split(":", 1)[1])
+        user = thread and db.scalar(select(User).where(User.phone_e164 == thread.phone_e164))
+        if user is None:
+            settle(db, r.scope_id, "they've left")
+        elif now - (inbox._aware(user.last_inbound_at) or now) > inbox.WINDOW:
+            settle(db, r.scope_id, MISSED)
+        elif r.diff["needs"] == "claude":
+            said = inbox._get("conversations.replies", channel=thread.channel, ts=thread.thread_ts, limit=100)
+            if any(float(m["ts"]) > float(r.diff["at"]) and not inbox.ours(m) and (m.get("text") or m.get("files"))
+                   for m in said.get("messages") or []):
+                r.diff = {**r.diff, "needs": "adnan"}
+                db.commit()
+
+
+# ---- pages read since the last deploy ----------------------------------------------------------
+
+def read_pages(db: Session) -> dict[str, dict]:
+    """{council code: entry}, for councils that weren't in app/data/christmas at the last deploy. Only
+    ever used to check a calendar (xmas_check.py): what's in here can let a list go out, it can't
+    change a date."""
+    rows = db.scalars(select(ChangeLog).where(ChangeLog.kind == PAGE, ChangeLog.scope == "council")
+                      .order_by(ChangeLog.detected_at))
+    return {r.scope_id: r.diff for r in rows}
+
+
+def add_page(db: Session, entry: dict) -> str:
+    """Keep a page Claude has read. Returns what's wrong with it, or nothing."""
+    wrong = holidays.unsound(entry)
+    if wrong:
+        return wrong
+    if read_pages(db).get(entry["code"]) != entry:
+        db.add(ChangeLog(scope="council", scope_id=entry["code"], kind=PAGE, diff=entry))
+        db.commit()
+        settle(db, f"page:{entry['code']}", "its page has been read")
+    return ""
+
+
+# ---- the board ---------------------------------------------------------------------------------
+
+def _since(at: datetime, now: datetime) -> str:
+    t, today = _london(at), _london(now).date()
+    return f"since {t:%H:%M}" if t.date() == today else f"since {t:%a %H:%M}"
+
+
+def _line(r: ChangeLog, now: datetime) -> str:
+    d, at = r.diff, r.detected_at if r.detected_at.tzinfo else r.detected_at.replace(tzinfo=timezone.utc)
+    people, more = len(d.get("who", [])), len(d.get("lines", [])) - 1
+    tail = ", ".join(x for x in (_n(people, "person", "people") if people else "", _since(at, now)) if x)
+    return " ".join(x for x in (f"• *{d['title']}*.", *d.get("lines", [])[:1], f"(And {more} more like it.)" if more > 0 else "", f"_{tail}_") if x)
+
+
+def _links(rows: list[ChangeLog]) -> str:
+    return ", ".join(f"<{r.diff['link']}|{r.diff['who'][-1]}>" if r.diff.get("link") else r.diff["who"][-1] for r in rows)
+
+
+def _n(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def board(db: Session, now: datetime | None = None) -> str:
+    """The day in one message: what needs Adnan, what Claude is on, what's been sorted."""
+    from app.services import xmas_lists
+
+    now = now or _now()
+    jobs = open_jobs(db)
+    replies = [r for r in jobs if r.scope_id.startswith("reply:")]
+    his, mine = ([r for r in jobs if r not in replies and (r.diff.get("needs") == "adnan") is x] for x in (True, False))
+    ready, waiting = ([r for r in replies if (r.diff.get("needs") == "adnan") is x] for x in (True, False))
+    day_ago = now - timedelta(hours=24)
+    done = [r for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == JOB, ChangeLog.detected_at > now - timedelta(days=30))
+                                  .order_by(ChangeLog.detected_at)) if r.diff.get("closed") and _at(r.diff["closed"]) > day_ago]
+    missed = [r for r in done if r.diff.get("how") == MISSED]
+    sorted_, wrote = [r for r in done if r not in missed and not r.scope_id.startswith("reply:")], \
+        [r for r in done if r not in missed and r.scope_id.startswith("reply:")]
+    out = [f"*{get_settings().brand_name} today* · {_london(now):%a %-d %b}, as of {_london(now):%H:%M}", ""]
+    if his or ready:
+        out += [":raising_hand: *Needs you*", *(_line(r, now) for r in his)]
+        out += [f"• *{_n(len(ready), 'reply', 'replies')} to tick*: {_links(ready)}"] if ready else []
+    else:
+        out.append(":white_check_mark: *Nothing needs you.*")
+    out.append("")
+    if mine or waiting:
+        out.append(f":mag: *Claude is on* ({len(mine) + len(waiting)})")
+        out += [f"• *{_n(len(waiting), 'person', 'people')} waiting for an answer*: {_links(waiting)}"] if waiting else []
+        out += [_line(r, now) for r in mine[:SHOWN]] + ([f"_and {len(mine) - SHOWN} more_"] if len(mine) > SHOWN else []) + [""]
+    if missed:
+        out += [f":hourglass: *Never got an answer* (WhatsApp stops after a day): {_links(missed)}", ""]
+    if sorted_ or wrote:
+        said = list(dict.fromkeys(r.diff["title"].split(":")[0] for r in sorted_))[-6:] + ([_n(len(wrote), "message answered", "messages answered")] if wrote else [])
+        out += [":ballot_box_with_check: *Sorted in the last 24 hours*: " + ", ".join(said), ""]
+    lists = xmas_lists.today_line(db, now)
+    return "\n".join(out + ([lists] if lists else [])).rstrip()
+
+
+def details(db: Session) -> str:
+    """The first reply under the board: everything known about each job, for whoever picks it up. It
+    means Claude can work from Slack alone when it can't get to the server."""
+    out = []
+    for r in open_jobs(db):
+        d = r.diff
+        out.append("\n".join([f"`{r.scope_id}` {d['title']}" + (f" · <{d['link']}|thread>" if d.get("link") else ""),
+                              *d.get("lines", []), *(f"• {w}" for w in d.get("who", [])),
+                              *([f"`{d['raw']}`"] if d.get("raw") else [])]))
+    text = "\n\n".join(out)
+    return text if len(text) <= SLACK_EDIT else text[:SLACK_EDIT - 80].rsplit("\n\n", 1)[0] + "\n\n…and more: `python -m app.tools.ops board` on the server."
+
+
+def show_board(db: Session, now: datetime | None = None) -> None:
+    """One post a day in the inbox, from 7am, edited as things change, with the details in its thread.
+    An edit doesn't ping anyone; what needs Adnan is also said once in a post of its own."""
+    from app.services import inbox
+
+    if not inbox.enabled() or not get_settings().jobs_board:
+        return
+    now = now or _now()
+    day = (_london(now) - timedelta(hours=7)).date().isoformat()
+    row = db.scalar(select(ChangeLog).where(ChangeLog.kind == BOARD, ChangeLog.scope_id == day))
+    if row is None:
+        row = ChangeLog(scope="job", scope_id=day, kind=BOARD, diff={"channel": get_settings().slack_inbox_channel})
+        db.add(row)
+    text, more = board(db, now)[:SLACK_EDIT], details(db)
+    same = lambda t: t.split("\n", 1)[-1]  # the first line only says the time
+
+    def put(ts_key: str, text_key: str, said: str, **where) -> None:
+        d = row.diff
+        got = inbox._api("chat.update", channel=d["channel"], ts=d[ts_key], text=said) if d.get(ts_key) else \
+            inbox._api("chat.postMessage", channel=d["channel"], text=said, unfurl_links=False, unfurl_media=False, **where)
+        if got.get("ok"):
+            row.diff = {**d, text_key: said, **({} if d.get(ts_key) else {"channel": got["channel"], ts_key: got["ts"]})}
+
+    if same(row.diff.get("text", "")) != same(text):
+        put("ts", "text", text)
+    if row.diff.get("ts") and row.diff.get("more", "") != (more or "Nothing open."):
+        if more or row.diff.get("more"):  # nothing to say until there's been a job today
+            put("more_ts", "more", more or "Nothing open.", thread_ts=row.diff["ts"])
+    if 7 <= _london(now).hour < 22:
+        _tell(db, [r for r in open_jobs(db) if r.diff.get("needs") == "adnan" and not r.diff.get("told")], now)
+    db.commit()
+
+
+def _tell(db: Session, rows: list[ChangeLog], now: datetime) -> None:
+    """Tag Adnan, once each. Replies that are ready go in one post, however many there are."""
+    from app.services import inbox
+
+    s = get_settings()
+    replies = [r for r in rows if r.scope_id.startswith("reply:")]
+    for group in [*([r] for r in rows if r not in replies), *([replies] if replies else [])]:
+        d = group[0].diff
+        if group is replies:
+            lines = [f"*{_n(len(replies), 'reply is', 'replies are')} ready to go* {s.slack_alert_mention}".rstrip(),
+                     *(f"• {_links([r])}" for r in replies), "_✅ the reply in the thread and it's sent._"]
+        else:
+            lines = [f"*{d['title']}* {s.slack_alert_mention}".rstrip(), *d.get("lines", []),
+                     *(f"• {w}" for w in d.get("who", [])[:10])]
+        if inbox._api("chat.postMessage", channel=s.slack_alerts_channel, text="\n".join(lines), unfurl_links=False).get("ok"):
+            for r in group:
+                r.diff = {**r.diff, "told": now.isoformat()}
+
+
+# ---- waking Claude -----------------------------------------------------------------------------
+
+def wake_claude(db: Session, why: str) -> bool:
+    """Start Claude's scheduled task now, instead of at its next hour. Off until its address and
+    token are set (CLAUDE_FIRE_URL, CLAUDE_FIRE_TOKEN). What we send is only which job it is: the
+    task's own prompt says what to do, and nothing a resident wrote goes with it."""
+    s = get_settings()
+    if not s.claude_fire_url or not s.claude_fire_token or not 7 <= _london().hour < 23:
+        return False
+    last = db.scalar(select(ChangeLog).where(ChangeLog.kind == "claude_woken").order_by(ChangeLog.detected_at.desc()))
+    if last is not None:
+        at = last.detected_at if last.detected_at.tzinfo else last.detected_at.replace(tzinfo=timezone.utc)
+        if _now() - at < WAKE_EVERY:
+            return False
+    try:
+        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": f"New job on the board: {why}"[:500]}, headers={
+            "Authorization": f"Bearer {s.claude_fire_token}", "anthropic-version": "2023-06-01",
+            "anthropic-beta": s.claude_fire_beta})
+        ok = r.status_code < 300
+    except httpx.HTTPError:
+        ok = False
+    if not ok:
+        log.warning("waking Claude didn't work; it'll see the job at its next run")
+        return False
+    db.add(ChangeLog(scope="job", scope_id="claude", kind="claude_woken", diff={"why": why[:200]}))
+    db.commit()
+    return True
+
+
+# ---- every few minutes -------------------------------------------------------------------------
+
+def tend(db: Session) -> dict:
+    """The worker, every 5 minutes: let go of lists whose dates now agree, see which answers are
+    written, close what's mended, and bring the board up to date."""
+    from app.services import xmas_lists
+
+    stats = xmas_lists.release(db)
+    drafts(db)
+    lookups_mended(db)
+    show_board(db)
+    return stats

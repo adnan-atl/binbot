@@ -1,0 +1,87 @@
+[
+{
+  "code": "S12000014",
+  "council": "Falkirk",
+  "checked": "2026-12-22, falkirk.gov.uk",
+  "calendar": true,
+  "moves": {"2026-12-25": "unknown", "2026-12-28": "unknown", "2027-01-01": "unknown", "2027-01-04": "unknown"},
+  "categories": {
+    "food": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"}},
+    "glass": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"}},
+    "garden": {"paused": ["2026-12-19", "2027-01-10"]}
+  }
+},
+{
+  "code": "E07000087",
+  "council": "Fareham",
+  "checked": "2026-12-22, fareham.gov.uk",
+  "moves": {},
+  "categories": {
+    "general": {"moves": {"2026-12-25": "2026-12-28", "2027-01-01": "2027-01-04"}},
+    "recycling": {"moves": {"2026-12-25": "2026-12-29", "2027-01-01": "2027-01-05"}},
+    "food": {"moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"}},
+    "garden": {"paused": ["2026-12-19", "2027-01-03"]}
+  }
+},
+{
+  "code": "E07000010",
+  "council": "Fenland",
+  "checked": "2026-12-22, marchtowncouncil.gov.uk",
+  "secondary": true,
+  "timetable": "two_days_later"
+},
+{
+  "code": "N09000006",
+  "council": "Fermanagh and Omagh",
+  "checked": "2026-12-22, fermanaghomagh.com",
+  "moves": {"2026-12-25": "2026-12-19"},
+  "as_usual": ["2027-01-01"],
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "S12000047",
+  "council": "Fife",
+  "checked": "2026-12-22, fife.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "W06000005",
+  "council": "Flintshire",
+  "checked": "2026-12-22, flintshire.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-04", "2027-01-01": "2027-01-05", "2027-01-04": "2027-01-06", "2027-01-05": "2027-01-07", "2027-01-06": "2027-01-11"}
+},
+{
+  "code": "E07000112",
+  "council": "Folkestone and Hythe",
+  "checked": "2026-12-22, folkestone-hythe.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-01", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"moves": {"2026-12-25": "2026-12-28"}, "paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000080",
+  "council": "Forest of Dean",
+  "checked": "2026-12-22, fdean.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "recycling": {"moves": {"2026-12-25": "2027-01-02", "2027-01-01": "2027-01-02"}},
+    "food": {"moves": {"2026-12-25": "unknown", "2027-01-01": "unknown"}},
+    "garden": {"paused": ["2026-12-25", "2027-01-10"]}
+  }
+},
+{
+  "code": "E07000119",
+  "council": "Fylde",
+  "checked": "2026-12-22, new.fylde.gov.uk",
+  "timetable": "a_day_early",
+  "categories": {
+    "garden": {"paused": ["2026-12-21", "2027-01-01"], "moves": {}}
+  }
+}
+]

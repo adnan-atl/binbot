@@ -38,7 +38,7 @@ from app.models import (
     now,
 )
 from app.services import checks as checker
-from app.services.holidays import council_moves, lookup_moves
+from app.services.holidays import council_moves, has_table, lookup_moves
 from app.services.profiles import profile_for
 from app.services import geo, sides
 from app.services.normalize import (PURPOSE, categorise, colour_of, colours_text, council_category, council_colour, council_purpose,
@@ -261,9 +261,10 @@ def moved_dates(dates) -> dict[date, date]:
     return dict(best(0, 0)[1])
 
 
-def moves_shown(db: Session, round_key: str, category: str, today: date | None = None) -> dict[str, str]:
-    """What the council's own calendar for this home has moved, as {usual date: new date}. This
-    kind of bin's own moves first; otherwise only a date every bin agrees on (some councils move
+def moves_shown(db: Session, round_key: str, category: str,
+                today: date | None = None) -> tuple[dict[str, str], dict[str, str]]:
+    """What the council's own calendar for this home has moved, as {usual date: new date}: for its
+    other bins, then for this kind of bin. Only a date every bin agrees on (some councils move
     each colour to a different day). Dates we projected ourselves aren't evidence."""
     today = today or date.today()
     by_bin: dict[tuple[str, str], set[date]] = {}
@@ -280,16 +281,17 @@ def moves_shown(db: Session, round_key: str, category: str, today: date | None =
     for (_, cat), dates in by_bin.items():
         for usual, new in moved_dates(dates).items():
             (mine if cat == category else theirs).setdefault(usual, set()).add(new)
-    return {usual.isoformat(): new.isoformat()
-            for found in (theirs, mine) for usual, news in found.items() if len(news) == 1 for new in news}
+    return tuple({usual.isoformat(): new.isoformat() for usual, news in found.items() if len(news) == 1
+                  for new in news} for found in (theirs, mine))
 
 
 def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today: date | None = None,
                    horizon: int = 60) -> list[date]:
     """
     The dates for a bin whose day the resident gave us (override_rule), moved the way Christmas
-    moves the rest of their bins: what the council published (holiday_moves.json), then what its
-    calendar shows for their home, then any date they moved themselves, which wins.
+    moves the rest of their bins: what the council's Christmas page says for this kind of bin
+    (holidays.py), or without a page what its calendar shows for the home's other bins; then what
+    its calendar shows for this kind of bin, then any date they moved themselves. Later wins.
     22 Dec 2026, Hounslow: the council's bins went a day early and two recycling boxes the
     resident had added stayed on the Wednesday, so they were reminded twice.
     """
@@ -298,8 +300,9 @@ def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today:
     if prop is None:
         return expand_rule(rule, today, horizon)
     cat = s.category.value
-    moves = {**council_moves(prop.council.gss_code if prop.council else None, cat),
-             **moves_shown(db, prop.round_key, cat, today), **(rule.get("moves") or {})}
+    gss = prop.council.gss_code if prop.council else None
+    others, own = moves_shown(db, prop.round_key, cat, today)
+    moves = {**({} if has_table(gss) else others), **council_moves(gss, cat), **own, **(rule.get("moves") or {})}
     dates = expand_rule({**rule, "moves": moves}, today, horizon)
     if s.bin_type_id:
         dates = with_council_dates(db, prop.round_key, s.bin_type_id, rule, dates, today)

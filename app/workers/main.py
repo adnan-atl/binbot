@@ -1,11 +1,11 @@
 """Worker process: runs the monitor jobs on a schedule. `python -m app.workers.main`."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import daily_report, signup, xmas_lists
+from app.services import daily_report, jobs, put_right, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -37,6 +37,11 @@ def refresh_then_book(db):
     return stats
 
 
+def follow_then_book(db):
+    """What the councils' Christmas pages say first, then a reminder for every collection."""
+    return {**put_right.follow_pages(db), "booked": top_up_reminders(db)}
+
+
 def main():
     from app.core.errors import init_errors
 
@@ -45,13 +50,22 @@ def main():
     sched.add_job(_with_db(monitor.dispatch), "interval", minutes=1, id="dispatch")
     sched.add_job(_with_db(refresh_then_book), "interval", hours=1, id="refresh",
                   next_run_time=datetime.now(timezone.utc))
-    # Book any collection that has no reminder yet (calendars grow after sign-up)
-    sched.add_job(_with_db(top_up_reminders), "cron", minute=20, id="top-up")
+    # Book any collection that has no reminder yet (calendars grow after sign-up). At once after a
+    # deploy too: it may have brought a page or a fix that changes tonight's reminders.
+    sched.add_job(_with_db(follow_then_book), "cron", minute=20, id="top-up")
+    sched.add_job(_with_db(follow_then_book), "date", id="top-up-now")
     # Residents whose council didn't answer at sign-up: keep asking, message them their days
     sched.add_job(_with_db(signup.chase_calendars), "interval", minutes=10, id="chase")
     # Then check the whole promise held: nothing coming up unbooked, nothing stuck, nobody's
     # calendar run dry. Tags the team in Slack if any of it broke.
     sched.add_job(_with_db(reminder_watchdog), "cron", minute=35, id="watchdog")
+    # Everyone's Christmas dates against their council's own page: what disagrees is a job
+    sched.add_job(_with_db(jobs.check_everyone), "cron", minute=40, id="dates")
+    sched.add_job(_with_db(jobs.check_everyone), "date", id="dates-now",
+                  run_date=datetime.now(timezone.utc) + timedelta(minutes=3))
+    # Lists whose dates now agree go out, mended lookups come off, the board is brought up to date
+    sched.add_job(_with_db(xmas_lists.second_look), "date", id="second-look")
+    sched.add_job(_with_db(jobs.tend), "interval", minutes=5, id="jobs")
     sched.add_job(_with_db(monitor.health_check), "cron", hour=4, minute=15, id="health")
     sched.add_job(_with_db(monitor.resolve_disputes), "cron", hour=4, minute=45, id="disputes")
     sched.add_job(_with_db(purge_unrecognised), "cron", hour=5, minute=5, id="purge")

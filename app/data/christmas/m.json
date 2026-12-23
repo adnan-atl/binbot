@@ -1,0 +1,179 @@
+[
+{
+  "code": "E07000110",
+  "council": "Maidstone",
+  "checked": "2026-12-22, maidstone.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-25", "2027-01-07"]}
+  }
+},
+{
+  "code": "E07000074",
+  "council": "Maldon",
+  "checked": "2026-12-22, maldon.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-02", "2027-01-01": "2027-01-04"},
+  "categories": {
+    "garden": {"paused": ["2026-12-28", "2027-01-08"]}
+  }
+},
+{
+  "code": "E07000235",
+  "council": "Malvern Hills",
+  "checked": "2026-12-22, malvernhills.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"}}
+  }
+},
+{
+  "code": "E08000003",
+  "council": "Manchester",
+  "checked": "2026-12-22, manchester.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000174",
+  "council": "Mansfield",
+  "checked": "2026-12-22, mansfield.gov.uk",
+  "moves": {"2026-12-25": "2026-12-19", "2027-01-01": "2027-01-02"}
+},
+{
+  "code": "E06000035",
+  "council": "Medway",
+  "checked": "2026-12-22, medway.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000133",
+  "council": "Melton",
+  "checked": "2026-12-22, melton.gov.uk",
+  "calendar": true,
+  "moves": {"2026-12-21": "unknown", "2026-12-22": "unknown", "2026-12-23": "unknown", "2026-12-24": "unknown", "2026-12-25": "unknown", "2026-12-28": "unknown", "2026-12-29": "unknown", "2026-12-30": "unknown", "2026-12-31": "unknown", "2027-01-01": "unknown"}
+},
+{
+  "code": "W06000024",
+  "council": "Merthyr Tydfil County Borough",
+  "checked": "2026-12-22, merthyr.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "garden": {"paused": ["2026-11-28", "2027-03-28"]}
+  }
+},
+{
+  "code": "E09000024",
+  "council": "Merton",
+  "checked": "2026-12-22, news.merton.gov.uk",
+  "timetable": "a_day_later"
+},
+{
+  "code": "E07000042",
+  "council": "Mid Devon",
+  "checked": "2026-12-22, middevon.gov.uk",
+  "moves": {"2026-12-25": "2026-12-29", "2026-12-28": "2026-12-30", "2026-12-29": "2026-12-31", "2026-12-30": "2027-01-04", "2026-12-31": "2027-01-05", "2027-01-01": "2027-01-06", "2027-01-04": "2027-01-07", "2027-01-05": "2027-01-08", "2027-01-06": "2027-01-09", "2027-01-07": "2027-01-11", "2027-01-08": "2027-01-12", "2027-01-11": "2027-01-13", "2027-01-12": "2027-01-14", "2027-01-13": "2027-01-15", "2027-01-14": "2027-01-16", "2027-01-15": "2027-01-18", "2027-01-18": "2027-01-19", "2027-01-19": "2027-01-20", "2027-01-20": "2027-01-21", "2027-01-21": "2027-01-22", "2027-01-22": "2027-01-23"}
+},
+{
+  "code": "E07000203",
+  "council": "Mid Suffolk",
+  "checked": "2026-12-22, midsuffolk.gov.uk",
+  "timetable": "two_days_later",
+  "categories": {
+    "garden": {"moves": {"2026-12-25": "2026-12-29"}, "paused": ["2026-12-28", "2027-01-10"]}
+  }
+},
+{
+  "code": "E07000228",
+  "council": "Mid Sussex",
+  "checked": "2026-12-22, midsussex.gov.uk",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {"paused": ["2026-12-24", "2027-01-07"]}
+  }
+},
+{
+  "code": "N09000009",
+  "council": "Mid Ulster",
+  "checked": "2026-12-22, midulstercouncil.org",
+  "moves": {"2026-12-25": "2026-12-19", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "N09000008",
+  "council": "Mid and East Antrim",
+  "checked": "2026-12-22, loveballymena.online",
+  "secondary": true,
+  "areas": {
+    "Ballymena": {"timetable": "fridays_to_saturday", "categories": {"glass": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-02"}}}},
+    "Carrickfergus": {"moves": {"2026-12-25": "2026-12-21", "2027-01-01": "2027-01-04", "2027-01-04": "2027-01-18"}, "categories": {"glass": {"moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-02"}}}},
+    "Larne": {"timetable": "fridays_to_monday"}
+  }
+},
+{
+  "code": "E06000002",
+  "council": "Middlesbrough",
+  "checked": "2026-12-22, middlesbrough.gov.uk",
+  "secondary": true,
+  "moves": {"2026-12-22": "2026-12-21", "2026-12-23": "2026-12-22", "2026-12-24": "2026-12-23", "2026-12-25": "2026-12-24", "2027-01-01": "2027-01-02"},
+  "categories": {
+    "garden": {"paused": ["2026-12-01", "2027-03-31"]}
+  }
+},
+{
+  "code": "S12000019",
+  "council": "Midlothian",
+  "checked": "2026-12-22, midlothian.gov.uk",
+  "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
+  "categories": {
+    "general": {"moves": {"2026-12-25": "2026-12-27"}},
+    "paper": {"moves": {"2027-01-01": "2027-01-03"}},
+    "recycling": {"moves": {"2026-12-25": null, "2026-12-28": null, "2027-01-01": null, "2027-01-04": null}},
+    "glass": {"moves": {"2026-12-25": null, "2026-12-28": null, "2027-01-01": null, "2027-01-04": null}},
+    "food": {"moves": {"2026-12-25": "2026-12-27", "2026-12-28": null, "2027-01-01": "2027-01-03", "2027-01-04": null}}
+  }
+},
+{
+  "code": "E06000042",
+  "council": "Milton Keynes",
+  "checked": "2026-12-22, milton-keynes.gov.uk",
+  "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29", "2026-12-29": "2026-12-30", "2026-12-30": "2026-12-31", "2026-12-31": "2027-01-04", "2027-01-01": "2027-01-05", "2027-01-04": "2027-01-06", "2027-01-05": "2027-01-07", "2027-01-06": "2027-01-08", "2027-01-07": "2027-01-09", "2027-01-08": "2027-01-11", "2027-01-11": "2027-01-12", "2027-01-12": "2027-01-13", "2027-01-13": "2027-01-14", "2027-01-14": "2027-01-15", "2027-01-15": "2027-01-16"},
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "E07000210",
+  "council": "Mole Valley",
+  "checked": "2026-12-22, jointwastesolutions.org",
+  "timetable": "a_day_later",
+  "categories": {
+    "garden": {}
+  }
+},
+{
+  "code": "W06000021",
+  "council": "Monmouthshire",
+  "checked": "2026-12-22, monmouthshire.gov.uk",
+  "timetable": "fridays_to_the_weekend",
+  "categories": {
+    "garden": {"paused": ["2026-12-05", "2027-02-28"]}
+  }
+},
+{
+  "code": "S12000020",
+  "council": "Moray",
+  "checked": "2026-12-22, newsroom.moray.gov.uk",
+  "moves": {"2026-12-25": "unknown", "2027-01-01": "unknown", "2027-01-04": "unknown"},
+  "categories": {
+    "food": {"paused": ["2026-12-22", "2027-01-04"]},
+    "garden": {"paused": ["2026-12-22", "2027-01-04"]}
+  }
+}
+]
