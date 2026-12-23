@@ -376,15 +376,18 @@ def check_everyone(db: Session, today: date | None = None) -> dict:
 
 # ---- people who asked to start and aren't on ---------------------------------------------------
 
-def never_started(db: Session, now: datetime | None = None) -> int:
+def not_started(db: Session, now: datetime) -> list[User]:
     """They finished on the website, gave their number and wrote to us, and they're still not on. Nobody
     should be here for long. Left out: people we've asked "Shall I start your reminders?"."""
-    now = now or _now()
-    found = db.scalars(select(User).where(
+    return db.scalars(select(User).where(
         User.status == UserStatus.pending, User.phone_e164.is_not(None), User.property_id.is_not(None),
         User.consent_at.is_not(None), User.wa_step.is_not(None), User.wa_step != "web",
         User.last_active_at > now - timedelta(days=7), User.last_active_at < now - timedelta(minutes=10))
         .order_by(User.last_active_at)).all()
+
+
+def never_started(db: Session, now: datetime | None = None) -> int:
+    found = not_started(db, now or _now())
     sync(db, "stuck", {"stuck:joining": {
         "title": "People who asked to start aren't on", "who": [who(u) for u in found], "needs": "claude",
         "lines": ["They finished joining on the website and wrote to us, and no reminders are booked for them."]}} if found else {})
@@ -402,6 +405,14 @@ _WHY = {131026: ("WhatsApp can't reach the number", "claude"),
         131042: ("there's a problem with paying WhatsApp", "adnan"),
         131031: ("WhatsApp has locked our account", "adnan"),
         368: ("WhatsApp has restricted our account", "adnan")}
+
+
+def _code(error: str | None) -> int:
+    return int((re.match(r"\(#(\d+)\)", error or "") or [0, 0])[1])
+
+
+def reason(error: str | None) -> str:
+    return _WHY.get(_code(error), ("WhatsApp couldn't deliver it", ""))[0]
 
 
 def note_undelivered(db: Session, message_id: str, error: dict) -> None:
@@ -448,7 +459,7 @@ def undelivered(db: Session, now: datetime | None = None) -> int:
             continue
         people.add(r.user_id)
         error = db.scalar(select(Outbox.error).where(Outbox.provider_message_id == r.provider_message_id)) or ""
-        code = int((re.match(r"\(#(\d+)\)", error) or [0, 0])[1])
+        code = _code(error)
         why, needs = _WHY.get(code, ("WhatsApp couldn't deliver it", "claude"))
         found.setdefault(f"undelivered:{code}", {
             "title": f"Undelivered reminders: {why}", "who": [], "needs": needs, "raw": error,

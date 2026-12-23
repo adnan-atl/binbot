@@ -2,6 +2,8 @@
 .env
 deploy/.env.production
 .git
+# Where the server's copy has been, one line a deploy: how "ops health" knows its version
+!.git/logs/HEAD
 .venv
 __pycache__/
 *.pyc

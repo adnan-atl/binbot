@@ -99,6 +99,20 @@ Trigger, API, Generate token. The address and the token go in `deploy/.env.produ
 `flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`. All the token can do is start that
 task. Without it, 2 and 3 still work, and Claude sees the message at its next look.
 
+## After a merge
+
+`ops health`, about 10 minutes later. One command, about a second, and it only reads. The first line is the
+answer: "All good.", or how many things need a look. Then a line each (`app/services/health.py`):
+
+- which version is live, and whether that's everything merged. "Still going live" means ask again in a few minutes
+- every part of the server running, the worker on the same version, and the site answering
+- the last hour's reminders gone, none late, nothing refused by WhatsApp, and none missing in the next two days
+- nobody who asked to start left waiting
+
+✗ needs a look, ? couldn't be told yet, · is only worth knowing.
+
+It says the machinery works, not that the change does what it should: look at that too.
+
 ## Who may do what
 
 | Claude, alone | Only with a person's yes |
@@ -128,6 +142,7 @@ one a line. Within a minute the answer is in the message there that starts "Look
 (`app/services/ask.py`). Read that thread again to see it.
 
     ops resident 1234        their bins, what's booked, what they've been sent
+    ops health               is it all working: what's live, every part, the site, reminders, sign-ups
     ops check hounslow       everyone there against the council's page; without a name, everyone who's not sure
     ops council elmbridge    its page as we've read it, and how its last lookups went
     ops try elmbridge        ask its lookup now, for a home we know there

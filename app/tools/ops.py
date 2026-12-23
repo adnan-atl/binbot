@@ -2,6 +2,7 @@
 Looking after Binjamin from the server, without writing a script each time:
 
     docker exec binny-api-1 python -m app.tools.ops board
+    docker exec binny-api-1 python -m app.tools.ops health           is it all working? After every merge
     docker exec binny-api-1 python -m app.tools.ops check            everyone's dates against their council's page
     docker exec binny-api-1 python -m app.tools.ops check hounslow
     docker exec binny-api-1 python -m app.tools.ops resident 1234    by the last four digits of their number
@@ -29,7 +30,7 @@ from sqlalchemy import select
 
 from app.core.db import session_factory
 from app.models import (ChangeLog, Council, Outbox, Property, Reminder, ReminderStatus, Snapshot, User, UserStatus)
-from app.services import holidays, jobs, typed, xmas_check, xmas_lists
+from app.services import health, holidays, jobs, typed, xmas_check, xmas_lists
 
 
 def _day(d) -> str:
@@ -55,6 +56,10 @@ def board(db, _words) -> Iterator[str]:
         yield f"\n[{r.scope_id}] {r.diff['title']}"
         for x in [*r.diff.get("lines", []), *(f"  {w}" for w in r.diff.get("who", []))]:
             yield "  " + x
+
+
+def healthy(db, _words) -> Iterator[str]:
+    yield from health.look(db)
 
 
 def check(db, words) -> Iterator[str]:
@@ -170,7 +175,7 @@ def add_page(db, _words) -> Iterator[str]:
     yield f"{len(entries) - len(new)} already in the folder"
 
 
-READS = {"board": board, "check": check, "resident": resident, "council": council, "try": try_now, "lists": lists,
+READS = {"board": board, "health": healthy, "check": check, "resident": resident, "council": council, "try": try_now, "lists": lists,
          "typed": typed_in}
 NOTES = {"checked": checked}  # keeps a note, and can be asked for from Slack too (services/ask.py)
 COMMANDS = {**READS, **NOTES, "add-page": add_page}
