@@ -107,7 +107,7 @@ def test_joining_in_whatsapp_shows_the_streets_days_to_say_yes_to(client, db, ke
     assert db.scalars(select(Reminder)).first() is None
     say(client, "su:bins:ok")
     welcome = finish(client)
-    assert "Hackney Council gave me your street's bin days earlier" in welcome and "had a word" not in welcome
+    assert welcome.startswith("Next up: ") and "checked in with" not in asked
     u = me(db)
     assert u.lookup_source == "saved" and all(b.override_rule[own_days.STAND_IN] for b in u.bin_settings)
     assert db.scalars(select(Reminder)).first() is not None

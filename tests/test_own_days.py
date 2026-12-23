@@ -356,3 +356,17 @@ def test_their_days_stand_and_it_goes_on_the_board_when_it_doesnt(client, db, do
     council_answers(db, me(db), {"Refuse": REFUSE})
     assert typed.check(db)[typed.DIFFERS] == 1
     assert [b.override_rule["days"] for b in me(db).bin_settings] == [["MON"]]
+
+
+def test_saying_the_maps_days_are_wrong_brings_back_the_full_welcome(client, db, down, monkeypatch):
+    """They typed their own in the end, so the welcome says whose days they are."""
+    from app.services import council_maps
+    from app.services.council_maps import MapBin
+
+    rule = {"days": ["TUE"], "anchor": nxt("TUE").isoformat(), "moves": {}, "frequency": "weekly"}
+    monkeypatch.setitem(council_maps.MAPS, "E09000012", lambda prop, today, http: [MapBin("general", rule)])
+    assert joined(client, db).wa_step == "bins"
+    say(client, "su:bins:off")
+    say(client, "give:often:general:WED:weekly")
+    say(client, "give:done")
+    assert "I've saved the bin days you gave me." in finish(client)

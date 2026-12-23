@@ -44,7 +44,7 @@ def test_full_sign_up_in_whatsapp(client, db):
     msgs = to_bins(client, db)
     assert any(m == "On it, checking…" for m in msgs)
     bins = msgs[-1]
-    assert bins.startswith("Here's your bin calendar for 12, Elm Road:")
+    assert bins.startswith("I've checked in with Hackney Council. Here's your bin collection schedule:\n\n")
     assert "*Blue recycling bin*: Every 2 weeks on Tuesday. Next: Tue" in bins and "[Looks right] [Something's off]" in bins
     u = me(db)
     assert u.status == UserStatus.pending and u.property.uprn == "10000002"
@@ -56,7 +56,8 @@ def test_full_sign_up_in_whatsapp(client, db):
             and "offers from" not in consent)
     assert "[Start reminders] [No feature updates]" in last_sent(db)
     welcome = say(client, "su:go:yes")
-    assert welcome.startswith("Binny here! Found you at 12 Elm Road")
+    # They've just said yes to their bins: the welcome goes straight to what's next
+    assert welcome.startswith("Next up: ") and "Found you" not in welcome and "had a word" not in welcome
     assert "I'll give you a nudge at 6pm the evening before." in welcome
     u = me(db)
     assert u.status == UserStatus.active and u.reminder_time == "18:00"
@@ -73,7 +74,7 @@ def test_no_feature_updates_still_starts_reminders_without_marketing(client, db)
     to_bins(client, db)
     say(client, "su:bins:ok")
     say(client, "7pm")  # typed instead of tapped
-    assert say(client, "su:go:nomkt").startswith("Binny here!")
+    assert say(client, "su:go:nomkt").startswith("Next up: ")
     u = me(db)
     assert u.status == UserStatus.active and u.reminder_time == "19:00"
     assert u.consent_at and u.marketing_consent_at is None
@@ -192,3 +193,18 @@ def test_webhook_turns_reactions_into_react_text():
     from app.api.webhooks import message_text
     assert message_text({"type": "reaction", "reaction": {"emoji": "👍", "message_id": "x"}}) == "react:👍"
     assert message_text({"type": "reaction", "reaction": {"message_id": "x"}}) is None
+
+
+def test_days_a_neighbour_typed_in_are_never_put_down_to_the_council():
+    from types import SimpleNamespace as N
+
+    from app.services.wa_signup import _days_from
+
+    def head(source, bin_type_id=None):
+        return _days_from(N(lookup_source=source, bin_settings=[N(bin_type_id=bin_type_id)],
+                            property=N(council=N(name="Wiltshire"))))
+    assert head("neighbours") == "Here's your bin collection schedule, from somebody else on your postcode:"
+    assert head("map") == head("saved") == "Here's your bin collection schedule:"
+    # A neighbour's round that the council itself gave us is still the council's word
+    assert head("neighbours", "bt1") == ("I've checked in with Wiltshire Council. "
+                                         "Here's your bin collection schedule:")

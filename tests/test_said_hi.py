@@ -67,7 +67,7 @@ def test_half_way_through_joining_in_the_chat_it_skips_to_the_terms(client, db, 
     u = db.scalar(select(User))
     assert u.wa_step == "bins" and u.consent_at is None
     assert "agree to our terms" in _say(client, ME, hi_text())
-    assert _say(client, ME, "su:go:yes").startswith("Binny here!")
+    assert _say(client, ME, "su:go:yes").startswith("Next up: ")
 
 
 def test_from_a_number_nobody_typed_it_asks_which_sign_up_is_theirs(client, db, live, monkeypatch):  # noqa: F811

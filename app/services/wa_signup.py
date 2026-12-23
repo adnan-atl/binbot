@@ -25,7 +25,15 @@ from app.models import ChangeLog, ReminderMode, User, UserStatus, now
 from app.providers.messaging import send_reply
 from app.services import analytics, geo, own_days, signup
 from app.services.normalize import bin_emoji, bin_name
-from app.services.reminders import DAY_BEFORE_TIMES, Reply, _clock, is_hi, parse_time, send_welcome
+from app.services.reminders import (
+    DAY_BEFORE_TIMES,
+    Reply,
+    _clock,
+    council_name,
+    is_hi,
+    parse_time,
+    send_welcome,
+)
 
 log = logging.getLogger(__name__)
 
@@ -365,7 +373,7 @@ def _on_house(db: Session, user: User, t: str) -> Reply | None:
 def _check(db: Session, user: User, address: dict) -> Reply | None:
     if not allow("wa-check", user.phone_e164 or user.id, 4, 3600):
         return Reply(TOO_MANY.format(site=_site()))
-    _save(user, address=address)
+    _save(user, address=address, seen_days=False)
     user.wa_step = "checking"
     send_reply(db, user.phone_e164, "On it, checking…", kind="reply")
     db.commit()
@@ -408,7 +416,9 @@ def _run_check(user_id: str) -> None:
             _send(db, user.phone_e164, Reply(NO_CALENDAR.format(council=council, site=_site())))
             return
         user.wa_step = "bins"
-        _send(db, user.phone_e164, _bins_reply(_short(a.get("line", "")), bins, source=res.source))
+        _save(user, seen_days=True)  # the welcome needn't say it all again (_switch_on)
+        db.refresh(user, ["bin_settings"])  # the lookup has only just added them
+        _send(db, user.phone_e164, _bins_reply(_days_from(user), bins, source=res.source))
         if res and res.prop:
             signup.confirm_round(res.prop.id)  # already off the webhook's clock
     except Exception:
@@ -437,7 +447,17 @@ def _daily_words(days: list[str]) -> str:
     return "Collected most days"
 
 
-def _bins_reply(where: str, bins, source: str = "") -> Reply:
+def _days_from(user: User) -> str:
+    """The line above their bins. It only says we checked with the council when the council gave us them."""
+    if any(b.bin_type_id for b in user.bin_settings):
+        council = council_name(user)
+        return (f"I've checked in with {council}. " if council else "") + "Here's your bin collection schedule:"
+    if user.lookup_source == "neighbours":
+        return "Here's your bin collection schedule, from somebody else on your postcode:"
+    return "Here's your bin collection schedule:"  # the council's map or saved days: _bins_reply says so below
+
+
+def _bins_reply(head: str, bins, source: str = "") -> Reply:
     from datetime import date
 
     lines = []
@@ -456,7 +476,6 @@ def _bins_reply(where: str, bins, source: str = "") -> Reply:
         lines.append(f"{name}: {when}" + (f". Next: {nxt}" if nxt else ""))
     from_elsewhere = {"map": "This is from your council's map, as its bin checker is down.",
                       "saved": "Your council's bin checker isn't answering, so this is what it told me about your street earlier."}
-    head = f"Here's your bin calendar for {where}:" if where else "Here's your bin calendar:"
     return Reply(f"{head}\n\n" + "\n".join(lines)
                  + (f"\n\n{from_elsewhere[source]} {own_days.SHARED_BINS}" if source in from_elsewhere else "")
                  + "\n\nLooks right?",
@@ -543,6 +562,7 @@ def _on_bins(db: Session, user: User, t: str) -> Reply | str:
         if user.lookup_source in ("map", "saved"):  # nothing of the council's to correct: they tell us instead
             user.bin_settings.clear()
             user.lookup_source, user.wa_step = "manual", "own"
+            _save(user, seen_days=False)
             return own_days.tap(db, user, "kinds")
         return Reply("No problem. If I've got the wrong home, change the address. If the days "
                      "are off, carry on and tap Wrong collection day in Settings later: we'll "
@@ -589,8 +609,9 @@ def _switch_on(db: Session, user: User) -> str:
     if holder is not None:  # can't happen (numbers are unique), but never two on one number
         holder.phone_e164 = None
     via = "website, finished in WhatsApp" if user.wa_step == "web" else "WhatsApp"
+    seen_days = bool(_data(user).get("seen_days") and user.bin_settings)
     user.wa_step, user.wa_data = None, None
     signup.activate(db, user)
-    text = send_welcome(db, user.phone_e164, user, via=via)  # its separate messages go out here
+    text = send_welcome(db, user.phone_e164, user, via=via, seen_days=seen_days)  # its separate messages go out here
     db.commit()
     return text
