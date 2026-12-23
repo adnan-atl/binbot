@@ -331,6 +331,45 @@ def resident_dates(db: Session, prop: Property | None, s: UserBinSetting, today:
     return dates
 
 
+def usual_for(gss: str | None, category: str, d: date) -> set[date]:
+    """The usual days a council's date can stand for: itself, and any its Christmas page moves there.
+    Tue 19 Jan in Windsor is a Monday round, a day late. Garden waste often goes with the rest once it's
+    back, whatever the page says about its pause, so both are possible."""
+    found = {d}
+    for kind in {category, BinCategory.general.value}:
+        found |= {date.fromisoformat(u) for u, to in council_moves(gss, kind).items() if to == d.isoformat()}
+    return found
+
+
+def week_of(gss: str | None, category: str, dates, days=(), today: date | None = None) -> date | None:
+    """The Monday of a week this bin goes out in, read off the council's own dates: which week a
+    fortnightly bin is on. days: what the resident calls its day. None when the dates don't say, and
+    then it isn't for us to guess. 23 Dec 2026, Windsor: the council's only garden date was four weeks
+    off, further than the site offers, so nobody was asked and we made it the wrong week."""
+    today = today or date.today()
+    stands_for = {d: usual_for(gss, category, d) for d in dates}
+    usual = {_DAY_NUM[d] for d in days if d in _DAY_NUM} or usual_days([u for us in stands_for.values() for u in us])
+    for d in [*sorted(d for d in stands_for if d >= today), *sorted((d for d in stands_for if d < today), reverse=True)]:
+        us = {u for u in stands_for[d] if u.weekday() in usual} or stands_for[d]
+        mondays = {u - timedelta(days=u.weekday()) for u in us}
+        if len(mondays) == 1:
+            return mondays.pop()
+    return None
+
+
+def bin_week(db: Session, prop: Property | None, bin_type_id: str | None, category: str, days=(),
+             today: date | None = None) -> str | None:
+    """week_of for a council bin of this home, as the "anchor" of a resident's rule."""
+    if prop is None or not bin_type_id:
+        return None
+    today = today or date.today()
+    dates = db.scalars(select(CollectionEvent.date).where(
+        CollectionEvent.round_key == prop.round_key, CollectionEvent.bin_type_id == bin_type_id,
+        CollectionEvent.date >= today - timedelta(days=70))).all()
+    monday = week_of(prop.council.gss_code if prop.council else None, category, dates, days, today)
+    return monday.isoformat() if monday else None
+
+
 def follows_council_days(db: Session, round_key: str, bin_type_id: str, rule: dict,
                          today: date | None = None) -> bool:
     """Did the resident keep the council's day for this bin and only say how often it goes out?
@@ -338,9 +377,13 @@ def follows_council_days(db: Session, round_key: str, bin_type_id: str, rule: di
     picked a different day has told us the council is wrong for their home: their day stands."""
     today = today or date.today()
     mine = {_DAY_NUM[d] for d in rule.get("days", []) if d in _DAY_NUM}
-    council = usual_days(db.scalars(select(CollectionEvent.date).where(
+    dates = db.scalars(select(CollectionEvent.date).where(
         CollectionEvent.round_key == round_key, CollectionEvent.bin_type_id == bin_type_id,
-        CollectionEvent.date >= today - timedelta(days=70))).all())
+        CollectionEvent.date >= today - timedelta(days=70))).all()
+    bt = db.get(BinType, bin_type_id)
+    if bt is not None and bt.council is not None:  # a day moved over Christmas isn't the bin's own day
+        dates = [u for d in dates for u in usual_for(bt.council.gss_code, bt.category.value, d)]
+    council = usual_days(dates)
     return bool(mine) and bool(council) and mine <= council
 
 
