@@ -188,6 +188,14 @@ def test_a_card_still_waiting_for_a_tick_goes_by_itself_and_cant_go_twice(client
     assert len(_sent(db, "xmas_list")) == 2
 
 
+def test_a_page_nobody_has_read_waits_even_if_that_councils_calendar_is_usually_right(client, db, slack, xmas, monkeypatch):
+    """Southampton, 22 Dec 2026: its calendar shows its changes, and nobody had read its page."""
+    monkeypatch.setattr(X, "SHOWS_CHRISTMAS", {GSS})
+    _calendar(monkeypatch), _page(monkeypatch, None)
+    _on(client), _due(db)
+    assert _row(db).diff["list"] == "held" and _sent(db, "xmas_list") == []
+
+
 # ---- a relative's road -------------------------------------------------------------------------
 
 def _green(page):
@@ -219,7 +227,8 @@ def test_a_relatives_road_that_cant_go_waits_two_hours_before_anyone_is_asked(cl
     X.release(db, NOON + timedelta(minutes=30))
     assert len(slack.posts) == asked and [j.scope_id for j in jobs.open_jobs(db)] == [f"page:{GSS}"]
     X.release(db, NOON + timedelta(hours=2, minutes=5))
-    assert slack.posts[-1]["text"].startswith("*Not confirmed: bins for Mill Lane, E8 ") and jobs.open_jobs(db) == []
+    assert slack.posts[-1]["text"].startswith("*Not confirmed: bins for Mill Lane, E8 ")
+    assert not any("relative" in w for j in jobs.open_jobs(db) for w in j.diff["who"])
 
 
 # ---- putting a calendar right ------------------------------------------------------------------
