@@ -731,7 +731,7 @@ def welcome_parts(db: Session, user: User) -> list[str]:
         # days later (signup.chase_calendars sends calendar_ready_text when they arrive).
         who = council or "Your council"
         return [hello, f"{who}'s website isn't answering right now, so I don't have your bin "
-                       f"days yet. I'll keep trying and send them here the moment I do."]
+                       f"days yet. I'll keep trying. Once I have them, you'll hear from me the evening before each collection."]
     if council:
         hello += (f"\n\nI've had a word with my friends at {council} and got your bin rounds "
                   f"all worked out.")
