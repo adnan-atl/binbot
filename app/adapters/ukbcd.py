@@ -145,6 +145,15 @@ def _browser_slots() -> threading.BoundedSemaphore:
     return _SLOTS
 
 
+def in_capitals(lookup: LookupInput) -> LookupInput:
+    """The house and its address the way Royal Mail writes them, in capitals: that's how councils'
+    own address lists have them, and many scrapers look for the house in the list letter for letter.
+    Ordnance Survey sent capitals; Ideal Postcodes sends "Rose Cottage", and on its first morning
+    (23 Dec 2026) Guildford, working fine, couldn't find a home it had in its list."""
+    return dataclasses.replace(lookup, house_number=lookup.house_number and lookup.house_number.upper(),
+                               address_line=lookup.address_line and lookup.address_line.upper())
+
+
 class UKBCDAdapter:
     def __init__(self, spec: AdapterSpec):
         self.spec = spec
@@ -159,6 +168,7 @@ class UKBCDAdapter:
     def fetch(self, lookup: LookupInput, validate: bool = True) -> list[RawCollection]:
         if validate:
             self.validate(lookup)
+        lookup = in_capitals(lookup)
         if get_settings().scraper_url:  # production: run it in the locked-down scraper container
             from app.scraper.client import remote_fetch
 
