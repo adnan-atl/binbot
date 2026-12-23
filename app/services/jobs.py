@@ -361,13 +361,17 @@ def check_everyone(db: Session, today: date | None = None) -> dict:
     for u in db.scalars(select(User).where(User.status == UserStatus.active, User.phone_e164.is_not(None))):
         if u.property is None or u.property.council is None:
             continue
-        v = C.check_user(db, u, today, read, xmas_lists.shows_its_moves(db, u.property.council))
+        shows = xmas_lists.shows_its_moves(db, u.property.council)
+        v = C.check_user(db, u, today, read, shows)
         states[v.state] = states.get(v.state, 0) + 1
         if v.state != C.DIFFERS or C.not_the_councils(db, None, today, u):
             continue
         c = u.property.council
-        job = found.setdefault(f"dates:{c.gss_code}", {"title": f"{c.name}: its calendar and its Christmas page disagree",
-                                                       "lines": [], "who": [], "needs": "claude"})
+        key, title = f"dates:{c.gss_code}", f"{c.name}: its calendar and its Christmas page disagree"
+        theirs = C.check(C.only_the_councils(db, u, C.bins_of(db, u)), c.gss_code, today, read, shows)
+        if theirs.sure:
+            key, title = f"{key}:ours", f"{c.name}: dates we worked out ourselves don't fit its Christmas page"
+        job = found.setdefault(key, {"title": title, "lines": [], "who": [], "needs": "claude"})
         job["lines"] = list(dict.fromkeys([*job["lines"], *v.why]))[:6]
         job["who"].append(who(u))
     sync(db, "dates", found)

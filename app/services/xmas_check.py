@@ -307,6 +307,19 @@ def check_user(db: Session, user: User, today: date, read: dict | None = None, s
     return check(bins_of(db, user), council.gss_code if council else None, today, read, shows)
 
 
+def only_the_councils(db: Session, user: User, bins: list[Bin]) -> list[Bin]:
+    """These bins without the dates we carried on ourselves. When what's left agrees with the page, it's
+    our sums that are out and not the council (Cotswold, 23 Dec 2026: the board said its calendar and
+    its page disagreed, and two reminders that were right were nearly taken back)."""
+    ours = set(db.execute(
+        select(UserBinSetting.label, CollectionEvent.date)
+        .join(CollectionEvent, CollectionEvent.bin_type_id == UserBinSetting.bin_type_id)
+        .join(Snapshot, Snapshot.id == CollectionEvent.snapshot_id)
+        .where(UserBinSetting.user_id == user.id, CollectionEvent.round_key == user.property.round_key,
+               Snapshot.source == "projected")).tuples())
+    return [Bin(b.label, b.category, {d for d in b.dates if (b.label, d) not in ours}) for b in bins] if ours else bins
+
+
 def not_the_councils(db: Session, round_key: str | None, today: date, user: User | None = None) -> str:
     """Why these dates aren't the council's own word, so agreeing with its page proves nothing:
     the resident told us the day, or we carried the round on ourselves. Empty when they are."""

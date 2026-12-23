@@ -23,8 +23,11 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   says "so far". If the dates don't agree, or no day has every bin in it, it's held, and goes if that
   changes within the hour. An hour after somebody joined, neither the list nor the family question goes any
   more, whatever changes: nobody who missed them gets them later (Adnan, 23 December 2026).
-- **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves
-  are worked out again when the page says otherwise. A council's own dates are only ever changed
+- **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves,
+  while a council is down or hasn't said the next one yet, are worked out again when the page says
+  otherwise. Over Christmas we only do that where the page gives the new days. Everywhere else we ask the
+  council again every six hours, and a home with nothing left goes on the board (`quiet`): nobody is sent
+  a guess (`schedule.project_round`). A council's own dates are only ever changed
   where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas
   Day that its page moves (`app/services/put_right.py`).
 - **Testers' invites.** A number in `KEEP_INVITES_PHONES` on the server gets its invite link and everyone
@@ -81,7 +84,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `reply` | a resident wrote something Binjamin can't answer | write the answer in their thread: skill `resident-reply` |
 | `page` | someone joined from a council whose Christmas page nobody has read, so nobody joining there gets a list | read it: skill `council-page` |
 | `list` | nobody joining there gets a list: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
-| `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
+| `dates` | a council's calendar and its own page disagree about a home, or dates we worked out ourselves don't fit the page. The title says which | find out which is right: skill `council-page` |
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
 | `lookup` | a council's lookup is failing, for people joining or in the nightly check, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
 | `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |

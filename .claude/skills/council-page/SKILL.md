@@ -58,6 +58,15 @@ One of the two is wrong. Work out which, in this order:
    says its dates "take account of Christmas collection changes", and on 23 Dec they didn't.
 3. Is it one home? Their round may really be different. Leave it, and say so.
 
+"Dates we worked out ourselves don't fit" is different: the council isn't wrong, our sums are. Look at
+`schedule.counts_from`.
+
+A `dates` job says that two things disagree, not that anybody has been told a wrong day. Before you say a
+reminder was wrong, find out which round the home is on: what does the lookup give the other homes in that
+council, on that day and the days either side? On 23 Dec two Cotswold homes were reminded about Thu 24 Dec,
+the page moves Thursday to the Wednesday, and we nearly told them they'd missed it. They're Friday's homes,
+brought forward to the Thursday, and both reminders were right.
+
 ## When it isn't clear
 
 A job that's open because the council has only published one date, or its page leaves a day open,
