@@ -17,6 +17,9 @@ Look at the error in the job (the board's thread, or `ops council <name>`) and a
 | a browser timeout after 90s | the page changed, or the library waits for something that never comes | write our own, over plain HTTP |
 | "no collections" for one address | a flat, a shop, or a new home | not a broken lookup. Leave it |
 | a parse error | the page's wording changed | mend the parsing, with the new page as the test |
+| "its dates have all passed" | the library works the dates out from a list that has run out, or reads a page the council has left | write our own from the page the council uses now |
+| "no adapter for council" | nobody has built one, so people there can only type their bins in | write our own, starting with the council that has the most people waiting |
+| "adapter needs uprn" | we had no exact address to ask with: the address search was down, or hadn't that street | not the council's lookup. `docs/running-it.md`, "Address search" |
 
 ## Mending it
 

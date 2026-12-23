@@ -1,16 +1,17 @@
 """District checker: one real address in every postcode district of every council we cover,
 looked up the way a sign-up would, to find areas that fail before a resident does.
 
-    docker exec -d binny-api-1 python -m app.tools.district_sweep    # ~1.5-2 hours, background
-    (the address list is throttled to ~1 a second so real sign-ups keep theirs: ~70 min minimum)
+    docker exec -d binny-api-1 python -m app.tools.district_sweep --pay 100    # 100 districts, about £4
+    (every district costs an address lookup, about 4p, and there are about 3,000: only with Adnan's yes.
+    The address list is throttled to ~1 a second so real sign-ups keep theirs)
     docker exec binny-api-1 cat /tmp/district_sweep.progress          # how far it's got
     docker exec binny-api-1 cat /tmp/district_sweep.txt               # the summary when done
 
 1. Finds every postcode district (GL8, SW1A...) by asking postcodes.io which ones exist, and a
    random postcode in each, sampled a few times so a district split between councils is
    tested in each of them. Cached in /tmp/district_targets.json, so a rerun skips this.
-2. For each (district, council): the free address list for that postcode (never the paid
-   fallback), a home with a UPRN, then the council's scrapers in order, through the scraper
+2. For each (district, council): the address list for that postcode, a home with a UPRN, then
+   the council's scrapers in order, through the scraper
    container, exactly like a sign-up. Nothing is written to the database.
 3. Writes /tmp/district_sweep.csv (one row per district) and /tmp/district_sweep.txt, and posts
    the summary to SLACK_ALERTS_CHANNEL.
@@ -111,8 +112,8 @@ def find_targets() -> list[dict]:
 
 
 def _addresses(pc: str) -> list:
-    """The free address list, throttled, waiting out the service's rate limit (429) rather
-    than recording a false 'no address list'."""
+    """The address list, throttled, waiting out the service's rate limit (429) rather than
+    recording a false 'no address list'."""
     s = get_settings()
     for attempt in range(4):
         with _address_lock:
@@ -121,8 +122,7 @@ def _addresses(pc: str) -> list:
                 time.sleep(wait)
             _last_address[0] = time.monotonic()
         errors: list[str] = []
-        hits = geo._fetch_addresses(s, geo.normalise_postcode(pc), paid_ok=False,
-                                    errors=errors, alert=False)
+        hits = geo._fetch_addresses(s, geo.normalise_postcode(pc), errors=errors, alert=False)
         if hits or not any("429" in e for e in errors):
             if errors and not hits:
                 raise RuntimeError(errors[-1])
@@ -257,4 +257,8 @@ def main(limit: int | None = None) -> None:
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else None)
+    if "--pay" not in sys.argv:
+        sys.exit("Every district costs an address lookup, about 4p, and there are about 3,000 of them. "
+                 "With Adnan's yes: --pay, and how many to check.")
+    how_many = [int(a) for a in sys.argv[1:] if a.isdigit()]
+    main(how_many[0] if how_many else None)

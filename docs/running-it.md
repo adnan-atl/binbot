@@ -42,8 +42,8 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `list` | a list is waiting: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
 | `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
-| `lookup` | a council's lookup is failing for people joining | skill `mend-a-lookup` |
-| `addresses` | the address search is failing, so people joining type their house number instead | the job says why. If Ordnance Survey is turning us away, it's Adnan's account with them. It comes off by itself |
+| `lookup` | a council's lookup is failing for people joining, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
+| `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
 | `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
 | `backup` | no good database backup lately (`app/services/backups.py`) | for Adnan: `docker logs binny-backup-1` says why. Older good backups are kept until it works again |
@@ -92,6 +92,23 @@ because this repository is public.
 
 **What still needs the server**: trying a new lookup before it's live. Say so in its pull request, and leave
 the last check for when somebody is signed in.
+
+## Address search
+
+People joining type a postcode and pick their home from a list. Two in three councils can't be looked up
+without the exact address behind it, so when the search is down most people joining get no bin days.
+
+- It comes from **Ideal Postcodes**, about 4p a postcode (packs from £9 for 200, plus VAT). Not Ordnance
+  Survey: their free trial can't be used in a live service, and full access takes 1 to 2 weeks and a
+  credit check.
+- It's only paid for when somebody needs it: joining, still without their days, or with their days in
+  dispute. Routine checks never pay (`app/services/geo.py`).
+- **"Key balance depleted"** on the board: Adnan buys another pack at account.ideal-postcodes.co.uk.
+  Nothing changes on the server. Anyone who typed their house number meanwhile is matched to their exact
+  address, and gets their days, within about half an hour.
+- **A new key**: Adnan puts `ADDRESS_PROVIDER=ideal_postcodes`, `ADDRESS_FALLBACK=none` and
+  `IDEAL_POSTCODES_API_KEY` in `deploy/.env.production` on the server, then
+  `docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`.
 
 ## Turning things off
 
