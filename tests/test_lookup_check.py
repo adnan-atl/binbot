@@ -5,6 +5,7 @@ import pytest
 
 from app.adapters.base import AdapterError, NoCollectionsForAddress, RawCollection
 from app.adapters.registry import CUSTOM, AdapterSpec, load_specs
+from app.models import User
 from app.services import geo, jobs, lookup_check, schedule
 
 FINE, BROKEN, DOWN, NOTHING = "E07000001", "E07000002", "E07000003", "E07000004"
@@ -93,3 +94,39 @@ def test_nearly_every_council_has_an_address_to_try_and_none_costs_a_search(monk
     homes = {g: lookup_check.sample(g, s.module, s.sample_id) for g, s in specs.items()}
     assert sum(h is None for h in homes.values()) <= 3
     assert all(h.address_line for h in homes.values() if h)
+
+
+def test_it_waits_while_a_person_is_about(db, councils, monkeypatch):
+    _, asked = councils
+    person = User(referral_code="nightowl", last_active_at=datetime.now(timezone.utc))
+    db.add(person)
+    db.commit()
+    waits = []
+
+    def wait(seconds):
+        assert not asked  # nobody's council is asked while they're here
+        waits.append(seconds)
+        if len(waits) == 2:
+            person.last_active_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+            db.commit()
+
+    monkeypatch.setattr(lookup_check.time, "sleep", wait)
+    assert lookup_check.run(db, NIGHT)["ok"] == 1
+    assert len(waits) == 2
+
+
+def test_councils_it_ran_out_of_time_for_are_first_the_next_night(db, councils, monkeypatch):
+    said, asked = councils
+    said.update(dict.fromkeys(said))
+    jobs.raise_job(db, jobs.GRANICUS, "A supplier is down")  # not asked about all of them: it stays
+    clock = iter(range(100))
+    monkeypatch.setattr(lookup_check.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(lookup_check, "LONGEST", timedelta(seconds=5))  # two looks at the clock a council
+    assert lookup_check.run(db, NIGHT)["ok"] == 2
+    assert asked == [FINE, BROKEN]
+    assert jobs.GRANICUS in _jobs(db)
+    asked.clear()
+    monkeypatch.setattr(lookup_check, "LONGEST", timedelta(hours=2))
+    lookup_check.run(db, NIGHT + timedelta(days=1))
+    assert asked == [DOWN, NOTHING, FINE, BROKEN]
+    assert jobs.GRANICUS not in _jobs(db)

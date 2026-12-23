@@ -3,12 +3,15 @@ Every night: does each council's lookup still work? (Shropshire moved its bin da
 December 2026, and we found out from a resident who asked for a relative's bins, twice.)
 
 Each council is asked once, for a home we know there or an address its scraper comes with, and what fails is
-asked again at the end. One that's broken is a job on the board (services/jobs.py) before anybody meets it.
+asked again at the end. One at a time, and only while nobody is using Binjamin: people joining share the
+same scraper and its three browsers, and they come first. One that's broken is a job on the board
+(services/jobs.py) before anybody meets it.
 Nothing here pays for an address search, reaches a resident or changes a date.
 """
 import logging
 import re
-from concurrent.futures import ThreadPoolExecutor
+import time
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -24,7 +27,11 @@ from app.services import jobs
 log = logging.getLogger(__name__)
 
 CHECKED = "lookup_check"  # ChangeLog kind, a row a council: when it last answered, and since when it hasn't
-AT_ONCE = 2  # residents may be joining: leave them most of the scraper
+# Somebody here in the last few minutes may be about to ask for their own bins: wait until they've gone
+JUST_HERE = timedelta(minutes=3)
+LOOK_AGAIN = 20  # seconds
+# Then it's morning, and people are up. Councils it didn't get to are first the next night
+LONGEST = timedelta(hours=2)
 # A site that's down for a night is having a night off. Two in a row is a job.
 A_NIGHT = timedelta(hours=20)
 UNTESTED = "lookup:untested"
@@ -94,18 +101,39 @@ def about_the_address(e: Exception) -> bool:
     return isinstance(e, (NoCollectionsForAddress, MissingInput)) or "'s list for this postcode" in str(e)
 
 
+def _somebody_here(db: Session) -> bool:
+    here = db.scalar(select(User.id).where(User.last_active_at > datetime.now(timezone.utc) - JUST_HERE).limit(1))
+    db.commit()  # nothing held open while the councils take their time
+    return here is not None
+
+
+def _while_quiet(db: Session, councils: list[str], until: float) -> Iterator[str]:
+    """One council after another, waiting whenever a person is about, until the time's up."""
+    for i, gss in enumerate(councils):
+        while time.monotonic() < until and _somebody_here(db):
+            time.sleep(LOOK_AGAIN)
+        if time.monotonic() >= until:
+            log.warning("out of time with %d councils to go: they're first tomorrow", len(councils) - i)
+            return
+        yield gss
+
+
 def run(db: Session, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     homes = _addresses(db)
     councils = {g: SimpleNamespace(gss_code=g, name=s.name, adapter=s.module)
                 for g, s in {**CUSTOM, **load_specs()}.items() if g not in BLOCKED}
-    db.commit()  # nothing held open while the councils take their time
-    with ThreadPoolExecutor(AT_ONCE) as ex:
-        said = dict(zip(councils, ex.map(lambda c: _ask(c, homes.get(c.gss_code, [])), councils.values()), strict=True))
-    for gss in [g for g, e in said.items() if e is not None and homes.get(g)]:
+    before = {r.scope_id: r for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == CHECKED))}
+    longest_ago = sorted(councils, key=lambda g: before[g].diff.get("asked", "") if g in before else "")
+    until = time.monotonic() + LONGEST.total_seconds()
+    said, again = {}, []
+    for gss in _while_quiet(db, longest_ago, until):
+        said[gss] = _ask(councils[gss], homes.get(gss, []))
+        if said[gss] is not None and homes.get(gss):
+            again.append(gss)
+    for gss in _while_quiet(db, again, until):
         said[gss] = _ask(councils[gss], homes[gss])
 
-    before = {r.scope_id: r for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == CHECKED))}
     out, untested, offline = {"ok": 0, "broken": 0, "down": 0}, [], False
     for gss, error in said.items():
         row = before.get(gss)
@@ -114,12 +142,12 @@ def run(db: Session, now: datetime | None = None) -> dict:
             db.add(row)
         was = row.diff
         if error is None:
-            row.diff = {"ok": now.isoformat()}
+            row.diff = {"ok": now.isoformat(), "asked": now.isoformat()}
             out["ok"] += 1
             _answered(db, gss, now)
             continue
         since = was.get("since") or now.isoformat()
-        row.diff = {**was, "since": since}
+        row.diff = {**was, "since": since, "asked": now.isoformat()}
         if about_the_address(error) and not was.get("ok"):
             untested.append(councils[gss].name)
             continue
@@ -131,9 +159,10 @@ def run(db: Session, now: datetime | None = None) -> dict:
         out["broken"] += 1
         jobs.lookup_failed(db, councils[gss], "", str(error), supplier=supplier)
     db.commit()
-    if not offline:
-        jobs.settle(db, jobs.GRANICUS, "its councils are answering again")
-    _say_untested(db, untested)
+    if len(said) == len(councils):  # a night cut short can't say that something's over
+        if not offline:
+            jobs.settle(db, jobs.GRANICUS, "its councils are answering again")
+        _say_untested(db, untested)
     return {**out, "untested": len(untested)}
 
 
