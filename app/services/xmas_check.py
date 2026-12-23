@@ -229,9 +229,12 @@ def _one(b: Bin, page: "holidays.Page", said: list[dict] | None, today: date, ot
     if said is None:
         soon = any(today < d <= LAST_DAY for d in b.dates)
         return (UNSURE, f"{b.label}: the page doesn't say what happens to garden waste.") if soon else (OK, "")
-    if page.calendar and not any(said):
+    if page.calendar and not any(to for m in said for to in m.values()):
         # "Check your calendar, it has the changes in": then what it says is the page's word, unless
-        # it still has the bin on a day the page says is moving
+        # it still has the bin on a day the page says is moving, or in a break (Wiltshire's garden waste)
+        off = sorted(d for d in b.dates if today < d <= LAST_DAY and d in said[0])
+        if off:
+            return DIFFERS, f"{b.label} is down for {_say(off[0])}. The page has no collection that day."
         moving = page.left_open(b.category, holidays.goes_often(b.dates))
         usual = {d.weekday() for d in b.dates if SINCE <= d < moving[0]} if moving else set()
         for d in moving:

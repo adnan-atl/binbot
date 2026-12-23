@@ -79,10 +79,13 @@ def _apply_spec(c: Council, spec) -> None:
 # Dec 2026) is the same bin on a moved day, not a new bin: residents only follow the plain one.
 _HOLIDAY_NOTE = re.compile(r"\s*[\(\[][^\)\]]*\b(christmas|new year|festive|bank holiday|easter)\b[^\)\]]*[\)\]]\s*$",
                            re.IGNORECASE)
+# South Oxfordshire's note was read as part of the name (Dec 2026: "Food bin no garden waste collection due
+# to christmas"). Whoever has a bin by that name keeps it, under its own (get_or_create_bin_type).
+_NO_GARDEN = re.compile(r"\s+no garden waste collection due to christmas$", re.IGNORECASE)
 
 
 def plain_label(label: str) -> str:
-    return _HOLIDAY_NOTE.sub("", label).strip() or label
+    return _NO_GARDEN.sub("", _HOLIDAY_NOTE.sub("", label)).strip() or label
 
 
 def get_or_create_bin_type(db: Session, council: Council, label: str) -> BinType:
@@ -91,6 +94,13 @@ def get_or_create_bin_type(db: Session, council: Council, label: str) -> BinType
         select(BinType).where(BinType.council_id == council.id, BinType.council_label == label)
     )
     cat = categorise(label, council.gss_code)
+    if bt is None and (bt := next((b for b in db.scalars(select(BinType).where(
+            BinType.council_id == council.id, BinType.council_label.istartswith(f"{label} no garden", autoescape=True)))
+            if plain_label(b.council_label) == label), None)):
+        for st in db.scalars(select(UserBinSetting).where(
+                UserBinSetting.bin_type_id == bt.id, UserBinSetting.label == bt.council_label)):
+            st.label = label
+        bt.council_label, bt.colour = label, colour_of(label)
     if bt:
         learned = bt.category == BinCategory.other and cat != BinCategory.other
         # The council's own meaning for a colour beats our earlier guess from the label

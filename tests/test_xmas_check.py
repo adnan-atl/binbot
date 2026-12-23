@@ -239,3 +239,15 @@ def test_a_bins_only_date_can_be_one_the_page_moves_something_to():
     v = C.check([C.Bin("Food", "food", {_d("1223")}), C.Bin("Rubbish", "general", {_d("1230")}),
                  C.Bin("Recycling", "recycling", {_d("1231")})], "E06000043", date(2026, 12, 23))
     assert v.state == C.SO_FAR and v.until == _d("1230")
+
+
+def test_a_calendar_with_the_changes_in_and_a_break():
+    # Wiltshire: garden waste stops from Christmas Day to 6 Jan, and its calendar has every other change in
+    def garden(*days):
+        b = C.Bin("Garden", "garden", {date.fromisoformat(d) for d in days})
+        return C.check([b], "E06000054", date(2026, 12, 23)).state
+
+    assert garden("2027-01-09", "2027-01-22") == "ok"  # Friday's, a day late
+    assert garden("2026-12-21", "2027-01-18") == "ok"
+    assert garden("2026-12-25", "2027-01-08", "2027-01-22") == "differs"
+    assert garden("2026-12-30", "2027-01-13") == "differs"

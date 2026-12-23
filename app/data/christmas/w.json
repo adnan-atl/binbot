@@ -206,10 +206,10 @@
 {
   "code": "E06000054",
   "council": "Wiltshire",
-  "checked": "2026-12-22, wiltshire.gov.uk",
+  "checked": "2026-12-23, wiltshire.gov.uk",
   "calendar": true,
   "categories": {
-    "garden": {}
+    "garden": {"paused": ["2026-12-25", "2027-01-06"]}
   }
 },
 {
