@@ -18,9 +18,10 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 ## What the server does alone
 
 - **Street lists.** Five minutes after someone joins, then the family question. A list goes when every
-  date in it agrees with the council's own Christmas page (`app/services/xmas_check.py`). If it
-  doesn't, it's held and goes the moment it does; an hour before WhatsApp closes, the family question
-  goes without it.
+  date in it agrees with the council's own Christmas page (`app/services/xmas_check.py`). Where a council
+  gives only each bin's next date, it stops before the first day a weekly bin could be missing from, and
+  says "so far". If the dates don't agree, or no day has every bin in it, it's held and goes the moment
+  that changes; an hour before WhatsApp closes, the family question goes without it.
 - **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves
   are worked out again when the page says otherwise. A council's own dates are only ever changed
   where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas

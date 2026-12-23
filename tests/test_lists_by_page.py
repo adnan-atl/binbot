@@ -4,10 +4,10 @@ moment it does agree."""
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from app.models import ChangeLog, Outbox, User
-from app.services import holidays, jobs, put_right, xmas_check as C, xmas_lists as X
+from app.models import ChangeLog, CollectionEvent, Outbox, User
+from app.services import holidays, jobs, put_right, schedule, xmas_check as C, xmas_lists as X
 from app.services.demo import demo_postcode
 from tests.test_inbox import _on, react, say, slack  # noqa: F401
 from tests.test_xmas_lists import TODAY, _round, family, xmas  # noqa: F401
@@ -355,3 +355,25 @@ def test_what_we_read_while_running_never_changes_a_date(db):
     assert holidays.council_moves(GSS, "general") == {} and holidays.pages(GSS) == []
     assert holidays.pages(GSS, jobs.read_pages(db))[0].moves("general")[0][date(2026, 12, 25)] == date(2026, 12, 28)
     assert jobs.add_page(db, {**PAGE, "moves": {"2026-12-28": "2026-12-29"}}).endswith("what happens to Christmas Day's bins.")
+
+
+def test_a_relatives_road_short_of_a_weekly_bin_waits(client, db, slack, family, monkeypatch):
+    """23 Dec 2026: "Thu 31 Dec: Recycling bin" went to somebody's family in Cornwall. Food goes every week there,
+    and all its lookup gave was the next one, on Wed 23 Dec."""
+    monkeypatch.setattr(X, "_today", lambda: _d("1223"))
+    monkeypatch.setattr(X, "SHOWS_CHRISTMAS", {GSS})
+    _page(monkeypatch, {**PAGE, "moves": {"2026-12-25": "2026-12-28", "2026-12-30": "2026-12-31"}})
+    p = _round(db)
+    db.execute(delete(CollectionEvent).where(CollectionEvent.round_key == p.round_key))
+    for label, d in (("Food waste", "1223"), ("Blue bin", "1231")):
+        bt = schedule.get_or_create_bin_type(db, p.council, label)
+        db.add(CollectionEvent(round_key=p.round_key, bin_type_id=bt.id, date=_d(d)))
+    db.commit()
+    before = len(_sent(db, "xmas_list"))
+    say(client, "E8 4QA")
+    assert len(_sent(db, "xmas_list")) == before
+    db.add(CollectionEvent(round_key=p.round_key, date=_d("1231"), bin_type_id=schedule.get_or_create_bin_type(
+        db, p.council, "Food waste").id))
+    db.commit()  # the council's next one is out
+    X.release(db, NOON + timedelta(minutes=30))
+    assert "Thu 31 Dec: " in _sent(db, "xmas_list")[-1] and " and " in _sent(db, "xmas_list")[-1].split("31 Dec")[1].splitlines()[0]
