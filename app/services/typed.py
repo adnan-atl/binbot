@@ -37,7 +37,7 @@ from app.models import (
     UserBinSetting,
     UserStatus,
 )
-from app.services import holidays, jobs
+from app.services import holidays, jobs, own_days
 from app.services.schedule import (
     exact_home,
     follows_council_days,
@@ -233,6 +233,8 @@ def check(db: Session, today: date | None = None) -> dict:
             log.exception("typed: no calendar for %s", uid)
         got = look(db, user, today)
         stats[got.state] += 1
+        if got.state == AGREES and own_days.adopt(db, user, today):
+            db.commit()  # they told us while the council was down: its own calendar from here on
         if got.state == AGREES or was_checked(db, user):
             continue
         council = user.property.council

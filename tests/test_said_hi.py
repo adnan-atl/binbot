@@ -39,7 +39,7 @@ def test_a_council_that_didnt_answer_doesnt_stop_them_starting(client, db, live,
     monkeypatch.setattr(xmas_lists, "_today", lambda: today)
     uid = _joined(client, monkeypatch)
     reply = _say(client, ME, hi_text())
-    assert "website isn't answering right now" in reply and "postcode" not in reply
+    assert "I couldn't get your bin days from" in reply and "postcode" not in reply
     assert _user(db, uid).status == UserStatus.active and signup.waiting_for_calendar(db, db.get(User, uid))
     # The council's back: their days arrive by themselves
     soon = date.today() + timedelta(days=4)

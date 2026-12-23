@@ -75,6 +75,7 @@ report, which counts all of them as binjamin.uk. `app/tools/homepage_test.py` st
 |---|---|---|
 | `signup_started` | Website address step, or first message from a new number | `via` (website / whatsapp), website: `calendar`, `shared`, `calendar_error`, `bins`; WhatsApp: `invite` |
 | `reminders_switched_on` | The welcome goes out (sign-up finished) | `via`, `mode`, `time`, `bins`, `offers_ok` (can hear about Alfred) |
+| `bin_given_in_chat` | They told us a bin's day in WhatsApp | `category`, `frequency`, `how`: told, nearby (said yes to the days of the streets around them) |
 | `referral_credited` | A friend they invited switched on (on the referrer) | |
 | `reminder_sent` | A reminder reached WhatsApp | `bins`, `mode`, `time`, `retried`, `with_news` |
 | `reminder_failed` | Gave up on a reminder | |
