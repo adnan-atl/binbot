@@ -459,17 +459,25 @@ def _bins_reply(where: str, bins) -> Reply:
                  buttons=[(P + "bins:ok", "Looks right"), (P + "bins:off", "Something's off")])
 
 
-def _on_own(db: Session, user: User, t: str) -> Reply:
+def _on_own(db: Session, user: User, t: str) -> Reply | str:
     """No calendar for their home: they tell us their days (services/own_days.py), or wait for the
     council's. Either way they carry on joining, instead of being sent to the website."""
     if _looks_like_postcode(t):
         return _on_postcode(db, user, t)
     if t == own_days.T + "done" and user.bin_settings or t == own_days.T + "wait":
-        user.wa_step = "time"
-        return _time_menu()
+        return _finish(db, user)
     if t.startswith(own_days.T) and t != own_days.T + "start":
         return own_days.tap(db, user, t[len(own_days.T):])
     return own_days.said(db, user, t) or own_days.start(db, user, joining=True)
+
+
+def _finish(db: Session, user: User) -> Reply | str:
+    """Their bins are settled, or on their way. Only the time and the terms are left, and somebody who
+    came from the website has done both there: asked again, they stop answering and are never switched on."""
+    if _web_ready(user):
+        return _switch_on(db, user)
+    user.wa_step = "time"
+    return _time_menu()
 
 
 def _time_menu() -> Reply:
@@ -516,10 +524,9 @@ def _yes(t: str) -> bool:
     return (_emoji(t) in _YES_EMOJI or _starts(_words(t), _YES_WORDS)) and not _no(t)
 
 
-def _on_bins(db: Session, user: User, t: str) -> Reply:
+def _on_bins(db: Session, user: User, t: str) -> Reply | str:
     if t == P + "bins:ok" or (not t.startswith(P) and _yes(t)):
-        user.wa_step = "time"
-        return _time_menu()
+        return _finish(db, user)
     if t == P + "bins:redo":
         return _restart(user)
     if user.wa_step == "off" and not t.startswith(P) and _no(t):
@@ -540,11 +547,13 @@ def _on_bins(db: Session, user: User, t: str) -> Reply:
                  buttons=[(P + "bins:ok", "Looks right"), (P + "bins:off", "Something's off")])
 
 
-def _on_time(db: Session, user: User, t: str) -> Reply:
+def _on_time(db: Session, user: User, t: str) -> Reply | str:
     hhmm = t[len(P + "time:"):] if t.startswith(P + "time:") else parse_time(t, ReminderMode.night_before)
     if not hhmm or not re.fullmatch(r"\d{2}:\d{2}", hhmm):
         return _time_menu()
     user.reminder_mode, user.reminder_time = ReminderMode.night_before, hhmm
+    if _web_ready(user):
+        return _switch_on(db, user)
     user.wa_step = "consent"
     return Reply(_consent_text(), buttons=CONSENT_BUTTONS)
 

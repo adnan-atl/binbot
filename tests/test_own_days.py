@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.adapters.base import AdapterError, RawCollection
-from app.models import CollectionEvent, Outbox, Property, Reminder, Snapshot, UserBinSetting, UserStatus
+from app.models import CollectionEvent, Outbox, Property, Reminder, Snapshot, UserBinSetting, UserStatus, now
 from app.services import own_days, schedule, typed
 from app.services.reminders import welcome_parts
 from tests.test_wa_signup import PHONE, last_sent, me, say
@@ -125,6 +125,34 @@ def test_an_old_button_after_starting_again_asks_for_the_postcode(client, db, do
     joined(client, db)
     say(client, "su:restart")
     assert "postcode" in say(client, "give:kinds") and me(db).wa_step == "postcode"
+
+
+def from_the_website(client, db):
+    """Finished there, time and terms included, then left at the postcode question here."""
+    u = joined(client, db)
+    u.wa_step, u.consent_at, u.reminder_time = "postcode", now(), "21:00"
+    db.commit()
+    say(client, "e8 1aa")
+    say(client, "su:addr:1")
+
+
+@pytest.mark.parametrize("taps", [["give:wait"], ["give:often:food:FRI:weekly", "give:done"]])
+def test_time_and_terms_arent_asked_twice(client, db, down, taps):
+    from_the_website(client, db)
+    for t in taps:
+        said = say(client, t)
+    assert "When should I nudge you" not in said
+    u = me(db)
+    assert u.status == UserStatus.active and u.reminder_time == "21:00" and u.wa_step is None
+
+
+def test_somebody_already_left_at_the_time_question_only_picks_a_time(client, db, down):
+    from_the_website(client, db)
+    u = me(db)
+    u.wa_step = "time"
+    db.commit()
+    say(client, "su:time:20:00")
+    assert me(db).status == UserStatus.active and me(db).reminder_time == "20:00"
 
 
 # ---- after joining -------------------------------------------------------------------------------
