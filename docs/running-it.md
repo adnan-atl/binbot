@@ -22,7 +22,8 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   goes without it.
 - **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves
   are worked out again when the page says otherwise. A council's own dates are only ever changed
-  where we've seen its lookup leave its changes out (`app/services/put_right.py`).
+  where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas
+  Day that its page moves (`app/services/put_right.py`).
 - **Reminders.** Booked, checked and put right every hour. A gap or a stuck one tags Adnan.
 - **Lookups.** Tried again when they fail; the resident types their bins in meanwhile, or is
   messaged once the council answers.
