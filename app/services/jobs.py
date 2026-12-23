@@ -708,10 +708,12 @@ def wake_claude(db: Session, waiting: list[ChangeLog]) -> bool:
     and where in Slack: nothing a resident wrote goes with it. Other jobs wait for the next look."""
     s = get_settings()
     who_ = [f"{r.diff['who'][-1].split(' ')[0]} {r.diff.get('link', '')}".strip() for r in waiting]
+    headers = {"Authorization": f"Bearer {s.claude_fire_token}", "anthropic-version": "2023-06-01",
+               "anthropic-beta": s.claude_fire_beta}
     try:
-        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": "Waiting for an answer:\n" + "\n".join(who_)}, headers={
-            "Authorization": f"Bearer {s.claude_fire_token}", "anthropic-version": "2023-06-01",
-            "anthropic-beta": s.claude_fire_beta})
+        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": "Waiting for an answer:\n" + "\n".join(who_)}, headers=headers)
+        if r.status_code == 400:  # it may not take a text with it: the board says who's waiting too
+            r = httpx.post(s.claude_fire_url, timeout=10, json={}, headers=headers)
         ok, said = r.status_code < 300, str(r.status_code)
     except httpx.HTTPError as e:
         ok, said = False, type(e).__name__

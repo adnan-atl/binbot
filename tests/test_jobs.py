@@ -278,6 +278,14 @@ def test_a_wake_that_fails_is_tried_again_in_five_minutes(client, db, slack, wak
     assert len(wakes.sent) == 2
 
 
+def test_a_task_that_wont_take_a_text_is_started_without_one(client, db, slack, wakes):
+    wakes.status = 400
+    _on(client)
+    say(client, "do you do bulky waste?")
+    jobs.replies(db, _in(minutes=1))
+    assert [bool(kw["json"]) for _, kw in wakes.sent] == [True, False]
+
+
 def test_the_tag_comes_with_the_answer_and_not_with_a_note_beside_it(client, db, slack, wakes):
     _on(client)
     say(client, "do you do bulky waste?")
