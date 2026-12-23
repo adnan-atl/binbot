@@ -114,6 +114,9 @@ class Settings(BaseSettings):
     # Dead man's switch: the worker pings this URL after every reminder run (healthchecks.io,
     # Better Stack...), and the service alerts you when the pings stop. Empty = off.
     heartbeat_url: str = ""
+    # Where the daily database backups are, for the worker to check (services/backups.py). Set in
+    # deploy/docker-compose.prod.yml. Empty = off.
+    backups_dir: str = ""
     # Error alerts (sentry.io, EU region). Empty = off.
     sentry_dsn: str = ""
     # Product analytics (PostHog, EU cloud; services/analytics.py). The project API key

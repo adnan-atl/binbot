@@ -43,6 +43,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `lookup` | a council's lookup is failing for people joining | skill `mend-a-lookup` |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
 | `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
+| `backup` | no good database backup lately (`app/services/backups.py`) | for Adnan: `docker logs binny-backup-1` says why. Older good backups are kept until it works again |
 
 ## Who may do what
 

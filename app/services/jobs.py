@@ -15,10 +15,11 @@ A job's key is "<kind>:<what it's about>":
   lookup  a council's lookup is failing for people signing up
   quiet   a resident with nothing coming up: their council's calendar may have stopped
   undelivered  WhatsApp took a reminder, then said it never arrived
+  backup  the daily database backup has stopped working (services/backups.py)
 
 Who it needs: "claude" is on the board only, and Claude works through them (docs/running-it.md).
 "adnan" is also posted once with his name on it, so nothing is unless only a person can do it: a
-reply to tick, or our WhatsApp account itself.
+reply to tick, our WhatsApp account itself, or a backup to mend on the server.
 """
 import hashlib
 import logging

@@ -201,7 +201,10 @@ Database migrations run automatically when the api starts.
 
 ## Backups
 
-A backup is taken once a day into the `backups` volume, and the last 14 days are kept.
+A backup is taken once a day into the `backups` volume, and the last 14 days are kept. One that
+fails or comes out incomplete is thrown away and tried again every 15 minutes, and no older backup is
+deleted until one works. After an hour of failing, or 26 hours without a new backup, Adnan is tagged in
+Slack; the reason is in `docker compose -f deploy/docker-compose.prod.yml logs backup`.
 
 **List them:**
 
@@ -213,7 +216,8 @@ docker compose -f deploy/docker-compose.prod.yml exec backup ls -lh /backups
 
 ```
 docker compose -f deploy/docker-compose.prod.yml exec backup sh -c \
-  'PGUSER=$POSTGRES_USER PGPASSWORD=$POSTGRES_PASSWORD pg_dump --no-owner $POSTGRES_DB | gzip > /backups/binny-manual.sql.gz'
+  'PGUSER=$POSTGRES_USER PGPASSWORD=$POSTGRES_PASSWORD pg_dump --no-owner -Z 6 -f /backups/binny-manual.tmp $POSTGRES_DB &&
+   mv /backups/binny-manual.tmp /backups/binny-manual.sql.gz && echo done'
 ```
 
 **Copy one to your computer:** run this on your computer, not the server. First copy the file
