@@ -92,6 +92,15 @@ def test_a_house_that_isnt_on_the_list_is_left_as_typed(client, db, council):
     assert user.property.uprn is None and user.property.house_number == "99"
 
 
+def test_a_lookup_built_after_they_joined(client, db, council):
+    user = _joined(client, db, "14")
+    council.street = STREET
+    user.property.council.status, user.property.council.adapter = CouncilStatus.unsupported, None
+    db.commit()
+    assert signup.chase_calendars(db)["ready"] == 1
+    assert user.property.council.status == CouncilStatus.ok and user.property.council.adapter
+
+
 def _lookups(monkeypatch, *answers):
     def adapter(items):
         return SimpleNamespace(name="x", spec=SimpleNamespace(needs_uprn=False, needs_postcode=True),

@@ -30,8 +30,8 @@ from app.models import (
 )
 from app.services.normalize import describe_rule, display_label, is_daily
 from app.services.reminders import credit_referral, rebuild_reminders
-from app.services.schedule import (NO_LOOKUP, council_is_quick, exact_home, lapsed_bins, own_bins,
-                                   refresh_round, resolve_property, round_has_calendar, schedule_for,
+from app.services.schedule import (NO_LOOKUP, council_is_quick, exact_home, get_or_create_council, lapsed_bins,
+                                   own_bins, refresh_round, resolve_property, round_has_calendar, schedule_for,
                                    resident_dates)
 from app.services.verify import rescue_round, verify_round
 
@@ -412,6 +412,8 @@ def chase_calendars(db: Session) -> dict:
         stats["waiting"] += 1
         prop = user.property
         council = prop.council
+        if council and council.status == CouncilStatus.unsupported:  # its lookup may be newer than they are
+            council = get_or_create_council(db, council.gss_code, council.name)
         if not round_has_calendar(db, prop.round_key) and prop.round_key not in asked:
             if (not council or council.status == CouncilStatus.unsupported
                     or council.gss_code in BLOCKED):
