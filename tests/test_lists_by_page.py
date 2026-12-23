@@ -188,6 +188,7 @@ def test_nobody_is_woken_up_by_a_list(client, db, slack, xmas, monkeypatch):
     _page(monkeypatch)
     assert X.release(db, late + timedelta(minutes=20))["sent"] == 1  # they've only just signed up
     _row(db).diff = {"list": "held"}
+    db.execute(delete(Outbox))  # as if it hadn't: nobody gets a second one
     db.commit()
     assert X.release(db, late + timedelta(hours=2)) == {"sent": 0, "held": 1, "gave_up": 0}
     assert X.release(db, datetime(2026, 12, 23, 8, 1, tzinfo=timezone.utc))["sent"] == 1
