@@ -17,7 +17,7 @@ from app.api.webhooks import router as webhook_router
 from app import seo
 from app.core.config import get_settings
 from app.core.guard import allowlisted, client_ip
-from app.services import homepage_test
+from app.services import connections, homepage_test
 
 logging.basicConfig(level=logging.INFO)
 # httpx logs every request URL at INFO, query string included, and some providers take the API
@@ -173,10 +173,13 @@ if WEB.exists():
         return HTMLResponse(render_index(page), headers={"X-Robots-Tag": "noindex, nofollow"})
 
     @app.get("/check/{token}", include_in_schema=False)
-    def homepage_test_results(token: str):
-        """The home page test's numbers, for whoever has the link. Anything else is a plain 404."""
-        right = homepage_test.token()
-        page = homepage_test.results_page() if right and hmac.compare_digest(token.encode(), right.encode()) else None
+    def private_page(token: str):
+        """The home page test's numbers and the map of who brought whom, for whoever has the link.
+        Anything else is a plain 404."""
+        page = None
+        for right, build in ((homepage_test.token(), homepage_test.results_page), (connections.token(), connections.page)):
+            if right and hmac.compare_digest(token.encode(), right.encode()):
+                page = build()
         if page is None:
             raise HTTPException(404, "Not Found")
         return HTMLResponse(page, headers={"X-Robots-Tag": "noindex, nofollow, noarchive",
