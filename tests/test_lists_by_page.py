@@ -231,6 +231,30 @@ def test_a_relatives_road_that_cant_go_waits_two_hours_before_anyone_is_asked(cl
     assert not any("relative" in w for j in jobs.open_jobs(db) for w in j.diff["who"])
 
 
+def test_a_relatives_road_answered_by_hand_isnt_sent_again(client, db, slack, family, monkeypatch):
+    """23 Dec 2026, Swansea: the list was written in the thread and ticked. When its page went in and the
+    dates agreed, the same road would have gone a second time."""
+    monkeypatch.setattr(X.get_settings(), "lists_by_page", True)
+    _round(db)
+    say(client, "E8 4QA")
+    db.expire_all()
+    [held] = db.scalars(select(ChangeLog).where(ChangeLog.kind == X.FAMILY_HELD)).all()
+    phone = db.get(User, held.scope_id).phone_e164
+    held.detected_at = NOON
+    db.add(Outbox(to_phone=phone, provider="stub", kind="team_reply", body="Which road is it?", created_at=NOON + timedelta(minutes=5)))
+    db.commit()
+    X.release(db, NOON + timedelta(minutes=10))
+    db.expire_all()
+    assert "done" not in held.diff  # any other reply leaves it waiting
+    db.add(Outbox(to_phone=phone, provider="stub", kind="team_reply", body="Here you go.\n\n*Mill Lane bins over Christmas*\nSat 2 Jan: Green bin",
+                  created_at=NOON + timedelta(minutes=20)))
+    db.commit()
+    monkeypatch.setattr(X, "agrees", lambda *a, **k: C.Verdict(C.OK))
+    X.release(db, NOON + timedelta(minutes=30))
+    db.expire_all()
+    assert held.diff["done"] == "by hand" and _sent(db, "xmas_list") == []
+
+
 # ---- putting a calendar right ------------------------------------------------------------------
 
 def test_a_bin_the_page_says_isnt_collected_comes_off_and_so_does_its_reminder(client, db, monkeypatch):
