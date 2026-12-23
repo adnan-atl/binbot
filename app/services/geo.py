@@ -45,7 +45,7 @@ class AddressHit:
 
 # Postcodes don't move councils and addresses barely change, so cache both. A sign-up asks
 # for the same postcode up to three times (council check, address list, start), and the
-# address list is a paid OS Places call: cached, a second neighbour or a retry costs nothing.
+# address list costs money: cached, a second neighbour or a retry costs nothing.
 _TTL = 24 * 3600
 _cache: dict[tuple[str, str], tuple[float, object]] = {}
 
@@ -110,8 +110,12 @@ def lookup_addresses(postcode: str, paid_ok: bool = True) -> list[AddressHit]:
     Addresses with UPRNs for a postcode, from ADDRESS_PROVIDER, then ADDRESS_FALLBACK when
     the first errors (outage, rate limit, bad key) or has nothing for the postcode (a new
     build one dataset has and the other doesn't yet):
-      os_places        Ordnance Survey Places API (UPRN; free tier)
-      ideal_postcodes  Ideal Postcodes (UPRN; pay per lookup, so only as the fallback)
+      ideal_postcodes  Ideal Postcodes (UPRN; about 4p a postcode)
+      os_places        Ordnance Survey Places API (UPRN; about 3p, once they've opened our account for
+                       live use. Their free trial isn't for that, and ran out on 23 Dec 2026)
+    They all charge, so a lookup is for somebody who needs it: joining, still without their days, or
+    whose days are in dispute (split.py). Routine checks pass paid_ok=False, and get what somebody's
+    own search found there in the last day, or nothing.
     If both come back empty the sign-up still works: the resident types a house number,
     and councils that need a UPRN go to the neighbours or manual entry.
     """
@@ -121,12 +125,33 @@ def lookup_addresses(postcode: str, paid_ok: bool = True) -> list[AddressHit]:
         from app.services.demo import demo_addresses
 
         return demo_addresses(pc)
-    if not paid_ok:  # background work (prefetch): the free provider only, never the paid one
-        return _cached("addr-free", pc, lambda: _fetch_addresses(s, pc, paid_ok=False, background=True))
+    if not paid_ok:
+        return _looked_up(pc)
     out = _cached("addr", pc, lambda: _fetch_addresses(s, pc))
     if not out:
         _cache.pop(("addr", pc), None)  # don't remember "nothing" (provider down, no key yet)
     return out
+
+
+def _looked_up(pc: str) -> list[AddressHit]:
+    hit = _cache.get(("addr", pc))
+    return hit[1] or [] if hit and time.monotonic() - hit[0] < _TTL else []
+
+
+def _plain(text: str | None) -> str:
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).split())
+
+
+def find_home(typed: str | None, hits: list[AddressHit]) -> AddressHit | None:
+    """The one address somebody meant by what they typed: "12", "12 High Street", "Rose Cottage". None
+    when nothing fits, or more than one does (every flat at number 12): no home beats the wrong one."""
+    want = _plain(typed)
+    if not want:
+        return None
+    hits = [h for h in hits if h.uprn]
+    found = [h for h in hits if _plain(h.house_number) == want] or [
+        h for h in hits if _plain(h.line).startswith(want + " ")]
+    return found[0] if len(found) == 1 else None
 
 
 def cached_parent_uprn(postcode: str, uprn: str | None) -> str | None:
@@ -134,16 +159,7 @@ def cached_parent_uprn(postcode: str, uprn: str | None) -> str | None:
     Cache only: never a paid lookup for this."""
     if not uprn:
         return None
-    pc = normalise_postcode(postcode)
-    for kind in ("addr", "addr-free"):
-        hit = _cache.get((kind, pc))
-        for a in (hit[1] if hit else None) or []:
-            if a.uprn == uprn:
-                return a.parent_uprn
-    return None
-
-
-PAID_PROVIDERS = {"ideal_postcodes"}
+    return next((a.parent_uprn for a in _looked_up(normalise_postcode(postcode)) if a.uprn == uprn), None)
 
 
 def _redact(text: str) -> str:
@@ -151,25 +167,22 @@ def _redact(text: str) -> str:
     return re.sub(r"((?:api_)?key=)[^&'\"\s]+", r"\1***", text)
 
 
-# OS Places allows 50 lookups a minute on our plan, for everything at once (429 beyond that).
-# Count them here so sign-ups never queue behind background work: background lookups (the
-# neighbour prefetch) only run while the last minute is under half the budget.
+# OS Places turns us away past a number of lookups a minute (50 on the trial, 600 in live use), so we
+# count our own and stay under it.
 _os_calls: deque = deque()
 _os_lock = threading.Lock()
 
 
-def os_slot(background: bool = False, wait: float = 3.0) -> bool:
-    """Take one OS lookup from this minute's budget. Sign-ups wait up to `wait` seconds for
-    one; background work never waits, it just skips."""
+def os_slot(wait: float = 3.0) -> bool:
+    """Take one OS lookup from this minute's budget, waiting up to `wait` seconds for one."""
     limit = max(1, getattr(get_settings(), "os_places_per_minute", 45))
-    cap = limit // 2 if background else limit
-    deadline = time.monotonic() + (0 if background else wait)
+    deadline = time.monotonic() + wait
     while True:
         with _os_lock:
             now = time.monotonic()
             while _os_calls and now - _os_calls[0] > 60:
                 _os_calls.popleft()
-            if len(_os_calls) < cap:
+            if len(_os_calls) < limit:
                 _os_calls.append(now)
                 return True
             free_at = _os_calls[0] + 60
@@ -197,10 +210,6 @@ def _answer(r) -> dict:
     raise (Refused if r.status_code in (401, 402, 403, 429) else ValueError)(f"{r.status_code} {why}".strip())
 
 
-STAY_OFF = 15 * 60  # background lookups leave a service that has turned us away alone this long
-_refused_at = float("-inf")
-
-
 def address_search_says() -> str:
     """Ask for a postcode everybody knows. Empty when either provider answers, else what they said."""
     errors: list[str] = []
@@ -208,23 +217,15 @@ def address_search_says() -> str:
     return "" if found else "; ".join(errors)
 
 
-def _fetch_addresses(s, pc: str, paid_ok: bool = True, errors: list[str] | None = None,
-                     alert: bool = True, background: bool = False) -> list[AddressHit]:
-    global _refused_at
-    if background and time.monotonic() - _refused_at < STAY_OFF:
-        return []
+def _fetch_addresses(s, pc: str, errors: list[str] | None = None, alert: bool = True) -> list[AddressHit]:
     refused = False
     providers = [getattr(s, "address_provider", "none"), getattr(s, "address_fallback", "none")]
-    if not paid_ok:
-        providers = [p for p in providers if p not in PAID_PROVIDERS]
     errors = [] if errors is None else errors
     for name in dict.fromkeys(p for p in providers if p and p != "none"):
         fetch = _PROVIDERS.get(name)
         if fetch is None:
             continue
-        if name == "os_places" and getattr(s, "os_places_api_key", "") and not os_slot(background):
-            if background:
-                return []  # busy minute: leave the neighbour for later, sign-ups come first
+        if name == "os_places" and getattr(s, "os_places_api_key", "") and not os_slot():
             errors.append("os_places: we've used up this minute's lookups")
             refused = True
             continue
@@ -236,14 +237,12 @@ def _fetch_addresses(s, pc: str, paid_ok: bool = True, errors: list[str] | None 
                 said = said.replace(key, "***") if key else said  # some quote it back at us
             log.warning("address lookup: %s failed for %s: %s", name, pc, said)
             errors.append(f"{name}: {said[:200]}")
-            if isinstance(e, Refused):
-                refused, _refused_at = True, time.monotonic()
+            refused = refused or isinstance(e, Refused)
             continue
         if out:
             return out
-    # Every provider errored (not "no addresses"): residents have to type it. A background lookup
-    # (filling in a neighbour's calendar) has no resident waiting, so it doesn't page anyone.
-    if errors and alert and not background:
+    # Every provider errored (not "no addresses"): residents have to type it.
+    if errors and alert:
         from app.services import jobs
 
         jobs.address_search_failed(pc, errors, refused)

@@ -57,6 +57,7 @@ SLACK_EDIT = 3900  # Slack edits a message up to 4,000 characters
 STILL_FAILING = timedelta(hours=2)  # a lookup that failed this recently isn't mended yet
 WAKE_EVERY = timedelta(minutes=30)  # Claude is woken at most this often
 ASK_AGAIN = timedelta(minutes=15)  # how often we see whether the address search is back
+NO_ADDRESS = "needs uprn"  # a lookup that couldn't be tried without the exact address (adapters/base.py)
 
 
 def _now() -> datetime:
@@ -130,6 +131,7 @@ def sync(db: Session, kind: str, found: dict[str, dict]) -> None:
 # ---- the kinds that need more than a line ------------------------------------------------------
 
 _PLAIN = (  # what a scraper says -> what it means
+    (("dates have all passed",), "every date it gives has passed"),
     (("403", "forbidden", "blocked", "blocks", "incapsula", "cloudflare", "captcha"), "its site refuses our server"),
     (("ssl", "certificate"), "its site has a broken security certificate"),
     (("timeout", "timed out", "took too long"), "its site didn't answer in time"),
@@ -145,8 +147,15 @@ def plain(error: str | None) -> str:
 
 
 def lookup_failed(db: Session, council: Council, district: str, error: str) -> None:
-    raise_job(db, f"lookup:{council.gss_code}", f"{council.name}: lookups are failing",
-              [f"Last one: {plain(error)}. People there are asked to type their bins in."], who=[district],
+    from app.services.schedule import NO_LOOKUP
+
+    if NO_ADDRESS in error and open_jobs(db, "addresses"):
+        return  # with no address search there's nothing to ask them with, and that's a job already
+    title, said = "lookups are failing", f"Last one: {plain(error)}"
+    if NO_LOOKUP in error:
+        title, said = "we have no lookup for it", "Nobody has built one"
+    raise_job(db, f"lookup:{council.gss_code}", f"{council.name}: {title}",
+              [f"{said}. People there are asked to type their bins in."], who=[district],
               raw=" ".join(f"{council.adapter or ''} {error}".split())[:300])
 
 
@@ -182,12 +191,16 @@ def _addresses_job(errors: list[str], refused: bool, district: str) -> None:
         db.close()
 
 
+ADDRESS_SERVICES = {"os_places": "Ordnance Survey", "ideal_postcodes": "Ideal Postcodes"}
+ADDRESS_HELP = "https://github.com/adnan-atl/binbot/blob/main/docs/running-it.md#address-search"
+
+
 def addresses_failed(db: Session, errors: list[str], refused: bool, who: list[str] = ()) -> None:
-    said = "; ".join(e.split(": ", 1)[-1] for e in errors)
+    said = [(ADDRESS_SERVICES.get(name, name), why) for name, _, why in (e.partition(": ") for e in errors)]
     raise_job(db, "addresses:search", "Address search is failing", [
-        f"Ordnance Survey {'is turning us away' if refused else 'has a problem'}: \"{said}\". People joining "
-        "type their house number instead, and a council that needs the exact address can't be looked up from "
-        "that." + (" It's our account with them: <https://osdatahub.os.uk|osdatahub.os.uk>." if refused else "")],
+        " ".join(f"{name} says \"{why}\"." for name, why in said) + " People joining type their house number "
+        "instead, and a council that needs the exact address can't be looked up from that."
+        + (f" It's our account with them: <{ADDRESS_HELP}|what to do>." if refused else "")],
         who=who, needs="adnan" if refused else "claude", raw="; ".join(errors)[:300])
 
 
@@ -202,8 +215,11 @@ def addresses_mended(db: Session) -> None:
         if said:
             r.diff = {**r.diff, "last": _now().isoformat(), "raw": said[:300]}
             db.commit()
-        else:
-            settle(db, r.scope_id, "it's answering again")
+            continue
+        settle(db, r.scope_id, "it's answering again")
+        for held_up in open_jobs(db, "lookup"):  # councils we'd no address to ask with
+            if NO_ADDRESS in held_up.diff.get("raw", ""):
+                settle(db, held_up.scope_id, "the address search is back")
 
 
 def who(user: User) -> str:
