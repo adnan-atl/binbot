@@ -56,7 +56,7 @@ class StartOut(BaseModel):
     user_id: str
     property_id: str
     council: str
-    source: str  # council | neighbours | manual | demo
+    source: str  # council | neighbours | map | manual | demo
     bins: list[BinOut]
     shared: bool = False  # calendar reused from the postcode round, not fetched for this home
     error: str | None = None

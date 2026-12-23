@@ -79,7 +79,7 @@ def start_signup(db: Session, postcode: str, uprn: str | None = None,
     db.flush()
 
     started = monotonic()
-    source, error, shared = "manual", None, False
+    source, error, shared, on_map = "manual", None, False, False
     if get_settings().demo_mode:
         source = "demo"
     stored = round_has_calendar(db, prop.round_key)
@@ -110,6 +110,8 @@ def start_signup(db: Session, postcode: str, uprn: str | None = None,
             source = "neighbours"  # this address failed; a neighbour's calendar worked
         elif res.error:
             error = res.error
+            if from_the_map(db, user, prop):  # its checker is down, but its own map isn't
+                source, on_map = "map", True
         else:
             source = source if source == "demo" else "council"
             if lapsed:
@@ -121,7 +123,7 @@ def start_signup(db: Session, postcode: str, uprn: str | None = None,
         log_checks(db, prop)
     db.commit()
     secs = monotonic() - started
-    user.lookup_seconds, user.lookup_source = round(secs, 1), "manual" if error else source
+    user.lookup_seconds, user.lookup_source = round(secs, 1), source if on_map or not error else "manual"
     db.commit()
     if source == "council" and not error:
         # A fresh lookup means nobody nearby is set up yet: get the neighbouring postcodes'
@@ -134,8 +136,23 @@ def start_signup(db: Session, postcode: str, uprn: str | None = None,
         from app.services import inbox  # Slack: we look into it
 
         inbox.alert_slow_lookup(prop, secs, source, error or (NO_LOOKUP if missing else None))
+    if on_map:
+        error = None  # nothing the resident has to do about it
     return StartResult(user=user, prop=prop, source=source if not error else "manual",
                        error=error, shared=shared)
+
+
+def from_the_map(db: Session, user: User, prop) -> bool:
+    """The bins the council's own map gives this home, as days of their own: they're shown to the resident
+    to say yes to, and the council's calendar takes over when it's back (own_days.adopt)."""
+    from app.services import own_days
+
+    found = own_days.on_the_map(prop)
+    for b in found:
+        db.add(UserBinSetting(user_id=user.id, label=own_days.KINDS[b.category], category=BinCategory(b.category),
+                              override_rule={**b.rule, own_days.STAND_IN: True}))
+    db.flush()
+    return bool(found)
 
 
 def copy_neighbour_manual(db: Session, user: User, prop) -> bool:

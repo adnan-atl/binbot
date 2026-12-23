@@ -751,6 +751,7 @@ def welcome_parts(db: Session, user: User) -> list[str]:
         # Nobody at the council told us these (Buckinghamshire, 23 Dec 2026: thanked for a chat with
         # the council about a bin somebody had typed in themselves)
         hello += ("\n\nI've got your bin days from somebody else on your postcode." if user.lookup_source == "neighbours"
+                  else f"\n\nI've got your bin days from {council}'s map." if user.lookup_source == "map" and council
                   else "\n\nI've saved the bin days you gave me.")
     elif council:
         hello += (f"\n\nI've had a word with my friends at {council} and got your bin rounds "
