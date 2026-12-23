@@ -44,6 +44,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
 | `lookup` | a council's lookup is failing for people joining, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
 | `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |
+| `spend` | far more address lookups than people joining, and each costs about 4p | find out what's asking. The rows are in `change_log`, kind `address_lookup`, with who asked |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
 | `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
 | `backup` | no good database backup lately (`app/services/backups.py`) | for Adnan: `docker logs binny-backup-1` says why. Older good backups are kept until it works again |
@@ -101,8 +102,15 @@ without the exact address behind it, so when the search is down most people join
 - It comes from **Ideal Postcodes**, about 4p a postcode (packs from £9 for 200, plus VAT). Not Ordnance
   Survey: their free trial can't be used in a live service, and full access takes 1 to 2 weeks and a
   credit check.
+- Asking a council again about somebody we have costs nothing: we keep the exact address from when they
+  joined. So the cost goes with the people joining, not with the people we have.
 - It's only paid for when somebody needs it: joining, still without their days, or with their days in
-  dispute. Routine checks never pay (`app/services/geo.py`).
+  dispute. What the worker pays for by itself stops at one a street a week and 50 a day, about £2
+  (`jobs.may_pay`). Routine checks never pay (`app/services/geo.py`), and nothing that would make a lot of lookups
+  runs without Adnan's yes: the trial's 2,000 ran out on 23 December 2026, and about half were our own.
+- Every person gets a search of their own, even next door to somebody who's just joined, and we keep only
+  the address they pick (Ideal Postcodes' rule, in their email to Adnan of 10 November 2026).
+- The board's last line says how many there were in the last day and about what they cost.
 - **"Key balance depleted"** on the board: Adnan buys another pack at account.ideal-postcodes.co.uk.
   Nothing changes on the server. Anyone who typed their house number meanwhile is matched to their exact
   address, and gets their days, within about half an hour.

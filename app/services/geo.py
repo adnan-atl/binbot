@@ -43,18 +43,22 @@ class AddressHit:
     parent_uprn: str | None = None  # a flat's building (OS Places PARENT_UPRN)
 
 
-# Postcodes don't move councils and addresses barely change, so cache both. A sign-up asks
-# for the same postcode up to three times (council check, address list, start), and the
-# address list costs money: cached, a second neighbour or a retry costs nothing.
+# Postcodes don't move councils and addresses barely change, so keep both for a day. A sign-up asks
+# for the same postcode up to three times (council check, address list, start), and an address list
+# costs money.
 _TTL = 24 * 3600
 _cache: dict[tuple[str, str], tuple[float, object]] = {}
+_searched: dict[tuple[str, str], float] = {}  # (who, postcode) -> when they searched for it
 
 
 def _cached(kind: str, pc: str, fn):
     hit = _cache.get((kind, pc))
     if hit and time.monotonic() - hit[0] < _TTL:
         return hit[1]
-    val = fn()
+    return _keep(kind, pc, fn())
+
+
+def _keep(kind: str, pc: str, val):
     if len(_cache) > 20_000:
         _cache.clear()
     _cache[(kind, pc)] = (time.monotonic(), val)
@@ -105,7 +109,7 @@ def os_door(dpa: dict) -> str | None:
     return num or name or _paon(dpa.get("ADDRESS", ""))
 
 
-def lookup_addresses(postcode: str, paid_ok: bool = True) -> list[AddressHit]:
+def lookup_addresses(postcode: str, paid_ok: bool = True, asker: str = "") -> list[AddressHit]:
     """
     Addresses with UPRNs for a postcode, from ADDRESS_PROVIDER, then ADDRESS_FALLBACK when
     the first errors (outage, rate limit, bad key) or has nothing for the postcode (a new
@@ -115,7 +119,10 @@ def lookup_addresses(postcode: str, paid_ok: bool = True) -> list[AddressHit]:
                        live use. Their free trial isn't for that, and ran out on 23 Dec 2026)
     They all charge, so a lookup is for somebody who needs it: joining, still without their days, or
     whose days are in dispute (split.py). Routine checks pass paid_ok=False, and get what somebody's
-    own search found there in the last day, or nothing.
+    own search found there in the last day, or nothing. Asking a council again about a home we know
+    needs none of this. What the worker may pay for has a ceiling (jobs.may_pay).
+    `asker` is the person searching. A search belongs to them (Ideal Postcodes' rule, 10 Nov 2026):
+    they can have the same answer again, and the next person on the street gets a search of their own.
     If both come back empty the sign-up still works: the resident types a house number,
     and councils that need a UPRN go to the neighbours or manual entry.
     """
@@ -125,11 +132,20 @@ def lookup_addresses(postcode: str, paid_ok: bool = True) -> list[AddressHit]:
         from app.services.demo import demo_addresses
 
         return demo_addresses(pc)
-    if not paid_ok:
-        return _looked_up(pc)
-    out = _cached("addr", pc, lambda: _fetch_addresses(s, pc))
-    if not out:
-        _cache.pop(("addr", pc), None)  # don't remember "nothing" (provider down, no key yet)
+    from app.services import jobs
+
+    known = _looked_up(pc)
+    theirs = not asker or time.monotonic() - _searched.get((asker, pc), float("-inf")) < _TTL
+    if (known and theirs) or not paid_ok:
+        return known
+    if ASKED_BY == "worker" and not jobs.may_pay(pc):
+        return []
+    out = _fetch_addresses(s, pc)
+    if out:  # never remember "nothing": the provider may be down
+        _keep("addr", pc, out)
+        if len(_searched) > 20_000:
+            _searched.clear()
+        _searched[(asker, pc)] = time.monotonic()
     return out
 
 
@@ -191,6 +207,9 @@ def os_slot(wait: float = 3.0) -> bool:
         time.sleep(min(0.25, max(0.0, free_at - time.monotonic())))
 
 
+ASKED_BY = "api"  # who a lookup is counted against: the worker puts its own name here when it starts
+
+
 class Refused(ValueError):
     """The address service turned us away: our key, our plan or our balance, not an outage of its own."""
 
@@ -218,6 +237,8 @@ def address_search_says() -> str:
 
 
 def _fetch_addresses(s, pc: str, errors: list[str] | None = None, alert: bool = True) -> list[AddressHit]:
+    from app.services import jobs
+
     refused = False
     providers = [getattr(s, "address_provider", "none"), getattr(s, "address_fallback", "none")]
     errors = [] if errors is None else errors
@@ -240,11 +261,10 @@ def _fetch_addresses(s, pc: str, errors: list[str] | None = None, alert: bool = 
             refused = refused or isinstance(e, Refused)
             continue
         if out:
+            jobs.paid_lookup(name, ASKED_BY, pc)
             return out
     # Every provider errored (not "no addresses"): residents have to type it.
     if errors and alert:
-        from app.services import jobs
-
         jobs.address_search_failed(pc, errors, refused)
     return []
 
