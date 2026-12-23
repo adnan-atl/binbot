@@ -27,6 +27,9 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   are worked out again when the page says otherwise. A council's own dates are only ever changed
   where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas
   Day that its page moves (`app/services/put_right.py`).
+- **Testers' invites.** A number in `KEEP_INVITES_PHONES` on the server gets its invite link and everyone
+  who joined with it back after DELETE and a new sign-up (`app/services/kept_invites.py`). Only our own
+  numbers go there: a resident who texts DELETE is told everything goes, and it does.
 - **Reminders.** Booked, checked and put right every hour. A gap or a stuck one tags Adnan.
 - **Typed-in days.** Every hour, against the council's calendar once there is one, or a neighbour's when
   only their own address fails. Never changed by itself: the resident may be right.
