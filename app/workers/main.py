@@ -5,7 +5,7 @@ import logging
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import daily_report, jobs, put_right, signup, xmas_lists
+from app.services import backups, daily_report, jobs, put_right, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -66,6 +66,8 @@ def main():
     # Lists whose dates now agree go out, mended lookups come off, the board is brought up to date
     sched.add_job(_with_db(xmas_lists.second_look), "date", id="second-look")
     sched.add_job(_with_db(jobs.tend), "interval", minutes=5, id="jobs")
+    # The daily database backup: a job for Adnan when it stops working
+    sched.add_job(_with_db(backups.check), "cron", minute=50, id="backups")
     sched.add_job(_with_db(monitor.health_check), "cron", hour=4, minute=15, id="health")
     sched.add_job(_with_db(monitor.resolve_disputes), "cron", hour=4, minute=45, id="disputes")
     sched.add_job(_with_db(purge_unrecognised), "cron", hour=5, minute=5, id="purge")
