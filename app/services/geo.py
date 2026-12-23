@@ -178,8 +178,42 @@ def os_slot(background: bool = False, wait: float = 3.0) -> bool:
         time.sleep(min(0.25, max(0.0, free_at - time.monotonic())))
 
 
+class Refused(ValueError):
+    """The address service turned us away: our key, our plan or our balance, not an outage of its own."""
+
+
+def _answer(r) -> dict:
+    """What the service sent back, or what it says is wrong. "429 Too Many Requests" can be this
+    minute's limit, the month's, or a plan that's run out, and only the body says which (23 Dec 2026:
+    refused from 4:48am, people couldn't finish joining, and nothing here said why)."""
+    if r.status_code < 400:
+        return r.json()
+    try:
+        d = r.json()
+        d = d.get("fault") or d.get("error") or d
+        why = d.get("faultstring") or d.get("message") or ""
+    except (ValueError, AttributeError):
+        why = getattr(r, "text", "")
+    raise (Refused if r.status_code in (401, 402, 403, 429) else ValueError)(f"{r.status_code} {why}".strip())
+
+
+STAY_OFF = 15 * 60  # background lookups leave a service that has turned us away alone this long
+_refused_at = float("-inf")
+
+
+def address_search_says() -> str:
+    """Ask for a postcode everybody knows. Empty when either provider answers, else what they said."""
+    errors: list[str] = []
+    found = _fetch_addresses(get_settings(), "SW1A 1AA", errors=errors, alert=False)
+    return "" if found else "; ".join(errors)
+
+
 def _fetch_addresses(s, pc: str, paid_ok: bool = True, errors: list[str] | None = None,
                      alert: bool = True, background: bool = False) -> list[AddressHit]:
+    global _refused_at
+    if background and time.monotonic() - _refused_at < STAY_OFF:
+        return []
+    refused = False
     providers = [getattr(s, "address_provider", "none"), getattr(s, "address_fallback", "none")]
     if not paid_ok:
         providers = [p for p in providers if p not in PAID_PROVIDERS]
@@ -191,22 +225,28 @@ def _fetch_addresses(s, pc: str, paid_ok: bool = True, errors: list[str] | None 
         if name == "os_places" and getattr(s, "os_places_api_key", "") and not os_slot(background):
             if background:
                 return []  # busy minute: leave the neighbour for later, sign-ups come first
-            errors.append("os_places: our per-minute budget is used up")
+            errors.append("os_places: we've used up this minute's lookups")
+            refused = True
             continue
         try:
             out = fetch(s, pc)
         except (httpx.HTTPError, ValueError, KeyError) as e:
-            log.warning("address lookup: %s failed for %s: %s", name, pc, _redact(str(e)))
-            errors.append(f"{name}: {_redact(str(e))[:120]}")
+            said = _redact(str(e) or type(e).__name__)
+            for key in (getattr(s, "os_places_api_key", ""), getattr(s, "ideal_postcodes_api_key", "")):
+                said = said.replace(key, "***") if key else said  # some quote it back at us
+            log.warning("address lookup: %s failed for %s: %s", name, pc, said)
+            errors.append(f"{name}: {said[:200]}")
+            if isinstance(e, Refused):
+                refused, _refused_at = True, time.monotonic()
             continue
         if out:
             return out
     # Every provider errored (not "no addresses"): residents have to type it. A background lookup
     # (filling in a neighbour's calendar) has no resident waiting, so it doesn't page anyone.
     if errors and alert and not background:
-        from app.services import inbox
+        from app.services import jobs
 
-        inbox.alert_address_lookup_failed(pc, errors)
+        jobs.address_search_failed(pc, errors, refused)
     return []
 
 
@@ -218,9 +258,8 @@ def _os_places(s, pc: str) -> list[AddressHit] | None:
         params={"postcode": pc, "key": s.os_places_api_key, "dataset": "DPA"},
         timeout=10,
     )
-    r.raise_for_status()
     out = []
-    for item in r.json().get("results", []):
+    for item in _answer(r).get("results", []):
         d = item.get("DPA", {})
         line = d.get("ADDRESS", "")
         out.append(AddressHit(uprn=str(d.get("UPRN")), line=line, house_number=os_door(d),
@@ -236,9 +275,8 @@ def _ideal_postcodes(s, pc: str) -> list[AddressHit] | None:
                   params={"api_key": key}, timeout=10)
     if r.status_code == 404:  # postcode not found: an answer, not an outage
         return []
-    r.raise_for_status()
     out = []
-    for a in r.json().get("result", []):
+    for a in _answer(r).get("result", []):
         line = ", ".join(x for x in (a.get("line_1"), a.get("line_2"), a.get("line_3"),
                                      a.get("post_town"), a.get("postcode")) if x)
         door = (a.get("building_number") or a.get("building_name")
