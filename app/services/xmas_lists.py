@@ -359,6 +359,12 @@ def shows_its_moves(db: Session, council) -> bool:
     return council.gss_code in SHOWS_CHRISTMAS or council.gss_code in CHECKED or council_shows_moves(db, council.id)
 
 
+def vouched(days: dict[date, list[dict]], v: xmas_check.Verdict) -> dict[date, list[dict]]:
+    """Only the days with every bin in them. Where a council gives just each bin's next date, a later day
+    can be short of one that goes out every week, and the street would leave it in."""
+    return {d: b for d, b in days.items() if d <= v.until}
+
+
 def agrees(db: Session, council, round_key: str | None, today: date, user: User | None = None,
            read: dict | None = None) -> xmas_check.Verdict:
     """Can this list go out with nobody looking? Only when the council's calendar for the home and
@@ -369,6 +375,9 @@ def agrees(db: Session, council, round_key: str | None, today: date, user: User 
     read = jobs.read_pages(db) if read is None else read
     bins = xmas_check.bins_of(db, user) if user is not None else xmas_check.bins_on(db, round_key)
     v = xmas_check.check(bins, council.gss_code, today, read, shows_its_moves(db, council))
+    if v.sure and not any(today < d <= v.until for b in bins for d in b.dates):
+        return xmas_check.Verdict(xmas_check.UNSURE, [
+            f"Not every bin has its next date out yet: from {_day(v.until + timedelta(days=1))} a day could be short of one."])
     if v.sure:
         ours = xmas_check.not_the_councils(db, round_key, today, user)
         if ours:
@@ -456,7 +465,8 @@ def release(db: Session, now: datetime | None = None) -> dict:
             continue
         council = db.scalar(select(Council).where(Council.gss_code == d["gss"]))
         v = agrees(db, council, d["round_key"], today, read=read)
-        msgs = [FAMILY_INTRO, list_text(d["road"], round_days(db, d["round_key"], today), user, today, partial=v.state == xmas_check.SO_FAR)]
+        msgs = [FAMILY_INTRO, list_text(d["road"], vouched(round_days(db, d["round_key"], today), v), user, today,
+                                        partial=v.state == xmas_check.SO_FAR)]
         if v.sure and _awake(now) and _send_now(db, user, d["where"], council.name, msgs):
             row.diff = {**d, "done": "sent"}
             jobs.family_sent(db, _thread(db, user), d["where"].split(", ")[-1])
@@ -495,7 +505,7 @@ def second_look(db: Session, now: datetime | None = None) -> int:
 
 
 def _messages(db: Session, user: User, today: date, v: xmas_check.Verdict) -> list[str]:
-    days, name = own_days(db, user), road(user.property.address_line)
+    days, name = vouched(own_days(db, user), v), road(user.property.address_line)
     so_far = v.state == xmas_check.SO_FAR
     return [street_intro(name, today, late=True, so_far=days if so_far else None),
             list_text(name, days, user, today, partial=so_far)]
@@ -703,7 +713,10 @@ def holiday_reply(db: Session, user: User, text: str):
         return Reply("Happy new year! \U0001F389" if new_year else "Merry Christmas! \U0001F384")
     if not _HOLIDAY_RE.search(t):
         return None
-    days, council = upcoming(db, user), user.property.council if user.property else None
+    council = user.property.council if user.property else None
+    days = upcoming(db, user)
+    if council is not None:
+        days = vouched(days, xmas_check.check_user(db, user, today, jobs.read_pages(db), shows_its_moves(db, council)))
     name = council.name if council else "your council"
     if not days or set(_closed(council)) & set(days):
         return Reply(f"Let me double-check your Christmas days with {name}. I'll message you here.", team="xmas_ask")
@@ -912,7 +925,7 @@ def _family_draft(db: Session, user: User, pc: str) -> bool:
         where = f"{name or 'the road'}, {_district(pc)}"
         if get_settings().lists_by_page:
             v = agrees(db, prop.council, prop.round_key, today)
-            msgs = [FAMILY_INTRO, list_text(name, days, user, today, partial=v.state == xmas_check.SO_FAR)]
+            msgs = [FAMILY_INTRO, list_text(name, vouched(days, v), user, today, partial=v.state == xmas_check.SO_FAR)]
             if not v.sure or not _send_now(db, user, where, council, msgs):
                 db.add(ChangeLog(scope="user", scope_id=user.id, kind=FAMILY_HELD, diff={
                     "gss": prop.council.gss_code, "round_key": prop.round_key, "road": name, "where": where}))
@@ -991,7 +1004,8 @@ def _post_draft(db: Session, user: User, what: str, where: str, council: str, me
     if why:
         lines += [f"Check it against {_council_link(council)} first:"] + [f"• {w}" for w in why]
     elif partial:
-        lines.append(f"{council} only publishes the next date or two, so this is what's out so far. The dates are confirmed.")
+        lines.append(f"{council} only publishes the next date or two, so this is what's out so far. "
+                     "Look for a weekly bin that's missing from a later day before you tick it.")
     else:
         lines.append(f"Every date comes from {council}'s own calendar, and its Christmas changes are in it.")
     for m in messages:

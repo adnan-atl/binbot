@@ -122,6 +122,25 @@ def test_a_council_that_only_publishes_the_next_date_says_so_far(client, db, sla
     assert _sent(db, "xmas_list")[1].startswith("*Elm Road bins over Christmas, so far*")
 
 
+def test_a_list_leaves_off_the_days_that_could_be_short_of_a_bin(client, db, slack, xmas, monkeypatch):
+    _calendar(monkeypatch, {"recycling": "1228", "general": "1228", "garden": "0104"})
+    _page(monkeypatch, {**PAGE, "categories": {"garden": {}}})
+    _on(client), _due(db)
+    said = _sent(db, "xmas_list")[1]
+    assert "Mon 28 Dec: " in said and "4 Jan" not in said  # the other two could go out that day as well
+
+
+def test_a_list_with_no_whole_day_in_it_is_held_and_says_why(client, db, slack, xmas, monkeypatch):
+    """23 Dec 2026, Cornwall: "Thu 31 Dec: Recycling bin", and food went that day too."""
+    monkeypatch.setattr(X, "_today", lambda: _d("1223"))
+    _calendar(monkeypatch, {"recycling": "1231", "general": "1223"})
+    _page(monkeypatch, {**PAGE, "moves": {"2026-12-25": "2026-12-28", "2026-12-30": "2026-12-31"}})
+    monkeypatch.setattr(X, "SHOWS_CHRISTMAS", {GSS})
+    _on(client)
+    assert _row(db).diff["list"] == "held" and _due(db) == 0
+    assert _row(db).diff["why"] == ["Not every bin has its next date out yet: from Thu 31 Dec a day could be short of one."]
+
+
 def test_a_page_nobody_has_read_holds_the_list_and_becomes_a_job(client, db, slack, xmas, monkeypatch):
     _calendar(monkeypatch)
     _on(client)
