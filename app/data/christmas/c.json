@@ -150,6 +150,7 @@
   "code": "S12000036",
   "council": "City of Edinburgh",
   "checked": "2026-12-22, edinburgh.gov.uk",
+  "lookup": true,
   "moves": {"2026-12-25": "2026-12-27", "2027-01-01": "2027-01-03"},
   "categories": {
     "food": {"moves": {"2026-12-25": "2026-12-28", "2027-01-01": "2027-01-04"}},

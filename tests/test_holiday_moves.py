@@ -61,5 +61,5 @@ def test_other_councils_lookups_are_left_alone():
     from app.adapters.base import RawCollection
     from app.services.holidays import lookup_moves
 
-    items = [RawCollection("Bin", date(2026, 12, 25)), RawCollection("Bin", date(2027, 1, 1))]
+    items = [RawCollection("Bin", date(2026, 12, 29)), RawCollection("Bin", date(2027, 1, 12))]
     assert lookup_moves("E07000225", items) == items and lookup_moves(None, items) == items

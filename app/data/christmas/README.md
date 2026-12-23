@@ -8,7 +8,7 @@ It decides three things, so a wrong entry misleads a whole street:
 
 - whether a street's Christmas list can go out with nobody looking (`app/services/xmas_check.py`)
 - the days filled in for people who type their bins in (`app/services/holidays.py`)
-- for the few councils whose lookup leaves its changes out (`lookup`), the dates themselves
+- where a council's lookup leaves its changes out, the dates themselves
 
 ```json
 {
@@ -31,11 +31,14 @@ It decides three things, so a wrong entry misleads a whole street:
 | `moves` | usual day → the day it's collected instead. On top of the timetable, if there is one. `null`: not collected, and not made up. `"unknown"`: it moves, but the page doesn't say to when |
 | `calendar` | `true`: the page has no table and says the council's own calendar already has the changes |
 | `as_usual` | bank holidays the page says are collected on as normal |
-| `categories` | kinds of bin that differ: `general`, `recycling`, `paper`, `glass`, `food`, `garden`. `moves` replaces the main one, `skip` is days it isn't collected, `paused` is the first and last day of a stop |
+| `categories` | kinds of bin that differ: `general`, `recycling`, `paper`, `glass`, `food`, `garden`. `moves` replaces the main one, `skip` is days it isn't collected, `paused` is the first and last day of a stop, `often` is what's different for a home where it goes out more than once a week |
 | `garden` | nearly always has its own rules, so it's only checked when it's here. `{}`: it moves with the rest |
 | `areas` | a timetable for each area, when they differ |
 | `bins` | what a colour means here, when it isn't obvious: `{"brown": "recycling"}` |
-| `lookup` | the council's lookup still shows the usual days, so this page beats it: `true`, or the kinds of bin it's true for. Only after seeing it do that |
+| `lookup` | the council's lookup still shows the usual days, so this page beats it: `true`, or the kinds of bin it's true for. Only after seeing it do that, or when our scraper works the dates out from the round. `"weekday"`: it only names the day ("Fridays"), so it can never know about Christmas |
+
+A home still down for Christmas Day, when the page moves that day, gets the page's dates whether or
+not `lookup` is there: nobody has put the changes in for it.
 
 Tests check every entry (`holidays.unsound`). To try one before it's in here:
 

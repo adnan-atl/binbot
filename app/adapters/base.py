@@ -7,6 +7,7 @@ from typing import Protocol
 class RawCollection:
     label: str  # bin label as the council names it
     date: date
+    usual: date | None = None  # the day its lookup gave, when the council's Christmas page moves it (holidays.py)
 
 
 @dataclass(frozen=True)
