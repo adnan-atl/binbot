@@ -25,6 +25,7 @@ FOLDER = Path(__file__).resolve().parent.parent / "data" / "christmas"
 SEASON = "2026-12-14"  # nothing before this matters to a bin typed in now
 LEFT_OPEN = "unknown"  # the page says this day moves, but not to when (or not for which homes)
 CLOSED = ("2026-12-25", "2027-01-01")
+CHANGES = (date(2026, 12, 21), date(2027, 1, 9))  # the usual days a council may collect on another one
 
 
 @lru_cache(maxsize=1)
@@ -87,6 +88,19 @@ def council_moves(gss: str | None, category: str, often: bool = False) -> dict:
         weeks = to and abs((date.fromisoformat(to) - date.fromisoformat(d)).days) > MAX_MOVE_DAYS
         out[d] = None if weeks else to
     return out
+
+
+def says_when(gss: str | None, label: str, category: str, usual: date) -> bool:
+    """Do we know what happens to a bin due on this day? Over Christmas only a page that gives the new
+    days can say. South Gloucestershire's tells people to check their calendar, so a Thursday round
+    carried on there was down for Thu 31 Dec while its black bin was on Sat 2 Jan (23 Dec 2026)."""
+    found = pages(gss)
+    if len(found) == 1 and has_table(gss):
+        kind = found[0].kind(label, category)
+        said = found[0].moves(kind)
+        if said is not None:  # two readings: garden waste the week it's back, moved like the rest or not
+            return usual not in found[0].left_open(kind) and len({m.get(usual, usual) for m in said}) == 1
+    return not CHANGES[0] <= usual <= CHANGES[1]
 
 
 # ---- the page, for checking a calendar against -------------------------------------------------

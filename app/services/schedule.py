@@ -12,7 +12,7 @@ import logging
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
-from functools import lru_cache
+from functools import lru_cache, partial
 from time import monotonic
 
 from sqlalchemy import func, select
@@ -38,7 +38,7 @@ from app.models import (
     now,
 )
 from app.services import checks as checker
-from app.services.holidays import CLOSED, council_moves, has_table, lookup_moves, sent_to
+from app.services.holidays import CLOSED, council_moves, has_table, lookup_moves, pages, says_when, sent_to
 from app.services.profiles import profile_for
 from app.services import geo, sides
 from app.services.normalize import (PURPOSE, categorise, colour_of, colours_text, council_category, council_colour, council_purpose,
@@ -555,41 +555,71 @@ BORROWED_SOURCES = ("neighbours", "projected")
 PROJECT_AHEAD = timedelta(days=28)
 
 
-def project_round(db: Session, prop: Property, today: date | None = None) -> int:
+def counts_from(dates: set[date], moves: dict[date, date | None], says, shows, was: date | None) -> date | None:
+    """The usual day behind a bin's last date, to count the next ones on from. None when we can't tell,
+    and then nothing is carried on: another look at the council beats a guess.
+
+    Its own dates say, when there are enough (Brighton, Dec 2026: Mon 21 Dec was a Tuesday bin brought
+    forward, and every date after it came out a day early). When Christmas is all we have, the page
+    says: Cotswold's Friday bins came forward to Thu 24 Dec, two new homes had only that date, and
+    counting from the Thursday put New Year's bins on Thu 31 Dec. They go out on Sat 2 Jan.
+
+    moves: what the council's page moves. says(day): whether we know what happens to a bin due then.
+    shows(): whether the council's lookup has its Christmas changes in. was: the usual day we've noted."""
+    last = max(dates)
+    for usual, new in moved_dates(dates).items():
+        if new == last:
+            return usual
+    calm = {d.weekday() for d in dates if says(d) and d not in moves and d not in moves.values()}
+    could = [last, *(usual for usual, to in moves.items() if to == last)]
+    if calm:
+        return next((d for d in could if d.weekday() in calm), None)
+    if was in could[1:]:
+        return was
+    if not says(last) or len(could) > 1 and last.weekday() >= 5 or last in moves and shows():
+        could.remove(last)
+    return could[0] if len(could) == 1 else None
+
+
+def project_round(db: Session, prop: Property, today: date | None = None, until: date | None = None) -> int:
     """
     Last fallback, for a round that had a calendar: the council's site is down (or its
     scraper broke) and the known dates are running out. Carry each bin's own pattern
     forward a few weeks, so reminders don't just stop. Only bins whose interval is backed
     by at least two gaps (checks.observe); never invents a bin. The next good scrape
     replaces these dates (BORROWED_SOURCES), and ops see a "projected" row.
+
+    It stops at the first day nobody can vouch for (holidays.says_when) instead of stepping over it: a
+    round with dates further on isn't asked about again, and the gap would go unnoticed.
     """
+    from app.services.xmas_lists import shows_its_moves
+
     today = today or date.today()
-    horizon = today + PROJECT_AHEAD
+    horizon = max(today + PROJECT_AHEAD, until or today)
+    council, gss = prop.council, prop.council.gss_code if prop.council else None
     events = db.scalars(select(CollectionEvent).where(
         CollectionEvent.round_key == prop.round_key,
         CollectionEvent.date >= today - timedelta(days=120))).all()
-    by_bin: dict[str, set[date]] = {}
+    by_bin: dict[str, dict[date, date | None]] = {}
     for e in events:
-        by_bin.setdefault(e.bin_type_id, set()).add(e.date)
+        by_bin.setdefault(e.bin_type_id, {})[e.date] = e.moved_from
     planned: list[tuple[str, date, date | None]] = []  # bin, date, the usual date if it moved
-    prof = profile_for(prop.council.gss_code if prop.council else None, today)
+    prof = profile_for(gss, today)
     policy = {s.category: s.every_days for s in (prof.streams if prof else ()) if s.every_days}
-    for bt_id, dates in by_bin.items():
+    for bt_id, was in by_bin.items():
+        dates = set(was)
         interval = _project_interval(db, prop, bt_id, dates, policy)
         if not interval:
             continue
-        # If the last one had moved, count on from its usual day (Brighton, Dec 2026: Mon 21 Dec was
-        # a Tuesday bin brought forward, and every date after it came out a day early).
-        last = max(dates)
-        d = next((usual for usual, new in moved_dates(dates).items() if new == last), last)
-        bt = db.get(BinType, bt_id)
-        moves = council_moves(prop.council.gss_code if prop.council else None,
-                              bt.category.value if bt else "")
-        while (d := d + timedelta(days=interval)) <= horizon:
-            to = moves.get(d.isoformat(), d.isoformat())
-            to = date.fromisoformat(to) if to else None  # None: the council isn't collecting it
+        says, moves = _page_on(db, gss, bt_id)
+        d = counts_from(dates, moves, says, lambda: shows_its_moves(db, council), was[max(dates)])
+        while d and (d := d + timedelta(days=interval)) <= horizon:
+            if d >= today and not says(d):
+                break
+            to = moves.get(d, d)  # None: the council isn't collecting it
             if to and to >= today and to not in dates:
                 planned.append((bt_id, to, d if to != d else None))
+                dates.add(to)
     if not planned:
         return 0
     snap = Snapshot(round_key=prop.round_key, council_id=prop.council_id, source="projected",
@@ -604,6 +634,17 @@ def project_round(db: Session, prop: Property, today: date | None = None) -> int
                      diff={"events": len(planned), "until": horizon.isoformat()}))
     db.flush()
     return len(planned)
+
+
+def _page_on(db: Session, gss: str | None, bt_id: str):
+    """What the council's Christmas page has to say about one bin: whether it says what happens to a
+    given usual day, and the days it moves."""
+    bt = db.get(BinType, bt_id)
+    label, kind = (bt.council_label, getattr(bt.category, "value", bt.category)) if bt else ("", "")
+    says = partial(says_when, gss, label, kind)
+    found = pages(gss)
+    moves = council_moves(gss, found[0].kind(label, kind) if len(found) == 1 else kind)
+    return says, {u: to and date.fromisoformat(to) for day, to in moves.items() if says(u := date.fromisoformat(day))}
 
 
 def _project_interval(db: Session, prop: Property, bt_id: str, dates: set[date],

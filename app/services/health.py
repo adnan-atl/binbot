@@ -27,8 +27,9 @@ Line = tuple[str, str]
 
 BEAT = "worker_beat"  # ChangeLog kind, one row: when the worker last ran, and which version it is
 QUIET_FOR = timedelta(minutes=3)  # it writes every minute
-GOING_LIVE = timedelta(minutes=20)  # tests and a rebuild take about 8
+GOING_LIVE = timedelta(minutes=30)  # tests and a rebuild take about 8, and it waits for reminders (autoupdate.sh)
 OVERDUE = timedelta(minutes=5)  # reminders go every minute
+STOPPED, NOT_GOING = timedelta(minutes=5), timedelta(minutes=10)  # before somebody's phone goes: an update takes under a minute
 JUST_NOW = timedelta(hours=3)  # stuck for longer is on the board already, and would hide what a merge broke
 MOVES = Path(__file__).resolve().parents[2] / ".git/logs/HEAD"  # copied into the image (.dockerignore)
 GITHUB = "https://api.github.com/repos/adnan-atl/binbot/compare/{}...main"
@@ -55,6 +56,18 @@ def beat(db: Session) -> None:
         db.add(row)
     row.diff = {"at": datetime.now(UTC).isoformat(), "commit": commit()}
     db.commit()
+
+
+def stopped(db: Session, now: datetime | None = None) -> list[str]:
+    """What /api/ready tells the monitor outside the server. Every other alarm of ours is sent by the server
+    itself, so none of them can say that it has stopped."""
+    now = now or datetime.now(UTC)
+    row = db.scalar(select(ChangeLog).where(ChangeLog.kind == BEAT))
+    late = _count(db, Reminder.status == ReminderStatus.scheduled, Reminder.send_at < now - NOT_GOING,
+                  Reminder.user_id.in_(select(User.id).where(User.status == UserStatus.active)))
+    return [name for name, bad in (
+        ("worker", row is not None and now - datetime.fromisoformat(row.diff["at"]) > STOPPED),
+        ("reminders", bool(late))) if bad]
 
 
 # ---- the server --------------------------------------------------------------------------------

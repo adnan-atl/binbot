@@ -330,24 +330,63 @@ def render_reminder(user: User, r: Reminder) -> str:
 last_errors = 0  # failed sends in the latest dispatch_due run, retries included (the heartbeat)
 
 
+# Reminders are sent this many at a time (about a second's worth), and written down after each lot, so
+# whatever stops the worker part-way can't have the whole evening's go out twice.
+LOT = 50
+
+
 def dispatch_due(db: Session, now_utc: datetime | None = None) -> int:
     """Send every reminder whose time has come. Run every minute by the worker. The sends go out
     in parallel (send_template_batch), so a few thousand people on the same time all get theirs
     within a minute or two. Referral news rides along when it can (referral_news)."""
+    global last_errors
     now_utc = now_utc or datetime.now(ZoneInfo("UTC"))
-    s = get_settings()
     due = db.scalars(
-        select(Reminder).where(Reminder.status == ReminderStatus.scheduled,
-                               Reminder.send_at <= now_utc)
+        select(Reminder.id).where(Reminder.status == ReminderStatus.scheduled,
+                                  Reminder.send_at <= now_utc).order_by(Reminder.send_at, Reminder.id)
     ).all()
+    last_errors, sent, gave_up, broke = 0, 0, [], None
+    for i in range(0, len(due), LOT):
+        try:
+            # Read again, not kept from above: somebody may have stopped while the lots before went out
+            lot = db.scalars(select(Reminder).where(Reminder.id.in_(due[i:i + LOT]),
+                                                    Reminder.status == ReminderStatus.scheduled)
+                             .execution_options(populate_existing=True)).all()
+            went, failed = _send_lot(db, lot, now_utc)
+        except Exception as e:  # one lot going wrong doesn't cost the others theirs
+            db.rollback()
+            broke = broke or e
+            continue
+        sent += went
+        gave_up += failed
+    if gave_up:
+        from app.services import inbox
+
+        inbox.alert_failed_reminders(db, gave_up)
+    if broke:
+        raise broke  # the log and the heartbeat hear about it (workers/monitor.dispatch)
+    return sent
+
+
+def _send_lot(db: Session, due: list[Reminder], now_utc: datetime) -> tuple[int, list]:
+    """How many went, and the ones given up on with why."""
+    global last_errors
+    s = get_settings()
     news_template = s.meta_reminder_news_template if uses_template(s.meta_reminder_news_template) else ""
     free_text = not uses_template(s.meta_reminder_template)
-    plain, with_news = [], []  # (reminder, job, news rows)
+    plain, with_news, gave_up = [], [], []  # (reminder, job, news rows)
     for r in due:
-        user = db.get(User, r.user_id)
+        user = db.get(User, r.user_id, populate_existing=True)
         if user.status != UserStatus.active:
             r.status = ReminderStatus.cancelled
             continue
+        if (r.attempts or 0) > len(RETRY_AFTER_MINUTES):  # started that often and never written down as sent
+            r.status = ReminderStatus.failed
+            gave_up.append((r, "The worker stopped part-way through sending it, three times"))
+            continue
+        # Counted as a try before it goes, not after. If the database can't be written to (a full disk),
+        # this fails and nothing is sent, instead of the same reminder going again every minute.
+        r.attempts = (r.attempts or 0) + 1
         when = "tomorrow" if user.reminder_mode == ReminderMode.night_before else "today"
         params = [_join([bin_tag(b) for b in r.bins]), when, r.collection_date.strftime("%a %-d %b")]
         body = render_reminder(user, r)
@@ -356,17 +395,16 @@ def dispatch_due(db: Session, now_utc: datetime | None = None) -> int:
             with_news.append((r, (user.phone_e164, params + [news[0]], f"{body}\n\n{news[0]}"), news[1]))
         else:
             plain.append((r, (user.phone_e164, params, body), None))
+    db.commit()
     rows = send_template_batch(db, s.meta_reminder_template, [j for _, j, _ in plain],
                                kind="reminder", buttons=True)
     if with_news:
         rows += send_template_batch(db, news_template or s.meta_reminder_template,
                                     [j for _, j, _ in with_news], kind="reminder", buttons=True)
-    global last_errors
-    sent, gave_up = 0, []
-    last_errors = sum(1 for row in rows if row.error)
+    sent = 0
+    last_errors += sum(1 for row in rows if row.error)
     for (r, _, news_rows), row in zip(plain + with_news, rows):
         if row.error:
-            r.attempts = (r.attempts or 0) + 1
             retry_at = _retry_at(db.get(User, r.user_id), r, now_utc)
             if retry_at:  # try again shortly: a blip at Meta, a template mid-review
                 r.send_at = retry_at
@@ -377,6 +415,7 @@ def dispatch_due(db: Session, now_utc: datetime | None = None) -> int:
         else:
             r.status = ReminderStatus.sent
             r.sent_at = now_utc
+            r.attempts -= 1  # it's kept as how many failed, and this one didn't
             r.provider_message_id = row.provider_message_id
             db.get(User, r.user_id).last_active_at = now_utc  # a reminder that reaches them is use
             if news_rows:
@@ -387,11 +426,7 @@ def dispatch_due(db: Session, now_utc: datetime | None = None) -> int:
                             time=u.reminder_time, retried=bool(r.attempts),
                             with_news=bool(news_rows))
     db.commit()
-    if gave_up:
-        from app.services import inbox
-
-        inbox.alert_failed_reminders(db, gave_up)
-    return sent
+    return sent, gave_up
 
 
 # A failed reminder is tried again this many minutes after each failure, then given up on.

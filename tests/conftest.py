@@ -76,6 +76,17 @@ def _no_christmas_lists(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_christmas_weeks(monkeypatch):
+    """Over Christmas we don't carry a round on unless the council's page says when its bins go
+    (holidays.says_when). The same here: an ordinary week, whatever day it's run on."""
+    from datetime import date
+
+    from app.services import holidays
+
+    monkeypatch.setattr(holidays, "CHANGES", (date(2020, 1, 1), date(2020, 1, 1)))
+
+
+@pytest.fixture(autouse=True)
 def _nobody_looks_up_a_councils_address(monkeypatch):
     """Whether a supplier is down is asked of the real internet (services/jobs.supplier_down)."""
     from app.services import jobs

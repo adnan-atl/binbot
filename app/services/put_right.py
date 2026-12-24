@@ -8,7 +8,8 @@ before the hourly top-up books anybody's reminders:
   2. A bin we carried on ourselves while a lookup was down, on a day the page says it isn't collected
      (Three Rivers: garden waste on Christmas Eve).
   3. Dates we worked out ourselves while a lookup was down, from sums or a page that have changed
-     since (Brighton, Dec 2026: Tuesday's bins carried on from Mon 21 Dec, every one a day early).
+     since (Brighton, Dec 2026: Tuesday's bins carried on from Mon 21 Dec, every one a day early), or
+     in a week we've no way of knowing (South Gloucestershire: Thu 31 Dec).
 
 Residents aren't messaged: nobody has been told about these dates yet, their reminder just follows.
 """
@@ -142,12 +143,24 @@ def _ours(db: Session, key: str, today: date) -> list[CollectionEvent]:
                                   CollectionEvent.date > today)))
 
 
+def _guessed(ours: list[CollectionEvent], gss: str | None) -> set[tuple[str, date]]:
+    """The dates we'd no business working out: each bin's from the first day nobody can vouch for."""
+    out, stopped = set(), set()
+    for e in sorted(ours, key=lambda e: e.date):
+        bt = e.bin_type
+        if not holidays.says_when(gss, bt.council_label, bt.category.value, e.moved_from or e.date):
+            stopped.add(bt.id)
+        if bt.id in stopped:
+            out.add((bt.id, e.date))
+    return out
+
+
 def redo_worked_out(db: Session, today: date | None = None) -> int:
-    """Work out again the dates we carried on ourselves. Kept as they were when that gives fewer:
-    a round never ends up with less than it had."""
+    """Work out again the dates we carried on ourselves. Kept as they were when that gives fewer: a
+    round never ends up with less than it had, apart from any that were a guess."""
     from app.services.schedule import project_round
 
-    today, redone = today or date.today(), 0
+    today, redone, gone = today or date.today(), 0, []
     keys = db.scalars(select(CollectionEvent.round_key).join(Snapshot, Snapshot.id == CollectionEvent.snapshot_id)
                       .join(Property, Property.round_key == CollectionEvent.round_key)
                       .join(User, User.property_id == Property.id)
@@ -156,21 +169,27 @@ def redo_worked_out(db: Session, today: date | None = None) -> int:
     for key in keys:
         prop = db.scalar(select(Property).join(User, User.property_id == Property.id)
                          .where(Property.round_key == key, User.status == UserStatus.active).limit(1))
-        old = {(e.bin_type_id, e.date) for e in _ours(db, key, today)}
+        ours = _ours(db, key, today)
+        old = {(e.bin_type_id, e.date) for e in ours}
+        guessed = _guessed(ours, prop.council.gss_code if prop.council else None)
         try:
             with db.begin_nested() as attempt:
-                for e in _ours(db, key, today):
+                for e in ours:
                     db.delete(e)
                 db.flush()
-                project_round(db, prop, today)
+                # As far ahead as they went, and a few days for a round that turns out to be later
+                project_round(db, prop, today, until=max(d for _, d in old) + timedelta(days=6))
                 new = {(e.bin_type_id, e.date) for e in _ours(db, key, today)}
-                if new == old or len(new) < len(old):
+                if new == old or len(new) < len(old - guessed):
                     attempt.rollback()
                     continue
+                gone += [(key, bt_id, d) for bt_id, d in guessed - new]
         except Exception:  # noqa: BLE001 - one round mustn't stop the others
             log.exception("working %s out again failed", key)
             continue
         redone += 1
+    db.flush()
+    _unbook(db, gone)
     db.commit()
     return redone
 

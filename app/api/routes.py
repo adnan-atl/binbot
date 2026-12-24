@@ -445,16 +445,20 @@ def health():
 
 @router.get("/ready")
 def ready(db: Session = Depends(get_db)):
-    """For the uptime monitor: 200 only if the site, the database and (in production) the
-    scraper container all answer. 503 says which one didn't."""
+    """For the monitor outside the server: 200 only if the site, the database and (in production) the
+    scraper container all answer, the worker is running and no reminder is late. 503 says what isn't."""
     import httpx
     from sqlalchemy import text
+
+    from app.services import health as inside
 
     down = []
     try:
         db.execute(text("select 1"))
     except Exception:
         down.append("database")
+    else:
+        down += inside.stopped(db)
     url = get_settings().scraper_url
     if url:
         try:

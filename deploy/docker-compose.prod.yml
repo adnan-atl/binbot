@@ -40,6 +40,7 @@ services:
     volumes:
       - backups:/backups:ro
     command: python -m app.workers.main
+    stop_grace_period: 1m                # an update lets it finish the reminders it's sending
     depends_on:
       db: { condition: service_healthy }
       api: { condition: service_started }   # api applies the migrations first

@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 
 # England & Wales bank holidays that move collections. Extend from gov.uk/bank-holidays.
 BANK_HOLIDAYS = [
-    date(2026, 12, 25), date(2026, 12, 28), date(2027, 1, 1), date(2027, 1, 4), date(2027, 4, 2), date(2027, 4, 5),
+    date(2026, 12, 25), date(2026, 12, 28), date(2027, 1, 1), date(2027, 1, 4), date(2027, 3, 26), date(2027, 3, 29),
     date(2027, 5, 3), date(2027, 5, 31), date(2027, 8, 30), date(2027, 12, 27), date(2027, 12, 28),
 ]
 

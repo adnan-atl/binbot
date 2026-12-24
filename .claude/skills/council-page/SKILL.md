@@ -58,6 +58,30 @@ One of the two is wrong. Work out which, in this order:
    says its dates "take account of Christmas collection changes", and on 23 Dec they didn't.
 3. Is it one home? Their round may really be different. Leave it, and say so.
 
+"Dates we worked out ourselves don't fit" is different: the council isn't wrong, our sums are. Look at
+`schedule.counts_from`.
+
+A `dates` job says that two things disagree, not that anybody has been told a wrong day. Before you say a
+reminder was wrong, find out which round the home is on: what does the lookup give the other homes in that
+council, on that day and the days either side? On 23 Dec two Cotswold homes were reminded about Thu 24 Dec,
+the page moves Thursday to the Wednesday, and we nearly told them they'd missed it. They're Friday's homes,
+brought forward to the Thursday, and both reminders were right.
+
+## Before a reminder goes (a `soon` job)
+
+There's a time on it, and the reminder goes then whether or not anybody knows. For each home on it:
+
+1. "Nobody has read its page": read it. The job comes off within the hour if the days agree.
+2. "Only one date is published": what does the lookup give now (`ops try <council>`), and what does it give the
+   other homes there, on that day and the days either side? Two homes on the same round settle it.
+3. The council's own checker for that street, if it opens for you. Many don't open from here: say so in the
+   board's thread, with the link, so Adnan can open it. It takes a minute in a real browser.
+
+If the day is right, write `ops checked 1234` in the board's thread with how you know: `ops checked 1234 its checker
+gives thu 31 dec`. Never without having seen it: that line takes them off the board and nobody looks again. If the
+day is wrong, that's a change to what a resident gets: the right day and the evidence, in front of Adnan, before the
+time on the job. If you can't tell, leave it open and say what you tried.
+
 ## When it isn't clear
 
 A job that's open because the council has only published one date, or its page leaves a day open,

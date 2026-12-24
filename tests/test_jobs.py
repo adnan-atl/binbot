@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.models import ChangeLog, Council, Snapshot
+from app.models import ChangeLog, Council, Snapshot, User
 from app.services import jobs
 from tests.test_inbox import _on, react, say, slack  # noqa: F401
 
@@ -307,6 +307,16 @@ def test_adnan_is_told_once_when_nobody_has_written_an_answer(client, db, slack,
     assert late() == []  # woken a minute in, so it has until 21
     jobs.replies(db, _in(minutes=22)), jobs.replies(db, _in(minutes=40))
     assert len(late()) == 1 and "\u20260123" in late()[0] and "bulky" not in late()[0]
+
+
+def test_the_board_counts_who_got_their_days_when_they_joined(db):
+    now = datetime.now(timezone.utc)
+    assert jobs.found_line(db, now) == ""
+    for i, how in enumerate(["council", "council", "neighbours", "map", "manual", "seed", None]):
+        db.add(User(referral_code=f"c{i}", lookup_source=how))
+    db.add(User(referral_code="old", lookup_source="manual", created_at=now - timedelta(days=2)))
+    db.commit()
+    assert "_4 of the 5 people who gave an address got their bin days (80%)._" in jobs.board(db)
 
 
 def test_deleting_an_account_takes_them_off_the_board(client, db):

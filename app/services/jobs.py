@@ -11,6 +11,7 @@ A job's key is "<kind>:<what it's about>":
   reply   a resident is waiting for an answer in #binjamin-inbox
   page    someone joined from a council whose Christmas page nobody has read
   list    a street list is held until its dates can be confirmed
+  soon    an evening whose reminders include days nobody can vouch for (services/doubts.py). First on the board
   dates   a council's calendar and its own Christmas page disagree about a home
   stuck   someone finished joining and said hi, and their reminders still aren't on
   lookup  a council's lookup is failing, for people signing up or in the nightly check (services/lookup_check.py)
@@ -23,7 +24,8 @@ A job's key is "<kind>:<what it's about>":
 
 Who it needs: "claude" is on the board only, and Claude works through them (docs/running-it.md).
 "adnan" is also posted once with his name on it, so nothing is unless only a person can do it: a
-reply to tick, our WhatsApp account itself, or a backup to mend on the server.
+reply to tick, our WhatsApp account itself, a backup to mend on the server, or a reminder that goes tonight
+for a day nobody has been able to confirm.
 """
 import hashlib
 import logging
@@ -80,11 +82,11 @@ def _at(iso: str) -> datetime:
 # ---- one job -----------------------------------------------------------------------------------
 
 def open_jobs(db: Session, kind: str = "") -> list[ChangeLog]:
-    """What's open now: Adnan's first, then the oldest."""
+    """What's open now: Adnan's first, then what has to be settled by a certain time, then the oldest."""
     rows = [r for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == JOB, ChangeLog.scope == "job",
                                                           ChangeLog.scope_id.startswith(f"{kind}:" if kind else ""))
                                   .order_by(ChangeLog.detected_at)) if not r.diff.get("closed")]
-    return sorted(rows, key=lambda r: r.diff.get("needs") != "adnan")
+    return sorted(rows, key=lambda r: (r.diff.get("needs") != "adnan", r.diff.get("due") or "z"))
 
 
 def raise_job(db: Session, key: str, title: str, lines: list[str] = (), who: list[str] = (),
@@ -304,6 +306,15 @@ def _spent(db: Session, now: datetime) -> tuple[int, int, str]:
     return len(rows), sum(1 for d in rows if d.get("by") != "api"), f"£{len(rows) * PENCE / 100:.2f}"
 
 
+def found_line(db: Session, now: datetime) -> str:
+    """How many of the people joining got their days without typing them in. On 23 Dec 2026 six of the ten faults
+    that Adnan or a resident saw before we did were about joining, and nothing was counting."""
+    how = db.scalars(select(User.lookup_source).where(User.created_at > now - timedelta(hours=24),
+                                                      User.lookup_source.is_not(None), User.lookup_source != "seed")).all()
+    got = sum(1 for x in how if x != "manual")
+    return f"_{got} of the {_n(len(how), 'person', 'people')} who gave an address got their bin days ({100 * got // len(how)}%)._" if how else ""
+
+
 def spent_line(db: Session, now: datetime) -> str:
     n, ours, cost = _spent(db, now)
     return (f"_{_n(n, 'address lookup', 'address lookups')}, about {cost}"
@@ -348,29 +359,45 @@ def run_dry(db: Session, now: datetime | None = None) -> int:
 
 
 def check_everyone(db: Session, today: date | None = None) -> dict:
-    """Every hour over Christmas: each resident's calendar against their council's page. Only the
-    council's own dates: someone who told us their day knows better than its website."""
-    from app.services import xmas_check as C, xmas_lists
+    """Every hour over Christmas: each resident's calendar against their council's page. A `dates` job is
+    only for the council's own dates: someone who told us their day knows better than its website. A `soon`
+    job is for whoever has a reminder about to go on a day in doubt, wherever the day came from."""
+    from app.services import doubts, xmas_check as C, xmas_lists
 
     run_dry(db)
+    now = _now() if today is None else datetime(today.year, today.month, today.day, 12, tzinfo=timezone.utc)
     today = today or _london().date()
     if not xmas_lists.FROM <= today < C.LAST_DAY:
         sync(db, "dates", {})
+        sync(db, "soon", {})
         return {}
-    read, found, states = read_pages(db), {}, {}
+    read, found, states, doubted = read_pages(db), {}, {}, []
     for u in db.scalars(select(User).where(User.status == UserStatus.active, User.phone_e164.is_not(None))):
         if u.property is None or u.property.council is None:
             continue
-        v = C.check_user(db, u, today, read, xmas_lists.shows_its_moves(db, u.property.council))
+        shows = xmas_lists.shows_its_moves(db, u.property.council)
+        c = u.property.council
+        bins = C.bins_of(db, u)
+        v = C.check(bins, c.gss_code, today, read, shows)
         states[v.state] = states.get(v.state, 0) + 1
+        v.about = doubts.not_looked_into(db, u, bins, v.about, today) if v.about else v.about
+        if not v.about:
+            continue
+        doubted.append((u, v))
         if v.state != C.DIFFERS or C.not_the_councils(db, None, today, u):
             continue
-        c = u.property.council
-        job = found.setdefault(f"dates:{c.gss_code}", {"title": f"{c.name}: its calendar and its Christmas page disagree",
-                                                       "lines": [], "who": [], "needs": "claude"})
+        key, title = f"dates:{c.gss_code}", f"{c.name}: its calendar and its Christmas page disagree"
+        theirs = C.check(C.only_the_councils(db, u, bins), c.gss_code, today, read, shows)
+        if theirs.sure:
+            key, title = f"{key}:ours", f"{c.name}: dates we worked out ourselves don't fit its Christmas page"
+        job = found.setdefault(key, {"title": title, "lines": [], "who": [], "needs": "claude"})
         job["lines"] = list(dict.fromkeys([*job["lines"], *v.why]))[:6]
         job["who"].append(who(u))
     sync(db, "dates", found)
+    for r in open_jobs(db, "soon"):
+        if r.scope_id < f"soon:{today.isoformat()}":
+            settle(db, r.scope_id, doubts.WENT)
+    sync(db, "soon", doubts.soon(db, doubted, now))
     return states
 
 
@@ -604,7 +631,8 @@ def _since(at: datetime, now: datetime) -> str:
 def _line(r: ChangeLog, now: datetime) -> str:
     d, at = r.diff, r.detected_at if r.detected_at.tzinfo else r.detected_at.replace(tzinfo=timezone.utc)
     people, more = len(d.get("who", [])), len(d.get("lines", [])) - 1
-    tail = ", ".join(x for x in (_n(people, "person", "people") if people else "", _since(at, now)) if x)
+    due = f"first one goes {_london(_at(d['due'])):%a %H:%M}" if d.get("due") else ""
+    tail = ", ".join(x for x in (due, _n(people, "person", "people") if people else "", _since(at, now)) if x)
     return " ".join(x for x in (f"• *{d['title']}*.", *d.get("lines", [])[:1], f"(And {more} more like it.)" if more > 0 else "", f"_{tail}_") if x)
 
 
@@ -618,7 +646,7 @@ def _n(n: int, one: str, many: str) -> str:
 
 def board(db: Session, now: datetime | None = None) -> str:
     """The day in one message: what needs Adnan, what Claude is on, what's been sorted."""
-    from app.services import xmas_lists
+    from app.services import doubts, xmas_lists
 
     now = now or _now()
     jobs = open_jobs(db)
@@ -628,8 +656,8 @@ def board(db: Session, now: datetime | None = None) -> str:
     day_ago = now - timedelta(hours=24)
     done = [r for r in db.scalars(select(ChangeLog).where(ChangeLog.kind == JOB, ChangeLog.detected_at > now - timedelta(days=30))
                                   .order_by(ChangeLog.detected_at)) if r.diff.get("closed") and _at(r.diff["closed"]) > day_ago]
-    missed = [r for r in done if r.diff.get("how") == MISSED]
-    sorted_, wrote = [r for r in done if r not in missed and not r.scope_id.startswith("reply:")], \
+    missed, went = ([r for r in done if r.diff.get("how") == x] for x in (MISSED, doubts.WENT))
+    sorted_, wrote = [r for r in done if r not in missed + went and not r.scope_id.startswith("reply:")], \
         [r for r in done if r not in missed and r.scope_id.startswith("reply:")]
     out = [f"*{get_settings().brand_name} today* · {_london(now):%a %-d %b}, as of {_london(now):%H:%M}", ""]
     if his or ready:
@@ -644,10 +672,12 @@ def board(db: Session, now: datetime | None = None) -> str:
         out += [_line(r, now) for r in mine[:SHOWN]] + ([f"_and {len(mine) - SHOWN} more_"] if len(mine) > SHOWN else []) + [""]
     if missed:
         out += [f":hourglass: *Never got an answer* (WhatsApp stops after a day): {_links(missed)}", ""]
+    if went:
+        out += [":grey_question: *Went out with nobody sure of the day*: " + ", ".join(r.diff["title"].split(" for ")[0] for r in went), ""]
     if sorted_ or wrote:
         said = list(dict.fromkeys(r.diff["title"].split(":")[0] for r in sorted_))[-6:] + ([_n(len(wrote), "message answered", "messages answered")] if wrote else [])
         out += [":ballot_box_with_check: *Sorted in the last 24 hours*: " + ", ".join(said), ""]
-    small = [line for line in (xmas_lists.today_line(db, now), spent_line(db, now)) if line]
+    small = [line for line in (xmas_lists.today_line(db, now), found_line(db, now), spent_line(db, now)) if line]
     return "\n".join(out + small).rstrip()
 
 

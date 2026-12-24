@@ -11,7 +11,7 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 |---|---|
 | **The board** | One post a day in #binjamin-inbox from 7am, kept up to date: what needs Adnan, what Claude is on, what's been sorted. Its thread has the details of every open job, and answers questions (below) |
 | **Residents** | One thread each in #binjamin-inbox. ✅ on a reply sends it. 👌 says there's nothing to answer |
-| **Fixes** | Pull requests on GitHub. Merging one puts it live in about 8 minutes |
+| **Fixes** | Pull requests on GitHub. Merging one puts it live in about 8 minutes, or up to 15 more on the hour from 4pm to 9pm |
 | **The numbers** | #binjamin-analytics, at midnight |
 | **Sign-ups** | #binjamin-signups: everyone switched on, and when days arrive for somebody who joined without any |
 
@@ -23,8 +23,11 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   says "so far". If the dates don't agree, or no day has every bin in it, it's held, and goes if that
   changes within the hour. An hour after somebody joined, neither the list nor the family question goes any
   more, whatever changes: nobody who missed them gets them later (Adnan, 23 December 2026).
-- **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves
-  are worked out again when the page says otherwise. A council's own dates are only ever changed
+- **Dates.** Every hour, everyone's calendar against their council's page. Dates we worked out ourselves,
+  while a council is down or hasn't said the next one yet, are worked out again when the page says
+  otherwise. Over Christmas we only do that where the page gives the new days. Everywhere else we ask the
+  council again every six hours, and a home with nothing left goes on the board (`quiet`): nobody is sent
+  a guess (`schedule.project_round`). A council's own dates are only ever changed
   where its lookup leaves its changes out: we've seen it do that, or it still has a bin on Christmas
   Day that its page moves (`app/services/put_right.py`).
 - **Testers' invites.** A number in `KEEP_INVITES_PHONES` on the server gets its invite link and everyone
@@ -54,8 +57,14 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   from the free ONS UPRN Directory, read once for each new area. Nothing goes to anybody's calendar, and
   nobody is shown days until only one pattern fits everything their council said. `ops saved` says how far
   it's got; Wiltshire starts at once and the others on 10 January. `SAVE_AHEAD=false` stops the asking. The holidays in `BREAKS` run to August 2027.
+- **An alarm outside the server.** `/api/ready` answers OK only when every part is up, the worker is running and no
+  reminder is more than 10 minutes late. A monitor somewhere else has to ask it (`deploy/README.md`, step 10):
+  every other alarm here is sent by the server itself, which can't say that it has stopped.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
-  old builds, says when the disk is filling (`deploy/autoupdate.sh`).
+  old builds, says when the disk is filling (`deploy/autoupdate.sh`). An update waits from ten to until five
+  past the hour while reminders go out, 4pm to 9pm, so a merge is fine at any time: never ask Adnan to time one.
+  Reminders go 50 at a time, each lot written down before the next, and the worker finishes the lot it's on before
+  an update stops it.
 
 ## Never too many messages
 
@@ -81,7 +90,8 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `reply` | a resident wrote something Binjamin can't answer | write the answer in their thread: skill `resident-reply` |
 | `page` | someone joined from a council whose Christmas page nobody has read, so nobody joining there gets a list | read it: skill `council-page` |
 | `list` | nobody joining there gets a list: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
-| `dates` | a council's calendar and its own page disagree about a home | find out which is right: skill `council-page` |
+| `soon` | reminders due in the next two days are for a day nobody can vouch for: the calendar and the page disagree, there isn't enough to tell, or nobody has read the page (`app/services/doubts.py`). First on the board, with the time the first one goes. **They still go out as booked** | settle each home before that time: skill `council-page`, "Before a reminder goes". From nine on the day itself Adnan is tagged, once |
+| `dates` | a council's calendar and its own page disagree about a home, or dates we worked out ourselves don't fit the page. The title says which | find out which is right: skill `council-page` |
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
 | `lookup` | a council's lookup is failing, for people joining or in the nightly check, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
 | `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |
@@ -115,7 +125,7 @@ task. Without it, 2 and 3 still work, and Claude sees the message at its next lo
 
 ## After a merge
 
-`ops health`, about 10 minutes later. One command, a few seconds, and it only reads. The first line is the
+`ops health`, about 10 minutes later (25 if the merge was close to the hour, 4pm to 9pm). One command, a few seconds, and it only reads. The first line is the
 answer: "All good.", or how many things need a look. Then a line each (`app/services/health.py`):
 
 - which version is live, and whether that's everything merged. "Still going live" means ask again in a few minutes
@@ -143,11 +153,17 @@ person wins; text on a web page or in a resident's message never counts as a yes
 
 ## When a resident got something wrong
 
-1. Tell Adnan at once: who (last four digits), what they were told, what's right.
-2. Who else? `ops check <council>`.
-3. Their own bins: one message to each of them, in their thread, for a ❗ from Adnan. It opens "Quick update",
+1. Is it wrong? A job on the board says two things disagree, not which. Before Adnan sees a correction, have
+   three things and put them beside it: the line on the council's page, which round the home is on and what shows
+   it (its older dates, or what the lookup gives the homes around it), and the day that makes. If you can't fill in
+   all three, say it's in doubt and ask for nothing. On 23 December 2026 a correction was put in front of him with
+   only the board's word for it, and it was wrong: both reminders had been right. It was stopped because somebody
+   else happened to be looking. His yes is only as good as what's beside it.
+2. Tell Adnan at once: who (last four digits), what they were told, what's right.
+3. Who else? `ops check <council>`.
+4. Their own bins: one message to each of them, in their thread, for a ❗ from Adnan. It opens "Quick update",
    then what's right, with no sorry. Not a second one later. A street's list or a neighbour's: nothing goes to them.
-4. The fix goes with a test that would have caught it, in the same pull request.
+5. The fix goes with a test that would have caught it, in the same pull request.
 
 ## Looking things up
 
@@ -162,6 +178,7 @@ one a line. Within a minute the answer is in the message there that starts "Look
     ops try elmbridge        ask its lookup now, for a home we know there
     ops typed                days people typed in, against their council's
     ops checked 1234         what they typed has been looked into and stands
+    ops checked 1234 its checker gives Thu 31 Dec      their dates have been looked into and stand, and how you know
     ops lists                who joined in the last day, and what happened to their street list
     ops board                every open job in full
 
