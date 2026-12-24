@@ -297,7 +297,7 @@ def test_welcome_names_their_home_and_council_the_way_people_say_them():
     from app.services.reminders import council_name, home_line
 
     def home(line, pc):
-        return home_line(N(property=N(address_line=line, postcode=pc)))
+        return home_line(N(property=N(address_line=line, postcode=pc, locality=None)))
     assert home("46, SILVERDALE ROAD, PETTS WOOD, ORPINGTON, BR5 1NJ", "BR5 1NJ") == "46 Silverdale Road, Orpington"
     assert home("Flat 3, 12, ELM ROAD, LONDON, E8 3PB", "E8 3PB") == "Flat 3, 12 Elm Road, London"
     assert home("Manor Farm, Little Somerford, SN15 5JW", "SN15 5JW") == "Manor Farm, Little Somerford"

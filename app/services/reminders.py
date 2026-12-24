@@ -826,7 +826,8 @@ def calendar_ready_text(db: Session, user: User) -> str:
 
 def home_line(user: User) -> str:
     """Their home as people say it: '12 Church Street, Malmesbury' (number and street, then the
-    town), from the address the council lookup gave us. Empty if we don't have one."""
+    place), from the address search. The place is the one they'd say they live in: a post town can be miles
+    away (Petts Wood's is Orpington). Empty if we don't have an address."""
     prop = user.property
     if prop is None or not prop.address_line:
         return ""
@@ -845,11 +846,20 @@ def home_line(user: User) -> str:
     parts = merged
     if len(parts) > 2 and re.match(r"(flat|apartment|unit|maisonette)\b", parts[0], re.I):
         parts = [f"{parts[0]}, {parts[1]}"] + parts[2:]  # "Flat 2, 10 High Street"
-    street, town = parts[0], (parts[-1] if len(parts) > 1 else "")
+    street, town = parts[0], prop.locality or (parts[-1] if len(parts) > 1 else "")
     fix = lambda t: re.sub(r"\b[A-Z][A-Z']+\b", lambda m: m.group(0).capitalize(), t)  # SHOUTY -> Shouty
-    if town == street:
+    if town.lower() == street.lower():
         town = ""
-    return ", ".join(fix(x) for x in (street, town) if x)
+    return ", ".join(x for x in (fix(street), _place_name(fix(town))) if x)
+
+
+_SMALL = re.compile(r"(?<=[ -])(On|Upon|In|Le|The|Of|Under|By|Sub|Super|Next|Cum|Juxta|With|And|En|Y)(?=[ -])")
+
+
+def _place_name(name: str) -> str:
+    """'Stow On The Wold' -> 'Stow on the Wold'."""
+    return re.sub(r"\bD'([a-z])", lambda m: f"D'{m.group(1).upper()}",
+                  _SMALL.sub(lambda m: m.group(0).lower(), name))
 
 
 def council_name(user: User) -> str:

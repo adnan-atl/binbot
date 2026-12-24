@@ -144,6 +144,8 @@ def resolve_property(
         db.flush()
     if prop.uprn and not prop.parent_uprn:
         prop.parent_uprn = geo.cached_parent_uprn(info.postcode, prop.uprn)
+    if prop.uprn and not prop.locality:
+        prop.locality = geo.cached_locality(info.postcode, prop.uprn)
     return prop
 
 
@@ -160,7 +162,7 @@ def exact_home(db: Session, prop: Property) -> Property:
     if known is not None:
         return known
     prop.uprn, prop.parent_uprn = home.uprn, home.parent_uprn
-    prop.house_number, prop.address_line = home.house_number, home.line
+    prop.house_number, prop.address_line, prop.locality = home.house_number, home.line, home.locality
     return prop
 
 

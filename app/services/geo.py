@@ -41,6 +41,7 @@ class AddressHit:
     line: str
     house_number: str | None
     parent_uprn: str | None = None  # a flat's building (OS Places PARENT_UPRN)
+    locality: str | None = None  # the place inside the post town: Petts Wood, whose post town is Orpington
 
 
 # Postcodes don't move councils and addresses barely change, so keep both for a day. A sign-up asks
@@ -179,6 +180,24 @@ def cached_parent_uprn(postcode: str, uprn: str | None) -> str | None:
     return next((a.parent_uprn for a in _looked_up(normalise_postcode(postcode)) if a.uprn == uprn), None)
 
 
+def cached_locality(postcode: str, uprn: str | None) -> str | None:
+    """The place this home is in, from the address list the resident just picked from. Cache only."""
+    if not uprn:
+        return None
+    return next((a.locality for a in _looked_up(normalise_postcode(postcode)) if a.uprn == uprn), None)
+
+
+# Royal Mail gives business parks and airports as places too. Nobody says they live in one.
+_NOT_HOME = re.compile(r"\b(industrial|business|trading|retail|enterprise|technology|science|commerce|airport)\b", re.IGNORECASE)
+
+
+def _place(locality: str | None) -> str | None:
+    """The address's own place name, which the provider keeps apart from the street and the post town. It's
+    never picked out of the written address: Lane End, Park Street and Badger Farm are all places."""
+    name = (locality or "").strip()
+    return None if not name or _NOT_HOME.search(name) else name[:80]
+
+
 def _redact(text: str) -> str:
     """Error text without API keys (httpx errors quote the whole URL, key and all)."""
     return re.sub(r"((?:api_)?key=)[^&'\"\s]+", r"\1***", text)
@@ -283,7 +302,8 @@ def _os_places(s, pc: str) -> list[AddressHit] | None:
         d = item.get("DPA", {})
         line = d.get("ADDRESS", "")
         out.append(AddressHit(uprn=str(d.get("UPRN")), line=line, house_number=os_door(d),
-                              parent_uprn=str(d["PARENT_UPRN"]) if d.get("PARENT_UPRN") else None))
+                              parent_uprn=str(d["PARENT_UPRN"]) if d.get("PARENT_UPRN") else None,
+                              locality=_place(d.get("DEPENDENT_LOCALITY"))))
     return out
 
 
@@ -302,7 +322,8 @@ def _ideal_postcodes(s, pc: str) -> list[AddressHit] | None:
         door = (a.get("building_number") or a.get("building_name")
                 or _paon(a.get("line_1", "")))
         out.append(AddressHit(uprn=str(a["uprn"]) if a.get("uprn") else None, line=line,
-                              house_number=door or None))
+                              house_number=door or None,
+                              locality=_place(a.get("dependant_locality"))))  # their spelling
     return out
 
 
