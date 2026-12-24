@@ -25,9 +25,10 @@ log = logging.getLogger(__name__)
 
 ASKED = "ops_asked"  # ChangeLog kind, one row: which board, how far we've read, what's been answered
 A_QUESTION = re.compile(r"^\W*ops\b\W*(.*?)\W*$", re.I)
+SENT_USING = re.compile(r"\W*sent using\W*<@.*$", re.IGNORECASE)  # Claude's Slack signs what it posts
 HELP = ("*Look something up*: write `ops resident 1234` in this thread and the answer turns up here within a "
         "minute. Also `ops health`, `ops check hounslow`, `ops council elmbridge`, `ops try elmbridge`, `ops lists`, "
-        "`ops typed`, `ops checked 1234`, `ops board`.")
+        "`ops typed`, `ops checked 1234`, `ops board`, `ops board lookup`.")
 
 
 def answer(db: Session) -> int:
@@ -69,12 +70,13 @@ def answer(db: Session) -> int:
 
 
 def _questions(m: dict) -> list[str]:
-    """The lines of a message that start with "ops". Claude's Slack adds a line of its own underneath."""
+    """The lines of a message that start with "ops". Claude's Slack signs a message underneath, or on the end
+    of the line when that's all there is: "ops check" was looked up as a council called "sent using"."""
     from app.services import inbox
 
     if inbox.ours(m) or not m.get("user") or f"<@{m['user']}>" not in get_settings().slack_alert_mention:
         return []
-    found = (A_QUESTION.match(line) for line in (m.get("text") or "").splitlines())
+    found = (A_QUESTION.match(SENT_USING.sub("", line)) for line in (m.get("text") or "").splitlines())
     return [" ".join(f.group(1).lower().split()) for f in found if f]
 
 
