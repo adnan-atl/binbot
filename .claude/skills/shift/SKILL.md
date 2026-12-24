@@ -15,7 +15,6 @@ an empty room.
    line) and read it again a minute later: "Looking things up" in the guide. Don't wait for a server
    sign-in, and don't ask Adnan for one.
 2. **Replies first.** Someone is waiting, and WhatsApp closes a day after they wrote. Skill `resident-reply`.
-   Then `days`: somebody has just joined and we have none for them. Skill `find-days`, unless its thread says it's been looked for.
 3. **Then `soon`**: reminders about to go for a day nobody can vouch for. The board says when the first one
    goes, and it goes whether or not anybody has settled it. Skill `council-page`, "Before a reminder goes".
    Has Adnan written what a council's checker says, under today's board? Act on that first.
@@ -33,6 +32,9 @@ At night do all of it. In the day do 1 to 4 and stop.
 - what needs Adnan, each with its link. "Nothing needs you" is the best answer there is
 - what you sorted, in a line
 - what you couldn't, and what would unstick it
+
+**A `days` job comes straight after the replies**, day or night: somebody has just joined and we have no bin days for
+them. Skill `find-days`, unless its thread says it's been looked for.
 
 If you find a resident was told something wrong, that goes first, whatever the time. Make sure of it before you
 say so: `docs/running-it.md`, "When a resident got something wrong".
