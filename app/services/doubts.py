@@ -11,8 +11,10 @@ So each evening with one of these in the next two days is a job of its own, firs
 first of them goes. From nine on the day itself it's Adnan's, said once. It comes off when the days agree, or
 when somebody has looked and says how they know ("ops checked 1234 the council's checker gives Thu 31 Dec").
 
-Nothing here stops, moves or changes a reminder.
+If nobody knows by the time it goes, the reminder says so (nobody_knows, asked as each one is sent, so somebody
+who joined ten minutes ago is covered too). Nothing here stops or moves one.
 """
+import logging
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -21,13 +23,15 @@ from sqlalchemy.orm import Session
 from app.models import ChangeLog, Reminder, ReminderStatus, User
 from app.services.xmas_check import LAST_DAY, UNREAD, Bin, Verdict
 
+log = logging.getLogger(__name__)
+
 AHEAD = timedelta(hours=48)  # how long before a reminder goes that it's looked for: a night shift and a day of looks
 HIS_FROM = 9  # o'clock, on the day the reminders go
 SHOWN = 5  # councils a job explains
-WENT = "went out as booked"  # how a job ends when its evening has gone and nobody ever knew
+WENT = "went out unconfirmed"  # how a job ends when its evening has gone and nobody ever knew
 STANDS = "dates_checked"  # ChangeLog kind: somebody has looked, and these days are right
 ASK = ("The council's own bin checker settles it: write what it says in the thread under today's board. "
-       "If nobody does, these go out as booked.")
+       "If nobody does, these go out saying we couldn't confirm the day.")
 BOOKED = (ReminderStatus.scheduled, ReminderStatus.sent, ReminderStatus.done, ReminderStatus.snoozed)
 
 
@@ -52,6 +56,27 @@ def not_looked_into(db: Session, user: User, bins: list[Bin], doubtful: set[str]
             seen.setdefault(label, set()).update(days)
     return {b.label for b in bins if b.label in doubtful
             and any(d.isoformat() not in seen.get(b.label, ()) for d in b.dates if today < d <= LAST_DAY)}
+
+
+# ---- as a reminder goes ------------------------------------------------------------------------
+
+def nobody_knows(db: Session, user: User, r: Reminder, now: datetime) -> bool:
+    """Is one of this reminder's bins in doubt right now? A check that breaks is a no: the reminder goes as usual."""
+    from app.services import xmas_check, xmas_lists
+    from app.services.jobs import _london, read_pages
+
+    today, council = _london(now).date(), user.property.council if user.property else None
+    if council is None or not xmas_lists.FROM <= today < LAST_DAY or r.collection_date > LAST_DAY:
+        return False
+    try:
+        with db.begin_nested():  # so a query that fails can't take the reminder down with it
+            bins = xmas_check.bins_of(db, user)
+            v = xmas_check.check(bins, council.gss_code, today, read_pages(db), xmas_lists.shows_its_moves(db, council))
+            doubtful = not_looked_into(db, user, bins, v.about, today) if v.about else ()
+        return any(b["label"] in doubtful for b in r.bins)
+    except Exception:
+        log.exception("couldn't tell whether a reminder's day is in doubt")
+        return False
 
 
 # ---- what's about to go ------------------------------------------------------------------------
