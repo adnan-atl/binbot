@@ -57,8 +57,8 @@ def without(db: Session, user: User | None) -> str:
 
 def _just_joined(db: Session, now: datetime) -> list[User]:
     """By their welcome, not their sign-up: somebody who was stuck is switched on long after they joined."""
-    return list(db.scalars(select(User).join(Outbox, Outbox.to_phone == User.phone_e164).where(
-        Outbox.kind == "welcome", Outbox.created_at > now - JUST_JOINED).distinct()))
+    return list(db.scalars(select(User).where(User.phone_e164.in_(select(Outbox.to_phone).where(
+        Outbox.kind == "welcome", Outbox.created_at > now - JUST_JOINED)))))
 
 
 def people(db: Session) -> set[str]:
