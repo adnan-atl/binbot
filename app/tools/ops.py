@@ -2,6 +2,7 @@
 Looking after Binjamin from the server, without writing a script each time:
 
     docker exec binny-api-1 python -m app.tools.ops board
+    docker exec binny-api-1 python -m app.tools.ops board lookup     only those jobs: lookup, list, page, dates, quiet...
     docker exec binny-api-1 python -m app.tools.ops health           is it all working? After every merge
     docker exec binny-api-1 python -m app.tools.ops check            everyone's dates against their council's page
     docker exec binny-api-1 python -m app.tools.ops check hounslow
@@ -54,9 +55,15 @@ def _error(raw: str | None) -> str:
     return _A_HOME.sub("…", " ".join((raw or "").split())[:400])[:200]
 
 
-def board(db, _words) -> Iterator[str]:
-    yield jobs.board(db)
-    for r in jobs.open_jobs(db):
+def board(db, words) -> Iterator[str]:
+    """Every open job, or only some kinds of them: in Slack the whole board is cut short."""
+    found = jobs.open_jobs(db)
+    if words:
+        found = [r for r in found if r.scope_id.split(":")[0] in words]
+        yield f"{len(found)} open"
+    else:
+        yield jobs.board(db)
+    for r in found:
         yield f"\n[{r.scope_id}] {r.diff['title']}"
         for x in [*r.diff.get("lines", []), *(f"  {w}" for w in r.diff.get("who", []))]:
             yield "  " + x

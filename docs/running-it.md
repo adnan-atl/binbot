@@ -181,6 +181,7 @@ one a line. Within a minute the answer is in the message there that starts "Look
     ops checked 1234 its checker gives Thu 31 Dec      their dates have been looked into and stand, and how you know
     ops lists                who joined in the last day, and what happened to their street list
     ops board                every open job in full
+    ops board lookup         only that kind of job, when the whole board is cut short
 
 Streets, councils and last four digits: never a house number or a full number. It only reads, but
 for `checked`, which keeps a note and changes nothing anybody is sent. It only

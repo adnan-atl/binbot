@@ -51,6 +51,26 @@ def test_a_question_is_answered_in_the_same_message(client, db, slack, board):  
     assert ask.answer(db) == 0  # once
 
 
+def test_a_signature_on_the_end_of_the_line_isnt_part_of_the_question(db, slack, board):  # noqa: F811
+    """24 Dec 2026: "ops check" on its own came back empty, looked up as a council called "sent using"."""
+    top, said = board
+    slack.human_reply(top, "ops check *Sent using* <@U09K21UNBTJ|Claude>", user=ADNAN)
+    slack.human_reply(top, "ops check hart *Sent using* <@U09K21UNBTJ>", user=ADNAN)
+    assert ask.answer(db) == 2
+    assert "*ops check*\n" in said() and "*ops check hart*\n" in said() and "sent using" not in said()
+
+
+def test_only_some_kinds_of_job(db, slack, board):  # noqa: F811
+    top, said = board
+    jobs.raise_job(db, "lookup:E07000089", "Hart: lookups are failing", ["It timed out."])
+    jobs.raise_job(db, "page:E06000045", "Southampton: nobody has read its Christmas page")
+    db.commit()
+    slack.human_reply(top, "ops board lookup", user=ADNAN)
+    ask.answer(db)
+    assert "1 open" in said() and "[lookup:E07000089]" in said() and "It timed out." in said()
+    assert "Southampton" not in said() and "Binjamin today" not in said()
+
+
 def test_it_never_says_which_house(client, db, slack, board):  # noqa: F811
     top, said = board
     _on(client)
