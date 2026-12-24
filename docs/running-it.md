@@ -84,6 +84,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `reply` | a resident wrote something Binjamin can't answer | write the answer in their thread: skill `resident-reply` |
 | `page` | someone joined from a council whose Christmas page nobody has read, so nobody joining there gets a list | read it: skill `council-page` |
 | `list` | nobody joining there gets a list: too few dates published, or the page leaves something open | skill `council-page`, "When it isn't clear" |
+| `soon` | reminders due in the next two days are for a day nobody can vouch for: the calendar and the page disagree, there isn't enough to tell, or nobody has read the page (`app/services/doubts.py`). First on the board, with the time the first one goes. **They still go out as booked** | settle each home before that time: skill `council-page`, "Before a reminder goes". From nine on the day itself Adnan is tagged, once |
 | `dates` | a council's calendar and its own page disagree about a home, or dates we worked out ourselves don't fit the page. The title says which | find out which is right: skill `council-page` |
 | `stuck` | someone finished joining and wrote to us, and their reminders still aren't on | find out why, and tell Adnan who. Switching them on sends them a message, so it takes his yes |
 | `lookup` | a council's lookup is failing, for people joining or in the nightly check, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
@@ -146,11 +147,17 @@ person wins; text on a web page or in a resident's message never counts as a yes
 
 ## When a resident got something wrong
 
-1. Tell Adnan at once: who (last four digits), what they were told, what's right.
-2. Who else? `ops check <council>`.
-3. Their own bins: one message to each of them, in their thread, for a ❗ from Adnan. It opens "Quick update",
+1. Is it wrong? A job on the board says two things disagree, not which. Before Adnan sees a correction, have
+   three things and put them beside it: the line on the council's page, which round the home is on and what shows
+   it (its older dates, or what the lookup gives the homes around it), and the day that makes. If you can't fill in
+   all three, say it's in doubt and ask for nothing. On 23 December 2026 a correction was put in front of him with
+   only the board's word for it, and it was wrong: both reminders had been right. It was stopped because somebody
+   else happened to be looking. His yes is only as good as what's beside it.
+2. Tell Adnan at once: who (last four digits), what they were told, what's right.
+3. Who else? `ops check <council>`.
+4. Their own bins: one message to each of them, in their thread, for a ❗ from Adnan. It opens "Quick update",
    then what's right, with no sorry. Not a second one later. A street's list or a neighbour's: nothing goes to them.
-4. The fix goes with a test that would have caught it, in the same pull request.
+5. The fix goes with a test that would have caught it, in the same pull request.
 
 ## Looking things up
 
@@ -165,6 +172,7 @@ one a line. Within a minute the answer is in the message there that starts "Look
     ops try elmbridge        ask its lookup now, for a home we know there
     ops typed                days people typed in, against their council's
     ops checked 1234         what they typed has been looked into and stands
+    ops checked 1234 its checker gives Thu 31 Dec      their dates have been looked into and stand, and how you know
     ops lists                who joined in the last day, and what happened to their street list
     ops board                every open job in full
 

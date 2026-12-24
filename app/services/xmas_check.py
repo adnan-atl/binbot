@@ -45,6 +45,7 @@ class Verdict:
     state: str
     why: list[str] = field(default_factory=list)  # in words, for Slack
     until: date = LAST_DAY  # the last day nothing can be missing from: after it, a bin's dates may have run out
+    about: set[str] = field(default_factory=set)  # the bins it isn't sure of, by label
 
     @property
     def sure(self) -> bool:
@@ -116,6 +117,12 @@ def check_bin(b: Bin, moves: dict, today: date, home_days=frozenset(), shows: bo
     # Two are enough to know the day. What was collected during the changes themselves doesn't
     # count: the calendar can hold both the old day and the new one.
     before = sorted(d for d in b.dates if SINCE <= d <= today and _calm(d, moves))
+    # Unless they're all there is. Two Cotswold homes joined on 23 Dec with nothing but Thu 24 Dec and dates we'd
+    # carried on from it, a day early. At midnight the 24th was behind us, what was left fitted a Thursday round,
+    # and the job on the board closed by itself with the wrong days still booked.
+    gone = sorted(d for d in b.dates if SINCE <= d <= today and _back(d, moves))  # a day something does go out
+    if gone and not before and any(today < d <= UNTIL for d in b.dates):
+        return check_bin(b, moves, gone[0] - timedelta(days=1), home_days, shows)
     past = before[-2:]
     ahead = sorted(d for d in b.dates if today < d <= UNTIL)
     shown = [d for d in ahead if d <= LAST_DAY]
@@ -183,13 +190,14 @@ def check(bins: list[Bin], gss: str | None, today: date, read: dict | None = Non
     if not pages:
         ends = [d for b in bins if (d := runs_out(b, {}, today))]
         return Verdict(UNREAD, ["Nobody has read this council's Christmas page yet."],
-                       min(ends, default=LAST_DAY + timedelta(days=1)) - timedelta(days=1))
+                       min(ends, default=LAST_DAY + timedelta(days=1)) - timedelta(days=1), {b.label for b in bins})
     bins = [b for b in bins if b.dates and not is_daily(describe_rule(sorted(b.dates))["days"])]
     found = [(_against(bins, page, today, shows), page) for page in pages]
     best = min((v for v, _ in found), key=lambda v: ORDER.index(v.state))
     best.until = min((v.until for v, _ in found if v.sure), default=best.until)
     if best.sure and not all(v.sure for v, _ in found) and not any(v.sure and _has_moved(bins, page) for v, page in found):
-        return Verdict(UNSURE, ["The page has a timetable for each area, and nothing here shows which one this home is on."])
+        return Verdict(UNSURE, ["The page has a timetable for each area, and nothing here shows which one this home is on."],
+                       about={b.label for b in bins})
     return best
 
 
@@ -204,7 +212,7 @@ def _has_moved(bins: list[Bin], page: "holidays.Page") -> bool:
 
 
 def _against(bins: list[Bin], page: "holidays.Page", today: date, shows: bool) -> Verdict:
-    states, why = [], []
+    states, why, about = [], [], set()
     bins = [Bin(b.label, page.kind(b.label, b.category), b.dates) for b in bins]
     said = [page.moves(b.category, holidays.goes_often(b.dates)) for b in bins]
     calm = [{d.weekday() for d in b.dates if _calm(d, (moves or [{}])[0])} for b, moves in zip(bins, said)]
@@ -212,16 +220,19 @@ def _against(bins: list[Bin], page: "holidays.Page", today: date, shows: bool) -
         others = set().union(*calm[:i], *calm[i + 1:])
         state, reason = _one(b, page, said[i], today, others if len(others) == 1 else frozenset(), calm[i], shows)
         states.append(state)
+        if state not in (OK, SO_FAR):
+            about.add(b.label)
         if reason:
             why.append(reason)
     works = page.as_usual | {to for moves in said if moves for m in moves for to in m.values() if to}
     for d in CLOSED:
         if today < d <= LAST_DAY and d not in works and any(d in b.dates for b in bins):
             states.append(DIFFERS)
+            about |= {b.label for b in bins if d in b.dates}
             why.append(f"There's a collection on {_say(d)}, and the page doesn't say they work that day.")
     out = [_one_runs_out(b, page, moves, today) for b, moves in zip(bins, said)]
     until = min([d - timedelta(days=1) for d in out if d], default=LAST_DAY)
-    return Verdict(max(states, key=ORDER.index, default=SO_FAR), why, until)
+    return Verdict(max(states, key=ORDER.index, default=SO_FAR), why, until, about)
 
 
 def _one(b: Bin, page: "holidays.Page", said: list[dict] | None, today: date, others, days: set[int],

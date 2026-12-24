@@ -10,6 +10,8 @@ Looking after Binjamin from the server, without writing a script each time:
     docker exec binny-api-1 python -m app.tools.ops try elmbridge    ask the council now, for a home we know there
     docker exec binny-api-1 python -m app.tools.ops typed            days people typed in, against their council's
     docker exec binny-api-1 python -m app.tools.ops checked 1234     what they typed has been looked into and stands
+    docker exec binny-api-1 python -m app.tools.ops checked 1234 its checker gives Thu 31 Dec      their dates have
+                                                                     been looked into and stand, and how you know
     docker exec binny-api-1 python -m app.tools.ops lists            who joined in the last day, and their list
     docker exec binny-api-1 python -m app.tools.ops saved            streets' days kept for when a council is down
     cat entry.json | docker exec -i binny-api-1 python -m app.tools.ops add-page
@@ -17,7 +19,8 @@ Looking after Binjamin from the server, without writing a script each time:
 From Slack: "ops resident 1234" in the board's thread (services/ask.py).
 
 Everything but add-page and checked only reads. "checked" keeps a note that takes somebody off the typed-in
-days job until they change them; it changes nothing they're sent. Streets, councils and the last four
+days job until they change them, or off the jobs about dates in doubt until their council gives new ones; it
+changes nothing they're sent. Streets, councils and the last four
 digits: never a house number, a full phone number or what somebody wrote.
 """
 import json
@@ -31,7 +34,7 @@ from sqlalchemy import select
 
 from app.core.db import session_factory
 from app.models import (ChangeLog, Council, Outbox, Property, Reminder, ReminderStatus, Snapshot, User, UserStatus)
-from app.services import health, holidays, jobs, saved_days, typed, xmas_check, xmas_lists
+from app.services import doubts, health, holidays, jobs, saved_days, typed, xmas_check, xmas_lists
 
 
 def _day(d) -> str:
@@ -147,12 +150,25 @@ def typed_in(db, _words) -> Iterator[str]:
 
 
 def checked(db, words) -> Iterator[str]:
-    found = [u for u in typed.people(db) if u.phone_e164.endswith(words[0])] if re.fullmatch(r"\d{4}", words[0]) else []
+    """What they typed stands. With a few words on how you know, so do their dates over Christmas."""
+    how = " ".join(words[1:])
+    people = typed.people(db) if not how else db.scalars(select(User).where(
+        User.status == UserStatus.active, User.phone_e164.is_not(None), User.property_id.is_not(None)))
+    found = [u for u in people if u.phone_e164.endswith(words[0])] if re.fullmatch(r"\d{4}", words[0]) else []
     if len(found) != 1:
-        yield f"{len(found)} people with typed-in days have a number ending {words[0][-4:]}, so nothing was noted."
+        yield f"{len(found)} people{'' if how else ' with typed-in days'} have a number ending {words[0][-4:]}, so nothing was noted."
+        if not how:
+            yield "For dates the council gave us, say how you know they're right: ops checked 1234 its checker gives Thu 31 Dec"
         return
-    typed.checked(db, found[0])
-    yield f"{jobs.who(found[0])}: noted. They're off the job from the next hourly check, until they change their days."
+    u, today = found[0], xmas_lists._today()
+    if typed.typed_bins(u):
+        typed.checked(db, u)
+        yield f"{jobs.who(u)}: noted. They're off the job from the next hourly check, until they change their days."
+    if how:
+        bins = xmas_check.bins_of(db, u)
+        doubts.stands(db, u, bins, today, how)
+        for b in bins:
+            yield f"{jobs.who(u)}: {b.label} stands for {', '.join(_day(d) for d in sorted(b.dates) if today <= d <= xmas_check.LAST_DAY) or 'no dates yet'}"
 
 
 def lists(db, _words) -> Iterator[str]:
