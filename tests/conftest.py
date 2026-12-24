@@ -8,6 +8,7 @@ os.environ["BRAND_NAME"] = "Binny"  # tests pin a fixed name; the product defaul
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import JSON, event  # noqa: E402
 
 from app.core import db as dbmod  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
@@ -15,11 +16,23 @@ import app.models  # noqa: E402,F401
 from app.main import app as fastapi_app  # noqa: E402
 
 
+JSON_COLUMNS = {f"{t.name}.{c.name}" for t in dbmod.Base.metadata.tables.values() for c in t.columns if isinstance(c.type, JSON)}
+
+
+def refuse_like_postgres(conn, cursor, statement, *_):
+    """SQLite takes a DISTINCT over a JSON column and Postgres doesn't. On 24 Dec 2026 the tests passed and
+    the worker's new job failed every minute."""
+    if statement.startswith("SELECT DISTINCT"):
+        found = JSON_COLUMNS & set(statement.split("FROM")[0].replace(",", " ").split())
+        assert not found, f"Postgres can't do DISTINCT over JSON: {sorted(found)}"
+
+
 @pytest.fixture(autouse=True)
 def fresh_db():
     get_settings.cache_clear()
     dbmod.reset_engine()
     dbmod.Base.metadata.create_all(dbmod.get_engine())
+    event.listen(dbmod.get_engine(), "before_cursor_execute", refuse_like_postgres)
     yield
     dbmod.Base.metadata.drop_all(dbmod.get_engine())
 
