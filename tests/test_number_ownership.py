@@ -41,7 +41,7 @@ def test_turning_on_waits_for_hi_and_sends_nothing(client, db, live):
     uid, res = _turn_on(client)
     code = res["start_code"]
     assert res["status"] == "awaiting_hi" and res["scheduled"] == 0
-    assert len(code) == 6 and code.isalnum() and code.isupper()
+    assert len(code) == 6 and code.isalnum() and code == code.upper()
     # No code in the message: we know them by the number they message from
     assert res["start_link"] == "https://wa.me/447700900999?text=" + quote("Hi Binny, please start my bin reminders")
     assert code not in res["start_link"]
