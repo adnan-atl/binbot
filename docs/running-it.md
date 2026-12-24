@@ -54,6 +54,9 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   from the free ONS UPRN Directory, read once for each new area. Nothing goes to anybody's calendar, and
   nobody is shown days until only one pattern fits everything their council said. `ops saved` says how far
   it's got; Wiltshire starts at once and the others on 10 January. `SAVE_AHEAD=false` stops the asking. The holidays in `BREAKS` run to August 2027.
+- **An alarm outside the server.** `/api/ready` answers OK only when every part is up, the worker is running and no
+  reminder is more than 10 minutes late. A monitor somewhere else has to ask it (`deploy/README.md`, step 10):
+  every other alarm here is sent by the server itself, which can't say that it has stopped.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
   old builds, says when the disk is filling (`deploy/autoupdate.sh`). An update waits from ten to until five
   past the hour while reminders go out, 4pm to 9pm, so a merge is fine at any time: never ask Adnan to time one.

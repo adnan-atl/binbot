@@ -107,6 +107,27 @@ def test_a_reminder_that_hasnt_gone(db, server, uid):
     assert "✗ Reminders: 1 should have gone and haven't. …0123 · Elm Road, E8" in said(db)
 
 
+def test_the_check_from_outside_hears_about_a_stopped_worker_and_late_reminders(client, db, uid):
+    ready = lambda: client.get("/api/ready")
+    health.beat(db)
+    assert ready().status_code == 200
+    row = db.scalar(select(ChangeLog).where(ChangeLog.kind == health.BEAT))
+    row.diff = {**row.diff, "at": (datetime.now(UTC) - timedelta(minutes=2)).isoformat()}  # an update going live
+    r = db.scalar(select(Reminder).where(Reminder.user_id == uid, Reminder.status == ReminderStatus.scheduled))
+    r.send_at = datetime.now(UTC) - timedelta(minutes=4)
+    db.commit()
+    assert ready().status_code == 200
+    r.send_at = datetime.now(UTC) - timedelta(minutes=11)
+    db.commit()
+    assert ready().status_code == 503 and ready().json()["detail"] == "down: reminders"
+    row.diff = {**row.diff, "at": (datetime.now(UTC) - timedelta(minutes=6)).isoformat()}
+    db.commit()
+    assert ready().json()["detail"] == "down: worker, reminders"
+    db.get(User, uid).status = UserStatus.stopped  # nobody's waiting for that one
+    db.commit()
+    assert ready().json()["detail"] == "down: worker"
+
+
 def test_a_collection_with_no_reminder(db, server, uid, monkeypatch):
     from app.services import reminders
 

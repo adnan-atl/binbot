@@ -171,12 +171,16 @@ sudo systemctl daemon-reload && sudo systemctl enable --now binjamin-update.time
 
 Each release shows under the repo's **Actions** tab as **deploy**.
 
-## 10. Site-down alert (2 minutes)
+## 10. The alarm outside the server (2 minutes)
 
-The reminder alert (step 6) watches the worker. This watches the website: uptimerobot.com → sign
-up (free) → **New monitor** → **HTTP(s)**, URL `https://binjamin.uk/api/ready`, every 5 minutes,
-alert by email. `/api/ready` only answers OK when the site, the database and the scraper container
-are all up, so it also catches a database that's fallen over.
+Every other alarm is sent by the server, so if the server stops, nobody hears. This is the one that would
+tell you: uptimerobot.com → sign up (the free plan is fine for a business) → **New monitor** → **HTTP(s)**,
+URL `https://binjamin.uk/api/ready`, every 5 minutes, alert by email, and by push if you put their app on
+your phone. Nothing changes on the server.
+
+`/api/ready` only answers OK when the site, the database and the scraper are up, the worker has been heard
+from in the last 5 minutes, and no reminder is more than 10 minutes late. An update doesn't set it off. When it
+does go, open the address: it says which part. The reminder alert in step 6 does part of the same job and can wait.
 
 ## Everyday commands
 
