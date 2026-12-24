@@ -306,6 +306,15 @@ def _spent(db: Session, now: datetime) -> tuple[int, int, str]:
     return len(rows), sum(1 for d in rows if d.get("by") != "api"), f"£{len(rows) * PENCE / 100:.2f}"
 
 
+def found_line(db: Session, now: datetime) -> str:
+    """How many of the people joining got their days without typing them in. On 23 Dec 2026 six of the ten faults
+    that Adnan or a resident saw before we did were about joining, and nothing was counting."""
+    how = db.scalars(select(User.lookup_source).where(User.created_at > now - timedelta(hours=24),
+                                                      User.lookup_source.is_not(None), User.lookup_source != "seed")).all()
+    got = sum(1 for x in how if x != "manual")
+    return f"_{got} of the {_n(len(how), 'person', 'people')} who gave an address got their bin days ({100 * got // len(how)}%)._" if how else ""
+
+
 def spent_line(db: Session, now: datetime) -> str:
     n, ours, cost = _spent(db, now)
     return (f"_{_n(n, 'address lookup', 'address lookups')}, about {cost}"
@@ -668,7 +677,7 @@ def board(db: Session, now: datetime | None = None) -> str:
     if sorted_ or wrote:
         said = list(dict.fromkeys(r.diff["title"].split(":")[0] for r in sorted_))[-6:] + ([_n(len(wrote), "message answered", "messages answered")] if wrote else [])
         out += [":ballot_box_with_check: *Sorted in the last 24 hours*: " + ", ".join(said), ""]
-    small = [line for line in (xmas_lists.today_line(db, now), spent_line(db, now)) if line]
+    small = [line for line in (xmas_lists.today_line(db, now), found_line(db, now), spent_line(db, now)) if line]
     return "\n".join(out + small).rstrip()
 
 
