@@ -36,3 +36,6 @@ they've written more, cover it; if somebody has answered, leave it.
 If there's nothing to answer ("thanks!", a thumbs up), react 👌 on their message.
 
 You never tick your own. ✅ is a person's.
+
+**Started because somebody had just written?** Close your own thread (mark it resolved) once the answer is in
+Slack. The tick is given there, so nothing here waits for Adnan.
