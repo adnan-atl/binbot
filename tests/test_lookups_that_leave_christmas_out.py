@@ -67,6 +67,16 @@ def test_cheltenham_counts_garden_waste_in_fortnights_through_its_break():
     assert check([garden], CHELTENHAM, EVE).state == OK
 
 
+def test_maldons_garden_bin_is_only_called_the_green_bin():
+    """24 Dec 2026: its page stops garden waste until the week of 11 January, but for Christmas Day's, and its
+    lookup had the green bin down for Thu 7 Jan next to a refuse bin that's right."""
+    maldon = "E07000074"
+    assert _days(maldon, "1224 0107 0121", _d("1224"), bin="Green bin") == "1224 0121"
+    assert _days(maldon, "1224 0107 0121", _d("1224"), bin="Refuse") == "1224 0107 0121"
+    assert _days(maldon, "0102 0114", _d("1224"), bin="Recycling") == "0102 0114"
+    assert _days(maldon, "1225 0108 0122", _d("1224"), bin="Green bin") == "1229 0122"
+
+
 def test_any_home_still_down_for_christmas_day_gets_what_its_councils_page_says():
     assert "lookup" not in holidays._table()[CHICHESTER]
     assert _days(CHICHESTER, "1225 0108 0122") == "1228 0109 0122"
