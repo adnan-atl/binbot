@@ -8,7 +8,7 @@ import threading
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.core.db import session_factory
-from app.services import backups, daily_report, geo, health, jobs, lookup_check, put_right, saved_days, signup, xmas_lists
+from app.services import backups, daily_report, geo, health, jobs, lookup_check, no_days, put_right, saved_days, signup, xmas_lists
 from app.services.reminders import purge_unrecognised, send_fallbacks, share_nudges, signup_nudges, top_up_reminders, reminder_watchdog
 from app.services.retention import purge_inactive
 from app.workers import monitor
@@ -97,6 +97,8 @@ def main():
     sched.add_job(_with_db(jobs.tend), "interval", minutes=5, id="jobs")
     # Somebody waiting for an answer: Claude is woken, and Adnan told once there's one to tick
     sched.add_job(_with_db(jobs.replies), "interval", seconds=30, id="replies")
+    # Somebody joined and there are no days for them: Adnan is told, and Claude looks for another way
+    sched.add_job(_with_db(no_days.watch), "interval", minutes=1, id="no-days")
     # The daily database backup: a job for Adnan when it stops working
     sched.add_job(_with_db(backups.check), "cron", minute=50, id="backups")
     # Streets' days in the places we want to grow, kept for when their council isn't answering. Done by 02:30

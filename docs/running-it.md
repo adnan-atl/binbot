@@ -96,6 +96,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 | `lookup` | a council's lookup is failing, for people joining or in the nightly check, only knows days gone by, or doesn't exist | skill `mend-a-lookup` |
 | `addresses` | the address search is failing, so people joining type their house number instead | the job says why. When it's our account, that's Adnan's: "Address search" below. It comes off by itself |
 | `spend` | far more address lookups than people joining, and each costs about 4p | find out what's asking. The rows are in `change_log`, kind `address_lookup`, with who asked |
+| `days` | people who've just joined and the council has given us nothing for their home: no days at all, or days they typed in that nothing confirms (`app/services/no_days.py`) | find them another way: skill `find-days` |
 | `quiet` | nothing coming up for someone | skill `mend-a-lookup` |
 | `typed` | days somebody typed in aren't the council's, or there's nothing to check them against (`app/services/typed.py`) | skill `mend-a-lookup`, "Days somebody typed in" |
 | `undelivered` | WhatsApp took a reminder, then said it never arrived | look at why. If their bins haven't gone yet, tell Adnan who and which day. Nothing is sent again without his yes |
@@ -106,7 +107,7 @@ times it happens. It comes off by itself when the server sees it's gone. Nobody 
 The worker looks every 30 seconds (`jobs.replies`), because a person waiting is the one job that can't keep.
 
 1. Once they've stopped typing, it starts Claude's scheduled task **Answer a resident**, a run of its own for
-   whoever has just written. That's the only job that starts one: the rest wait for the next look.
+   whoever has just written. Only this and somebody joining with no days (below) start one: the rest wait for the next look.
 2. Claude writes the answer in their thread. Within half a minute Adnan is tagged, to tick it.
 3. If nobody has written one in 20 minutes, Adnan is tagged for that instead.
 
@@ -117,7 +118,21 @@ What they didn't ask for keeps out of the way: a street list, the family questio
 until they've had their answer and half an hour has passed since (`inbox.talking`). An answer never waits for
 anything but its tick: the five minutes after joining are only for the street list.
 
-**To switch 1 on**, or if its token has to change: claude.ai/code/routines, Answer a resident, Edit, **+** by
+## Somebody's joined and we have no days for them
+
+The server goes on asking their council, and that's no help while its lookup is down. So, every minute (`no_days.watch`):
+
+1. Two minutes after they're switched on, if they've no days, or only ones they typed in that nothing confirms,
+   Adnan is tagged in #binjamin-inbox. Once for each person: the next from the same council goes in the same thread.
+   Where only a person may open the council's own page, the link is there (`BY_HAND`).
+2. Claude is started to look for another way, with the same task and token as below. Once a day for each council,
+   at most every 20 minutes, so a supplier going down doesn't start forty.
+3. What it finds goes in that thread. Adnan is tagged if there's something for him: days to say yes to, or a page to open.
+
+From 7am to 10pm: whoever joins at night is first in the morning. Nobody is messaged and nobody's days are
+changed. The job goes when their days come, or when `ops checked 1234` says the ones they typed stand.
+
+**To switch on what starts Claude**, or if its token has to change: claude.ai/code/routines, Answer a resident, Edit, **+** by
 Trigger, API, Generate token. The address and the token go in `deploy/.env.production` on the server as
 `CLAUDE_FIRE_URL` and `CLAUDE_FIRE_TOKEN`, and nowhere else, then
 `flock /tmp/binjamin-autoupdate.lock docker compose -f deploy/docker-compose.prod.yml up -d --no-deps api worker`. All the token can do is start that

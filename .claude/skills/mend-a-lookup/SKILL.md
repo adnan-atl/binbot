@@ -12,7 +12,7 @@ Look at the error in the job (the board's thread, or `ops council <name>`) and a
 
 | What you see | What it is | What to do |
 |---|---|---|
-| several councils at once, all `achieveservice.com` or an SSL error | their supplier is down (22 Dec 2026: Granicus maintenance took out five from 6pm) | nothing. Say so once, look again next time |
+| several councils at once, all `achieveservice.com` or an SSL error | their supplier is down (22 Dec 2026: Granicus maintenance took out five from 6pm) | nothing to mend: say so once, look again next time. Whoever has just joined there still needs their days: skill `find-days` |
 | "Just a moment…", a CAPTCHA, a 403 with a challenge | the council doesn't want automated visits | never get round it. Add it to `BLOCKED` in `app/adapters/registry.py` with today's date and the link to its own checker, so people go straight to typing their bins in |
 | a browser timeout after 90s | the page changed, or the library waits for something that never comes | write our own, over plain HTTP |
 | "no collections" for one address | a flat, a shop, or a new home | not a broken lookup. Leave it |

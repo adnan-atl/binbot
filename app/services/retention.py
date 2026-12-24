@@ -87,6 +87,8 @@ def delete_account(db: Session, user: User) -> None:
         for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == "job")):
             if any(w.startswith(mine) for w in row.diff.get("who", [])):
                 row.diff = {**row.diff, "who": [w for w in row.diff["who"] if not w.startswith(mine)]}
+            if uid in row.diff.get("people", {}):
+                row.diff = {**row.diff, "people": {k: v for k, v in row.diff["people"].items() if k != uid}}
     db.execute(delete(Referral).where(Referral.referrer_id == uid))
     db.execute(update(Referral).where(Referral.referred_id == uid).values(referred_id=None))
     db.execute(update(User).where(User.referred_by_id == uid).values(referred_by_id=None))

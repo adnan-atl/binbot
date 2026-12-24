@@ -17,6 +17,7 @@ A job's key is "<kind>:<what it's about>":
   lookup  a council's lookup is failing, for people signing up or in the nightly check (services/lookup_check.py)
   addresses  the address search is failing, so people joining have to type their house number
   spend   far more address lookups than people joining, and each one costs money
+  days    people who've just joined and their council has given us no days for them (services/no_days.py)
   quiet   a resident with nothing coming up: their council's calendar may have stopped
   typed   days somebody typed in that aren't the council's, or that nothing can confirm (services/typed.py)
   undelivered  WhatsApp took a reminder, then said it never arrived
@@ -192,7 +193,8 @@ def lookup_failed(db: Session, council: Council, district: str, error: str, supp
         councils = dict(sorted({**known, council.gss_code: council.name}.items(), key=lambda c: c[1]))
         raise_job(db, GRANICUS, "Granicus is down, and councils' lookups with it",
                   [f"{', '.join(councils.values())} so far. It runs the online forms of about 45 councils, so there's nothing "
-                   "to mend here. People there are switched on, told their days will follow, and we keep asking."],
+                   "to mend here. People there are switched on, told their days will follow, and we keep asking. Whoever has just "
+                   "joined is a job of their own, to find their days another way."],
                   who=met, councils=councils, raw=error[:300])
         settle(db, f"lookup:{council.gss_code}", "it's the supplier")
         return
@@ -343,12 +345,13 @@ def who(user: User) -> str:
 def run_dry(db: Session, now: datetime | None = None) -> int:
     """A resident with nothing coming up (the watchdog's rule: two weeks, four over Christmas): their
     council's calendar may have stopped. One job a road, off the board when dates turn up again."""
+    from app.services import no_days
     from app.services import reminders as R
 
-    today, quiet = _london(now).date(), {}
+    today, quiet, joined = _london(now).date(), {}, no_days.people(db)
     until = today + (R.WATCH_DRY_XMAS if R._over_christmas(today, today + R.WATCH_DRY) else R.WATCH_DRY)
     for u in db.scalars(select(User).where(User.status == UserStatus.active, User.phone_e164.is_not(None))):
-        if u.property is None or any(today < d <= until for d in R.effective_collections(db, u)):
+        if u.property is None or u.id in joined or any(today < d <= until for d in R.effective_collections(db, u)):
             continue
         council = u.property.council.name if u.property.council else "Their council"
         road = hashlib.sha256(u.property.round_key.encode()).hexdigest()[:12]  # the key can hold an address
@@ -765,17 +768,18 @@ def can_wake(now: datetime) -> bool:
     return bool(s.claude_fire_url and s.claude_fire_token) and 7 <= _london(now).hour < 23
 
 
-def wake_claude(db: Session, waiting: list[ChangeLog]) -> bool:
+def wake_claude(db: Session, waiting: list[ChangeLog], about: str = "Waiting for an answer", lines: list[str] = ()) -> bool:
     """Start Claude's scheduled task "Answer a resident" now: a run of its own for whoever has just written
     (CLAUDE_FIRE_URL, CLAUDE_FIRE_TOKEN; up to 30 an hour). What we send is who, by their last four digits,
-    and where in Slack: nothing a resident wrote goes with it. Other jobs wait for the next look."""
+    and where in Slack: nothing a resident wrote goes with it. The same task looks for bin days, when that's
+    what it's about (services/no_days.py). Other jobs wait for the next look."""
     s = get_settings()
-    who_ = [f"{r.diff['who'][-1].split(' ')[0]} {r.diff.get('link', '')}".strip() for r in waiting]
+    who_ = lines or [f"{r.diff['who'][-1].split(' ')[0]} {r.diff.get('link', '')}".strip() for r in waiting]
     headers = {"Authorization": f"Bearer {s.claude_fire_token}", "anthropic-version": "2023-06-01",
                "anthropic-beta": s.claude_fire_beta}
     try:
-        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": "Waiting for an answer:\n" + "\n".join(who_)}, headers=headers)
-        if r.status_code == 400:  # it may not take a text with it: the board says who's waiting too
+        r = httpx.post(s.claude_fire_url, timeout=10, json={"text": f"{about}:\n" + "\n".join(who_)}, headers=headers)
+        if r.status_code == 400 and not lines:  # it may not take a text with it: the board says who's waiting too
             r = httpx.post(s.claude_fire_url, timeout=10, json={}, headers=headers)
         ok, said = r.status_code < 300, str(r.status_code)
     except httpx.HTTPError as e:
