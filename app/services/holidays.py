@@ -134,9 +134,11 @@ class Page:
         """What the page would call this bin. "Brown bin" is garden waste to most councils and
         glass and cans in Barnsley: the entry says ("bins"), then the council's own colours."""
         colour = colour_of(label.lower())
-        if not colour or not _JUST_A_COLOUR.fullmatch(label.strip().lower()):
+        said, told = label.strip().lower(), self.entry.get("bins", {}).get(colour)
+        if told and said == colour:  # only "Green": the entry has to say, a colour alone can be anything
+            return told
+        if not colour or not _JUST_A_COLOUR.fullmatch(said):
             return category
-        told = self.entry.get("bins", {}).get(colour)
         if told:
             return told
         kinds = [k for k in ("recycling", "general", "food", "garden")
