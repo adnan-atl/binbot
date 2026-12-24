@@ -27,7 +27,7 @@ Line = tuple[str, str]
 
 BEAT = "worker_beat"  # ChangeLog kind, one row: when the worker last ran, and which version it is
 QUIET_FOR = timedelta(minutes=3)  # it writes every minute
-GOING_LIVE = timedelta(minutes=20)  # tests and a rebuild take about 8
+GOING_LIVE = timedelta(minutes=30)  # tests and a rebuild take about 8, and it waits for reminders (autoupdate.sh)
 OVERDUE = timedelta(minutes=5)  # reminders go every minute
 JUST_NOW = timedelta(hours=3)  # stuck for longer is on the board already, and would hide what a merge broke
 MOVES = Path(__file__).resolve().parents[2] / ".git/logs/HEAD"  # copied into the image (.dockerignore)

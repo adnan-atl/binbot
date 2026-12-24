@@ -11,7 +11,7 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 |---|---|
 | **The board** | One post a day in #binjamin-inbox from 7am, kept up to date: what needs Adnan, what Claude is on, what's been sorted. Its thread has the details of every open job, and answers questions (below) |
 | **Residents** | One thread each in #binjamin-inbox. ✅ on a reply sends it. 👌 says there's nothing to answer |
-| **Fixes** | Pull requests on GitHub. Merging one puts it live in about 8 minutes |
+| **Fixes** | Pull requests on GitHub. Merging one puts it live in about 8 minutes, or up to 15 more on the hour from 4pm to 9pm |
 | **The numbers** | #binjamin-analytics, at midnight |
 | **Sign-ups** | #binjamin-signups: everyone switched on, and when days arrive for somebody who joined without any |
 
@@ -55,7 +55,10 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
   nobody is shown days until only one pattern fits everything their council said. `ops saved` says how far
   it's got; Wiltshire starts at once and the others on 10 January. `SAVE_AHEAD=false` stops the asking. The holidays in `BREAKS` run to August 2027.
 - **Itself.** Restarts what stops, goes back to the last version if a new one doesn't come up, clears
-  old builds, says when the disk is filling (`deploy/autoupdate.sh`).
+  old builds, says when the disk is filling (`deploy/autoupdate.sh`). An update waits from ten to until five
+  past the hour while reminders go out, 4pm to 9pm, so a merge is fine at any time: never ask Adnan to time one.
+  Reminders go 50 at a time, each lot written down before the next, and the worker finishes the lot it's on before
+  an update stops it.
 
 ## Never too many messages
 
@@ -115,7 +118,7 @@ task. Without it, 2 and 3 still work, and Claude sees the message at its next lo
 
 ## After a merge
 
-`ops health`, about 10 minutes later. One command, a few seconds, and it only reads. The first line is the
+`ops health`, about 10 minutes later (25 if the merge was close to the hour, 4pm to 9pm). One command, a few seconds, and it only reads. The first line is the
 answer: "All good.", or how many things need a look. Then a line each (`app/services/health.py`):
 
 - which version is live, and whether that's everything merged. "Still going live" means ask again in a few minutes

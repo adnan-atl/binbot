@@ -133,7 +133,9 @@ test recipients get messages. The site itself works for everyone.
 After this, every push to main that passes the tests goes live by itself within a few minutes, and a
 push with failing tests never deploys. Nothing logs in to the server: GitHub moves a `live` branch to
 the tested commit, and the server checks `live` every 2 minutes and rebuilds when it moves. If the
-new version doesn't come up healthy, it goes back to the previous one by itself.
+new version doesn't come up healthy, it goes back to the previous one by itself. It never starts an
+update between ten to and five past the hour while reminders go out (4pm to 9pm); for something that
+can't wait, on the server: `BINJAMIN_UPDATE_NOW=1 bash deploy/autoupdate.sh`.
 Every run (every 2 minutes, deploy or not) also checks that all containers are running and the
 site answers through Caddy: anything stopped is started again, and if that doesn't fix it the team
 gets one Slack alert in SLACK_ALERTS_CHANNEL (and another when it's back). Runs never overlap.

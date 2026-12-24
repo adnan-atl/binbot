@@ -311,7 +311,8 @@ class Reminder(Base):
     provider_message_id: Mapped[str | None] = mapped_column(String(80))
     reply: Mapped[str | None] = mapped_column(String(40))  # done | snooze | stop
     # Failed sends so far: a failed reminder is tried again a little later (RETRY_AFTER_MINUTES)
-    # before it's given up on and the team is told (inbox.alert_failed_reminders)
+    # before it's given up on and the team is told (inbox.alert_failed_reminders). The one being sent
+    # counts too, until it's gone
     attempts: Mapped[int] = mapped_column(default=0, server_default="0")
 
 

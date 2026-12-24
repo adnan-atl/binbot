@@ -1,6 +1,9 @@
 """Worker process: runs the monitor jobs on a schedule. `python -m app.workers.main`."""
 from datetime import datetime, timedelta, timezone
 import logging
+from queue import SimpleQueue
+import signal
+import threading
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
@@ -40,6 +43,25 @@ def refresh_then_book(db):
 def follow_then_book(db):
     """What the councils' Christmas pages say first, then a reminder for every collection."""
     return {**put_right.follow_pages(db), "booked": top_up_reminders(db)}
+
+
+def run(sched) -> None:
+    """Run until an update stops this process, and finish what's running first. A container's only process
+    ignores being told to stop unless it listens for it, and is killed ten seconds later in the middle of
+    whatever it's doing. This starts nothing new, lets what's running finish (a minute at most:
+    stop_grace_period in deploy/docker-compose.prod.yml), then stops."""
+    told = SimpleQueue()  # the one thing that's safe to use from a signal, wherever it lands
+
+    def stop():
+        told.get()
+        log.info("stopping: finishing what's running first")
+        sched.shutdown()
+
+    stopping = threading.Thread(target=stop, name="stopping", daemon=True)
+    stopping.start()
+    signal.signal(signal.SIGTERM, lambda *_: told.put(True))
+    sched.start()
+    stopping.join()  # Python starts no more threads once this one ends, and sending needs them
 
 
 def main():
@@ -95,7 +117,7 @@ def main():
     sched.add_job(_with_db(xmas_lists.send_due), "interval", minutes=1, id="xmas-lists")
     sched.add_job(_with_db(send_fallbacks), "interval", seconds=15, id="fallbacks")
     log.info("worker up")
-    sched.start()
+    run(sched)
 
 
 if __name__ == "__main__":
