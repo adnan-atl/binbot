@@ -282,6 +282,16 @@ def sent_to(gss: str | None, label: str, category: str, usual: date) -> date | N
     return (found[0].moves(found[0].kind(label, category)) or [{}])[0].get(usual) if len(found) == 1 else None
 
 
+def goes_out(gss: str | None, label: str, usual: date) -> date | None:
+    """The day a bin with this usual day goes out by the council's page: the same one when the page
+    doesn't move it, None when it says there's no collection."""
+    found = pages(gss)
+    if len(found) != 1:
+        return usual
+    kind = found[0].kind(label, categorise(label, gss).value)
+    return (found[0].moves(kind) or [{}])[0].get(usual, usual)
+
+
 def lookup_moves(gss: str | None, items: list, today: date | None = None) -> list:
     """What a council's lookup says, with the Christmas changes it left out."""
     found = pages(gss)

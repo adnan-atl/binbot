@@ -88,8 +88,17 @@ def plain_label(label: str) -> str:
     return _NO_GARDEN.sub("", _HOLIDAY_NOTE.sub("", label)).strip() or label
 
 
+# Cheshire East's lookup names the crew's job, and changes it from one day to the next: a home's "Empty
+# Standard General Waste" was "Empty Bin Large General Waste" on 23 Dec 2026. That made it a new bin
+# nobody had switched on, and the reminder for Wed 30 Dec was dropped.
+_SAME_JOB = {"E06000049": (re.compile(r"^Empty (Bin )?(Standard|Large) ", re.IGNORECASE), "Empty Standard ")}
+
+
 def get_or_create_bin_type(db: Session, council: Council, label: str) -> BinType:
     label = plain_label(label)
+    if council.gss_code in _SAME_JOB:
+        job, name = _SAME_JOB[council.gss_code]
+        label = job.sub(name, label)
     bt = db.scalar(
         select(BinType).where(BinType.council_id == council.id, BinType.council_label == label)
     )
