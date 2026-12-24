@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from app.models import CollectionEvent, Reminder, ReminderStatus, User
+from app.models import Reminder, ReminderStatus, User
 from app.services import jobs, xmas_check as C
 from app.tools import ops
 from tests.test_inbox import _on, slack  # noqa: F401
