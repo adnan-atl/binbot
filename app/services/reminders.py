@@ -315,10 +315,7 @@ def _mark_announced(rows: list[Referral], when: datetime) -> None:
         row.announced_at = when
 
 
-NOT_SURE = ", not confirmed: your council may have changed it for Christmas"  # after the day, inside the brackets
-
-
-def render_reminder(user: User, r: Reminder, note: str = "") -> str:
+def render_reminder(user: User, r: Reminder) -> str:
     names = [bin_tag(b) for b in r.bins]
     when = "tomorrow" if user.reminder_mode == ReminderMode.night_before else "today"
     if len(names) == 1:
@@ -326,7 +323,7 @@ def render_reminder(user: User, r: Reminder, note: str = "") -> str:
     else:
         head = f"{', '.join(names[:-1])} and {names[-1]} go out {when}"
     day = r.collection_date.strftime("%a %-d %b")
-    return (f"{head} ({day}{note}).\nReply DONE when it's out, SNOOZE for a nudge later, or WRONG if "
+    return (f"{head} ({day}).\nReply DONE when it's out, SNOOZE for a nudge later, or WRONG if "
             f"that's not your bin day. STOP to stop.")
 
 
@@ -373,8 +370,6 @@ def dispatch_due(db: Session, now_utc: datetime | None = None) -> int:
 
 def _send_lot(db: Session, due: list[Reminder], now_utc: datetime) -> tuple[int, list]:
     """How many went, and the ones given up on with why."""
-    from app.services import doubts
-
     global last_errors
     s = get_settings()
     news_template = s.meta_reminder_news_template if uses_template(s.meta_reminder_news_template) else ""
@@ -393,9 +388,8 @@ def _send_lot(db: Session, due: list[Reminder], now_utc: datetime) -> tuple[int,
         # this fails and nothing is sent, instead of the same reminder going again every minute.
         r.attempts = (r.attempts or 0) + 1
         when = "tomorrow" if user.reminder_mode == ReminderMode.night_before else "today"
-        note = NOT_SURE if doubts.nobody_knows(db, user, r, now_utc) else ""
-        params = [_join([bin_tag(b) for b in r.bins]), when, r.collection_date.strftime("%a %-d %b") + note]
-        body = render_reminder(user, r, note)
+        params = [_join([bin_tag(b) for b in r.bins]), when, r.collection_date.strftime("%a %-d %b")]
+        body = render_reminder(user, r)
         news = referral_news(db, user) if (news_template or free_text) else None
         if news:
             with_news.append((r, (user.phone_e164, params + [news[0]], f"{body}\n\n{news[0]}"), news[1]))
