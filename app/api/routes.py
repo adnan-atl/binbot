@@ -158,9 +158,10 @@ def own_calendar(user_id: str, body: S.OwnCalendarIn, request: Request,
     prop = user.property
     if prop is None:
         raise HTTPException(400, "No property on this user")
-    before = (prop.round_key, prop.uprn, prop.house_number, prop.address_line)
+    before = (prop.round_key, prop.uprn, prop.house_number, prop.address_line, prop.locality)
     if body.uprn:
         prop.uprn, prop.house_number, prop.address_line = body.uprn, body.house_number, body.address_line
+        prop.locality = geo.cached_locality(prop.postcode, prop.uprn)
     elif body.house_number:
         prop.house_number, prop.address_line = body.house_number, body.address_line
     own_round(db, prop)
@@ -168,7 +169,7 @@ def own_calendar(user_id: str, body: S.OwnCalendarIn, request: Request,
     res = refresh_round(db, prop, source=source)
     if res.error:
         # Never leave someone worse off than before: go back to the street's calendar.
-        prop.round_key, prop.uprn, prop.house_number, prop.address_line = before
+        prop.round_key, prop.uprn, prop.house_number, prop.address_line, prop.locality = before
         db.commit()
         return S.StartOut(user_id=user.id, property_id=prop.id, council=prop.council.name,
                           source="neighbours", shared=True, bins=_bins_out(db, user),
