@@ -1483,6 +1483,105 @@ def _bh_once(lookup: LookupInput) -> list[RawCollection]:
         d.quit()
     return bh_parse(text)
 
+# ---- Hertsmere ------------------------------------------------------------------------------
+# The council's search gives each round's day and name ("Refuse Monday Refuse Mon 1 B") and leaves
+# the weeks to its PDF calendars, A and B. Upstream puts every bin out every week and knows nothing
+# of Christmas: a home there was down for all four bins on Mon 28 Dec 2026, when only black and food
+# go, on the Tuesday. The weeks and the changes below are from both calendars (Christmas 2026 and
+# January to June 2027), read 24 Dec 2026.
+HERTSMERE = "https://hertsmere-services.onmats.com/w/webpage/round-search"
+HERTSMERE_UNTIL = date(2027, 6, 30)  # the calendars' last day. Put the next ones in before then
+_HM_BLACK_WEEK = {"A": date(2026, 12, 21), "B": date(2026, 12, 28)}  # a Monday; brown and green go the other week
+_HM_KINDS = {"refuse": "black", "recycling": "brown", "green": "brown", "food": "every"}
+_HM_NO_GREEN = (date(2026, 12, 21), date(2027, 1, 1))
+# "If two days are listed, put your bin out on the first": so Tue 22 Dec is Mon 21, and Tue 29 Dec stays
+_HM_CHRISTMAS = {
+    date(2026, 12, 22): date(2026, 12, 21), date(2026, 12, 23): date(2026, 12, 22),
+    date(2026, 12, 24): date(2026, 12, 23), date(2026, 12, 25): date(2026, 12, 24),
+    date(2026, 12, 28): date(2026, 12, 29), date(2027, 1, 1): date(2027, 1, 2),
+}
+# Any other bank holiday makes that day and the rest of its week a day later
+_HM_HOLIDAYS = (date(2027, 3, 26), date(2027, 3, 29), date(2027, 5, 3), date(2027, 5, 31))
+
+
+def _hm_goes_out(usual: date) -> date:
+    late = any(h <= usual and h.isocalendar()[:2] == usual.isocalendar()[:2] for h in _HM_HOLIDAYS)
+    return _HM_CHRISTMAS.get(usual, usual + timedelta(days=late))
+
+
+def hertsmere_rows(html: str, today: date) -> list[RawCollection]:
+    """Each round's dates for the next 12 weeks. A round we can't place on a calendar is an error,
+    never a guess."""
+    table = BeautifulSoup(html, "html.parser").select_one("table.table-striped tbody")
+    rows = [[td.get_text(" ", strip=True) for td in tr.find_all("td")] for tr in table.find_all("tr")] if table else []
+    rows = [r for r in rows if len(r) >= 3 and r[0]]
+    if not rows:
+        raise NoCollectionsForAddress("hertsmere.gov.uk: no rounds listed for this address")
+    letters = {m.group(1) for r in rows if (m := re.search(r"\b([AB])$", r[2]))}
+    out = []
+    for label, day, name in (r[:3] for r in rows):
+        kind = _HM_KINDS.get(label.lower())
+        if kind is None or day.lower() not in WEEKDAYS or len(letters) != 1:
+            raise AdapterError(f"hertsmere.gov.uk: can't place the round {label!r}, {name!r}", retryable=False)
+        first = _HM_BLACK_WEEK[min(letters)] - timedelta(weeks=4) + timedelta(days=WEEKDAYS[day.lower()])
+        first += timedelta(weeks=kind == "brown")
+        step = timedelta(weeks=1 if kind == "every" else 2)
+        until = min(today + timedelta(weeks=12), HERTSMERE_UNTIL)
+        while first <= until:
+            paused = label.lower() == "green" and _HM_NO_GREEN[0] <= first <= _HM_NO_GREEN[1]
+            when = _hm_goes_out(first)
+            if when >= today and not paused:
+                out.append(RawCollection(label, when, usual=first if when != first else None))
+            first += step
+    if not out:
+        raise AdapterError("hertsmere.gov.uk: the calendars we've read have run out", retryable=False)
+    return sorted(out, key=lambda c: (c.date, c.label))
+
+
+def hertsmere(lookup: LookupInput) -> list[RawCollection]:
+    if not lookup.postcode:
+        raise MissingInput("postcode")
+    if not lookup.house_number:
+        raise MissingInput("house_number")
+    from app.adapters.ukbcd import _browser_slots
+
+    with _browser_slots():
+        return hertsmere_rows(_hertsmere_page(lookup), date.today())
+
+
+def _hertsmere_page(lookup: LookupInput) -> str:
+    from selenium.common.exceptions import TimeoutException
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support import expected_conditions as EC
+    from selenium.webdriver.support.wait import WebDriverWait
+    from uk_bin_collection.uk_bin_collection.common import create_webdriver
+
+    from app.core.config import get_settings
+
+    d = create_webdriver(get_settings().selenium_url or None, True, UA, __name__)
+    try:
+        d.get(HERTSMERE)
+        w = WebDriverWait(d, 20)
+        w.until(EC.presence_of_element_located(
+            (By.CLASS_NAME, "relation_path_type_ahead_search"))).send_keys(lookup.postcode)
+        w.until(EC.presence_of_element_located((By.CSS_SELECTOR, "ul.result_list li")))
+        # The number and a space, so 1 isn't 10
+        picked = d.execute_script(
+            "for (const li of document.querySelectorAll('ul.result_list li')) {"
+            " if ((li.getAttribute('aria-label') || '').toLowerCase().startsWith(arguments[0])) {"
+            " li.click(); return true; } } return false;", f"{lookup.house_number.strip().lower()} ")
+        if not picked:
+            raise NoCollectionsForAddress("address not in Hertsmere's list for this postcode")
+        w.until(EC.element_to_be_clickable((
+            By.CSS_SELECTOR, "input.fragment_presenter_template_edit.btn.bg-primary.btn-medium[type='submit']"))).click()
+        w.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), 'Collection days')]")))
+        return d.page_source
+    except TimeoutException as e:
+        raise AdapterError("HertsmereBoroughCouncil: page didn't answer (timed out)") from e
+    finally:
+        d.quit()
+
+
 # ---- East Hampshire -------------------------------------------------------------------------
 # Its PDF calendar marks a collection moved for a bank holiday in orange, without saying which bin.
 # The council's Christmas page gives the day each one moved from, and the bins alternate every two
@@ -1628,6 +1727,7 @@ OVERRIDES = {
     "OxfordCityCouncil": oxford,
     "StroudDistrictCouncil": stroud,
     "EastHampshireDC": east_hampshire,  # names the bins on bank holiday changes
+    "HertsmereBoroughCouncil": hertsmere,  # upstream has every bin out every week
     "BrightonandHoveCityCouncil": brighton_and_hove,  # Enter on the button stopped working
 }
 
