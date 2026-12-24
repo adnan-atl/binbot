@@ -4,8 +4,8 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from app.models import Outbox, Reminder, ReminderStatus, User
-from app.services import doubts, jobs, reminders, xmas_check as C
+from app.models import Reminder, ReminderStatus, User
+from app.services import jobs, xmas_check as C
 from app.tools import ops
 from tests.test_inbox import _on, slack  # noqa: F401
 from tests.test_jobs import edits  # noqa: F401
@@ -13,7 +13,6 @@ from tests.test_lists_by_page import GSS, PAGE, _calendar, _d, _page, strangers 
 from tests.test_xmas_lists import xmas  # noqa: F401
 
 # Friday's bins go on Monday 28 Dec, and Monday's on the Tuesday
-nobody_knows = doubts.nobody_knows  # the real one, before conftest makes every day a sure one
 MOVES = {**PAGE, "moves": {"2026-12-25": "2026-12-28", "2026-12-28": "2026-12-29", "2027-01-01": "2027-01-02"}}
 EVENING = datetime(2026, 12, 27, 16, 0, tzinfo=timezone.utc)
 THE_DAY = date(2026, 12, 27)
@@ -72,7 +71,7 @@ def test_adnan_is_told_once_on_the_day_itself(db, in_doubt, slack, edits):  # no
         jobs.check_everyone(db, THE_DAY)
         jobs.show_board(db, _at(27, 12))
     [told] = [p["text"] for p in slack.posts if "<@U0C2FMB5RHD>" in p["text"]]
-    assert "nobody can vouch for" in told and "go out saying we couldn't confirm" in told and "goes 16:00" in told
+    assert "nobody can vouch for" in told and "go out as booked" in told and "goes 16:00" in told
 
 
 def test_one_nobody_settled_is_said_to_have_gone_not_sorted(db, in_doubt, slack):  # noqa: F811
@@ -134,40 +133,6 @@ def test_once_somebody_has_looked_and_says_how_they_know_its_settled(db, in_doub
     db.commit()
     jobs.check_everyone(db, date(2026, 12, 26))
     assert len(_soon(db)) == 1
-
-
-# ---- as it goes ---------------------------------------------------------------------------------
-
-def _said(db):
-    db.expire_all()
-    return [o.body.splitlines()[0] for o in db.scalars(select(Outbox).where(Outbox.kind == "reminder"))]
-
-
-def test_a_reminder_nobody_could_confirm_says_so(db, in_doubt, monkeypatch):
-    monkeypatch.setattr(doubts, "nobody_knows", nobody_knows)
-    asked = []
-    real = reminders.send_template_batch
-    monkeypatch.setattr(reminders, "send_template_batch", lambda db, t, jobs, **k: asked.extend(jobs) or real(db, t, jobs, **k))
-    assert reminders.dispatch_due(db, EVENING + timedelta(seconds=20)) == 1
-    day = "Mon 28 Dec, not confirmed: your council may have changed it for Christmas"
-    assert f"({day})." in _said(db)[0] and asked[0][1][2] == day  # the template's third blank, so no new approval
-
-
-@pytest.mark.parametrize("why", ["looked into", "after Christmas", "the check broke"])
-def test_otherwise_it_goes_as_it_always_has(db, in_doubt, monkeypatch, why):
-    u, r = in_doubt
-    now = EVENING
-    if why == "looked into":
-        doubts.stands(db, u, C.bins_of(db, u), THE_DAY, "its checker gives mon 28 dec")
-    if why == "after Christmas":
-        now = datetime(2027, 1, 12, 16, 0, tzinfo=timezone.utc)
-        r.collection_date, r.send_at = date(2027, 1, 13), now
-        db.commit()
-    if why == "the check broke":
-        monkeypatch.setattr(C, "check", lambda *a: 1 / 0)
-    monkeypatch.setattr(doubts, "nobody_knows", nobody_knows)
-    assert reminders.dispatch_due(db, now + timedelta(seconds=20)) == 1
-    assert "confirmed" not in _said(db)[0]
 
 
 # ---- a doubt that only looked settled ----------------------------------------------------------

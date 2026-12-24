@@ -92,12 +92,3 @@ def _nobody_looks_up_a_councils_address(monkeypatch):
     from app.services import jobs
 
     monkeypatch.setattr(jobs, "_leads_to", lambda host, target: False)
-
-
-@pytest.fixture(autouse=True)
-def _every_day_is_sure(monkeypatch):
-    """The demo homes' made-up days don't fit any council's real page, so from 22 December to 9 January their
-    reminders would all say they aren't confirmed. test_doubts.py asks the real thing."""
-    from app.services import doubts
-
-    monkeypatch.setattr(doubts, "nobody_knows", lambda *a: False)
