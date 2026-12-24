@@ -199,12 +199,12 @@ def _by_number(uprns: list[str]) -> list[str]:
     return _spread(long if len(long) >= SMALLEST else sorted(uprns, key=int))
 
 
-def fill(db: Session, read=ons_addresses.read) -> int:
-    """The postcodes of every area that has none yet. A few minutes, once."""
+def fill(db: Session, now: datetime, read=ons_addresses.read) -> int:
+    """The postcodes of every area that has none yet, due tonight. A few minutes, once."""
     have = set(db.scalars(select(SavedRound.gss_code).distinct()))
     db.commit()
     wanted = {g: a for g, a in AREAS.items() if g not in have}
-    new, now = 0, datetime.now(UTC)
+    new = 0
     for region in sorted({a.region for a in wanted.values()}):
         here = {g for g, a in wanted.items() if a.region == region}
         for (gss, postcode), uprns in read(region, here).items():
@@ -309,7 +309,7 @@ def collect(db: Session, now: datetime | None = None) -> dict:
         return {}
     now = now or datetime.now(UTC)
     try:
-        new = fill(db)
+        new = fill(db, now)
     except (httpx.HTTPError, OSError, StopIteration, ValueError) as e:  # tomorrow, then
         log.warning("couldn't read the ONS list of addresses: %s", type(e).__name__)
         db.rollback()

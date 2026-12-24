@@ -237,15 +237,23 @@ def test_it_never_pays_for_an_address_or_touches_a_calendar(db, council, monkeyp
     assert db.scalars(select(Property)).all() == [] and db.scalars(select(CollectionEvent)).all() == []
 
 
+def test_new_postcodes_are_asked_about_the_same_night(db, council, monkeypatch):
+    """24 Dec 2026, the first night: they were filled in as due a moment after the night began, so none was."""
+    homes = [str(100000000000 + i) for i in range(6)]
+    council[0].update({h: {"Refuse": days(3, 17, 31)} for h in homes})
+    monkeypatch.setattr(saved_days.fill, "__defaults__", (lambda region, councils: {(HACKNEY, "E8 1AA"): homes},))
+    assert saved_days.collect(db)["Hackney"] == {"asked": 1, "answered": 1, "failed": 0}
+
+
 def test_switched_off_it_does_nothing(db, monkeypatch):
     monkeypatch.setattr(saved_days.get_settings(), "save_ahead", False)
-    monkeypatch.setattr(saved_days, "fill", lambda db: pytest.fail("off"))
+    monkeypatch.setattr(saved_days, "fill", lambda db, now: pytest.fail("off"))
     assert saved_days.collect(db) == {}
 
 
 def test_it_waits_for_christmas_where_that_is_all_a_council_can_say(db, monkeypatch):
     asked = []
-    monkeypatch.setattr(saved_days, "fill", lambda db: 0)
+    monkeypatch.setattr(saved_days, "fill", lambda db, now: 0)
     monkeypatch.setattr(saved_days, "_ask_council", lambda gss, until, now: asked.append(gss))
     saved_days.collect(db, datetime(2026, 12, 28, 0, 15, tzinfo=UTC))
     assert asked == ["E06000054"]  # Wiltshire says two months
@@ -310,7 +318,7 @@ def test_the_postcodes_are_filled_in_once(db, council, monkeypatch):
         calls.append(region)
         return {(HACKNEY, "E8 1AA"): many, (HACKNEY, "E8 1AB"): many[:2], (HACKNEY, "E9 1AA"): many}
 
-    assert saved_days.fill(db, read) == 1 and saved_days.fill(db, read) == 0
+    assert saved_days.fill(db, NIGHT, read) == 1 and saved_days.fill(db, NIGHT, read) == 0
     r = kept_row(db)
     assert calls == ["LN"] and r.postcode == "E8 1AA" and len(r.homes) == len(set(r.homes)) == 6
     assert "0 of 1 postcodes" in saved_days.look(db)[0]
