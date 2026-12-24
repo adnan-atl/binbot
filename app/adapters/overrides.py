@@ -681,8 +681,9 @@ def itouch_crypt(data: bytes, encrypt: bool, pair: tuple[bytes, bytes] = ITOUCH_
 
 
 def itouchvision(lookup: LookupInput, ids: dict, site: str, *, names: dict | None = None,
-                 client: httpx.Client | None = None) -> list[RawCollection]:
-    """Next collection per bin from an iTouchVision council, by UPRN, without a browser."""
+                 christmas: str | None = None, client: httpx.Client | None = None) -> list[RawCollection]:
+    """Next collection per bin from an iTouchVision council, by UPRN, without a browser.
+    christmas: the council's code, when the portal marks the dates it has moved and leaves some out."""
     if not lookup.uprn:
         raise MissingInput("uprn")
     payload = json.dumps({"P_UPRN": str(lookup.uprn), **ids, "P_LANG_CODE": "EN"}).encode()
@@ -719,13 +720,25 @@ def itouchvision(lookup: LookupInput, ids: dict, site: str, *, names: dict | Non
                 continue
             if name:
                 items.append(RawCollection(name, when))
+                if christmas and str(row.get("isRescheduled")).lower() != "true":
+                    items[-1:] = _by_the_page(christmas, items[-1])
     if not items:
         raise NoCollectionsForAddress(f"{site}: no collections listed for this address")
     return items
 
 
+def _by_the_page(gss: str, item: RawCollection) -> list[RawCollection]:
+    """A date the portal gives as an ordinary one, on the day the council's Christmas page has for it."""
+    from app.services import holidays  # it reads the adapters itself
+    to = holidays.goes_out(gss, item.label, item.date)
+    return [] if to is None else [item if to == item.date else RawCollection(item.label, to, usual=item.date)]
+
+
+# The portal marks a date it has moved ("isRescheduled": "true"). On 24 Dec 2026 it had done that for
+# Monday's and Friday's homes and not for the rest: Tuesday's were still down for Tue 29 Dec, when the
+# council's page, read the same day, has them on Wed 30. So only the unmarked dates follow the page.
 def somerset_direct(lookup: LookupInput, *, client: httpx.Client | None = None) -> list[RawCollection]:
-    return itouchvision(lookup, SOMERSET_IDS, "somerset (iTouchVision)", client=client)
+    return itouchvision(lookup, SOMERSET_IDS, "somerset (iTouchVision)", christmas="E06000066", client=client)
 
 
 # Torfaen is on the same portal (its library scraper drives a browser there and times out).

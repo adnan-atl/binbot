@@ -67,7 +67,7 @@
 {
   "code": "E06000066",
   "council": "Somerset",
-  "checked": "2026-12-22, somerset.gov.uk",
+  "checked": "2026-12-24, somerset.gov.uk",
   "timetable": "a_day_later",
   "categories": {
     "garden": {"paused": ["2026-12-25", "2027-01-08"]}

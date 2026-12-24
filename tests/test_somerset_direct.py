@@ -101,3 +101,28 @@ def test_an_error_page_is_only_asked_for_once():
         somerset_direct(LookupInput(postcode="TA6 4AA", uprn="1"),
                         client=httpx.Client(transport=httpx.MockTransport(handler)))
     assert len(asked) == 1
+
+
+def _december(*rows):
+    reply = {"collectionDay": [{"binType": b, "collectionDay": d, **({"isRescheduled": m} if m else {})}
+                               for b, d, m in rows]}
+    return [(i.label, i.date, i.usual) for i in somerset_direct(
+        LookupInput(postcode="TA6 4AA", uprn="1"), client=_client([], reply=reply))]
+
+
+def test_a_date_the_portal_hasnt_moved_follows_the_councils_page():
+    """24 Dec 2026: Tuesday's homes were still down for Tue 29 Dec. The page has them on Wed 30."""
+    assert _december(("Rubbish Collection", "29-12-2026", None), ("Food Recycling", "07-01-2027", "false")) == [
+        ("Rubbish Collection", date(2026, 12, 30), date(2026, 12, 29)),
+        ("Food Recycling", date(2027, 1, 8), date(2027, 1, 7))]
+
+
+def test_a_date_the_portal_has_moved_isnt_moved_twice():
+    """Friday's homes on Mon 28 Dec, and Monday's on Tue 29."""
+    assert _december(("Rubbish Collection", "28-12-2026", "true"), ("Food Recycling", "29-12-2026", "true")) == [
+        ("Rubbish Collection", date(2026, 12, 28), None), ("Food Recycling", date(2026, 12, 29), None)]
+
+
+def test_after_christmas_nothing_moves():
+    assert _december(("Rubbish Collection", "12-01-2027", None)) == [
+        ("Rubbish Collection", date(2027, 1, 12), None)]
