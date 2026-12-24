@@ -133,7 +133,9 @@ def _source(module: str) -> str:
 
 def hosts(spec: AdapterSpec) -> set[str]:
     """The council sites a scraper asks: many ask another one than the page it's listed under."""
-    return set(re.findall(r"https?://([\w.-]+\.gov\.uk)", f"{spec.url} {_source(spec.module)}"))
+    said = f"{spec.url} {_source(spec.module)}"
+    # Some forms are at the supplier's own address for the council, not one ending gov.uk (East Cambridgeshire)
+    return {*re.findall(r"https?://([\w.-]+\.gov\.uk)", said), *re.findall(r"[\w-]+\.achieveservice\.com", said)}
 
 
 @lru_cache(maxsize=None)

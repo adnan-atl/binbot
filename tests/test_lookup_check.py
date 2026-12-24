@@ -88,6 +88,23 @@ def test_a_supplier_is_known_by_where_the_councils_address_leads(monkeypatch):
     assert jobs.supplier_down(maidstone, error)
 
 
+@pytest.mark.parametrize("gss, name, host", [
+    ("E07000009", "East Cambridgeshire", "eastcambs-self.achieveservice.com"),
+    ("E07000046", "Torridge", "torridgedc-self.achieveservice.com"),
+])
+def test_a_form_at_the_suppliers_own_address_is_the_suppliers_trouble(monkeypatch, gss, name, host):
+    from types import SimpleNamespace as N
+
+    monkeypatch.setattr(jobs, "_leads_to", lambda h, target: h == host)
+    assert jobs.supplier_down(N(gss_code=gss, name=name), "'NoneType' object has no attribute 'group'")
+
+
+def test_shropshire_is_asked_with_a_postcode_and_castle_point_with_something_for_a_uprn():
+    shropshire, castle_point = (lookup_check.sample(g, "") for g in ("E06000051", "E07000069"))
+    assert shropshire.postcode and shropshire.house_number
+    assert castle_point.uprn and castle_point.address_line
+
+
 def test_nearly_every_council_has_an_address_to_try_and_none_costs_a_search(monkeypatch):
     monkeypatch.setattr(geo, "lookup_addresses", lambda *a, **k: pytest.fail("that costs money"))
     specs = {**CUSTOM, **load_specs()}
