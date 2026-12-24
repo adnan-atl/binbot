@@ -615,7 +615,8 @@ def fcc_collections(lookup: LookupInput, page_url: str, post_url: str, site: str
         soup = BeautifulSoup(tile[0] if isinstance(tile, list) else str(tile), "html.parser")
         for div in soup.find_all("div", class_="collectionDiv"):
             name = div.find("h3")
-            details = div.find("div", class_="detWrap")
+            # "detWrap" at South Hams, "wdshDetWrap" at West Devon since December 2026
+            details = div.find("div", class_=re.compile("detWrap$", re.I))
             if not name or not details:
                 continue
             m = re.search(r"next scheduled collection is\s+(?:today,\s*|tomorrow,\s*)?"

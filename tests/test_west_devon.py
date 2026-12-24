@@ -21,10 +21,11 @@ def _client(seen, reply):
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_reads_the_next_collection_without_a_browser():
+@pytest.mark.parametrize("wrap", ["detWrap", "wdshDetWrap"])  # the site renamed it in December 2026
+def test_reads_the_next_collection_without_a_browser(wrap):
     seen = []
     items = west_devon(LookupInput(postcode="PL20 6DT", uprn="10013755313"),
-                       client=_client(seen, {"error": {}, "binCollections": {"tile": [[TILE]]}}))
+                       client=_client(seen, {"error": {}, "binCollections": {"tile": [[TILE.replace("detWrap", wrap)]]}}))
     assert [(i.label, i.date.isoformat()) for i in items] == [
         ("Recycling and Food Collection Service", "2026-11-13")]
     assert seen[0][:2] == ("GET", WEST_DEVON)

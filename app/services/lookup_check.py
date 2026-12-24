@@ -38,7 +38,11 @@ UNTESTED = "lookup:untested"
 # Where the library has no address, or one its council doesn't know. Streets, not anybody's home.
 SAMPLES = {
     "E06000034": {"postcode": "RM15 4AA", "house_number": "1", "address_line": "Nare Road, Aveley"},
-    "E07000069": {"postcode": "SS7 1TF", "house_number": "1", "address_line": "Kiln Road, Benfleet"},
+    "E06000051": {"postcode": "SY3 7DD", "house_number": "1", "address_line": "Egland Cottages, Shrewsbury"},
+    # Found by its street, but a scraper that says it needs a UPRN isn't asked without one
+    "E07000069": {"postcode": "SS7 1TF", "uprn": "1", "house_number": "1", "address_line": "Kiln Road, Benfleet"},
+    "E07000047": {"postcode": "PL20 6DT", "uprn": "10001326726", "house_number": "2", "address_line": "Moorland Villas"},
+    "W06000020": {"postcode": "NP4 5AA", "uprn": "100100804857", "house_number": "2", "address_line": "Rowan Crescent"},
     "E07000202": {"postcode": "IP3 0AA", "house_number": "1", "address_line": "Siloam Place, Ipswich"},
     "E09000020": {"postcode": "W11 2PS", "house_number": "11", "address_line": "11 Ladbroke Grove, London"},
 }
