@@ -89,10 +89,13 @@ def categorise(label: str, gss_code: str | None = None) -> BinCategory:
     for cat, needles in _RULES:
         if any(n in l for n in needles):
             return cat
-    return BinCategory.other
+    # Just "Domestic" (Broxbourne, Armagh). Not knowing it, we took the home's calendar to be missing its
+    # general waste and asked the council about two neighbours while somebody waited (24 Dec 2026).
+    return BinCategory.general if _JUST_DOMESTIC.search(l) else BinCategory.other
 
 
 _NOT_RECYCLING = re.compile(r"\b(non|not|un)[\s-]?recycl")
+_JUST_DOMESTIC = re.compile(r"\bdomestic(\s+(collection|service|bin))*\s*$")
 _MIXED = re.compile(r"\b(mixed|co-?mingled)\b.*\brecycl")
 
 
