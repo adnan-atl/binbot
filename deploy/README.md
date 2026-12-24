@@ -133,7 +133,9 @@ test recipients get messages. The site itself works for everyone.
 After this, every push to main that passes the tests goes live by itself within a few minutes, and a
 push with failing tests never deploys. Nothing logs in to the server: GitHub moves a `live` branch to
 the tested commit, and the server checks `live` every 2 minutes and rebuilds when it moves. If the
-new version doesn't come up healthy, it goes back to the previous one by itself.
+new version doesn't come up healthy, it goes back to the previous one by itself. It never starts an
+update between ten to and five past the hour while reminders go out (4pm to 9pm); for something that
+can't wait, on the server: `BINJAMIN_UPDATE_NOW=1 bash deploy/autoupdate.sh`.
 Every run (every 2 minutes, deploy or not) also checks that all containers are running and the
 site answers through Caddy: anything stopped is started again, and if that doesn't fix it the team
 gets one Slack alert in SLACK_ALERTS_CHANNEL (and another when it's back). Runs never overlap.
@@ -169,12 +171,16 @@ sudo systemctl daemon-reload && sudo systemctl enable --now binjamin-update.time
 
 Each release shows under the repo's **Actions** tab as **deploy**.
 
-## 10. Site-down alert (2 minutes)
+## 10. The alarm outside the server (2 minutes)
 
-The reminder alert (step 6) watches the worker. This watches the website: uptimerobot.com → sign
-up (free) → **New monitor** → **HTTP(s)**, URL `https://binjamin.uk/api/ready`, every 5 minutes,
-alert by email. `/api/ready` only answers OK when the site, the database and the scraper container
-are all up, so it also catches a database that's fallen over.
+Every other alarm is sent by the server, so if the server stops, nobody hears. This is the one that would
+tell you: uptimerobot.com → sign up (the free plan is fine for a business) → **New monitor** → **HTTP(s)**,
+URL `https://binjamin.uk/api/ready`, every 5 minutes, alert by email, and by push if you put their app on
+your phone. Nothing changes on the server.
+
+`/api/ready` only answers OK when the site, the database and the scraper are up, the worker has been heard
+from in the last 5 minutes, and no reminder is more than 10 minutes late. An update doesn't set it off. When it
+does go, open the address: it says which part. The reminder alert in step 6 does part of the same job and can wait.
 
 ## Everyday commands
 

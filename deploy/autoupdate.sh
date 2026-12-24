@@ -115,6 +115,22 @@ if [ "$new" = "$old" ]; then facts || true; check_all || exit 1; exit 0; fi
 # wait for live to catch up rather than going back to an older version.
 if git merge-base --is-ancestor "$new" "$old"; then check_all || exit 1; exit 0; fi
 
+# Reminders go out on the hour, 4pm to 9pm in London, which is 15:00 to 21:00 UTC across summer and winter.
+# An update takes about three minutes and restarts the worker that sends them, so from ten to until five
+# past those hours it waits. Nobody has to time a merge.
+sending() {
+  local h m
+  h=$((10#$(date -u +%H))) m=$((10#$(date -u +%M)))
+  if [ "$m" -ge 50 ]; then h=$((h + 1)); elif [ "$m" -ge 5 ]; then return 1; fi
+  [ "$h" -ge 15 ] && [ "$h" -le 21 ]
+}
+# By hand, for something that can't wait: BINJAMIN_UPDATE_NOW=1 bash deploy/autoupdate.sh
+if [ -z "${BINJAMIN_UPDATE_NOW:-}" ] && sending; then
+  echo "${new:0:7} waits until the reminders have gone"
+  check_all || exit 1
+  exit 0
+fi
+
 healthy() {
   for _ in $(seq 1 30); do
     if $C exec -T api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')" 2>/dev/null; then
