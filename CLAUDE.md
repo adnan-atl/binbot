@@ -20,7 +20,8 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
 ## Looking after it
 - `docs/running-it.md` — what runs by itself, what Claude may do alone and what waits for a person.
   Read it before working on a job from the board. The how-to for each kind of job is in
-  `.claude/skills/`: `shift`, `council-page`, `mend-a-lookup`, `resident-reply`.
+  `.claude/skills/`: `shift`, `council-page`, `mend-a-lookup`,
+  `find-days`, `resident-reply`.
 - `app/services/jobs.py` — the board in #binjamin-inbox. `python -m app.tools.ops` — look things up on
   the server without writing a script.
 

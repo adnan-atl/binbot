@@ -33,6 +33,9 @@ At night do all of it. In the day do 1 to 4 and stop.
 - what you sorted, in a line
 - what you couldn't, and what would unstick it
 
+**A `days` job comes straight after the replies**, day or night: somebody has just joined and we have no bin days for
+them. Skill `find-days`, unless its thread says it's been looked for.
+
 If you find a resident was told something wrong, that goes first, whatever the time. Make sure of it before you
 say so: `docs/running-it.md`, "When a resident got something wrong".
 

@@ -226,9 +226,11 @@ def find_calendar(db: Session, user: User) -> None:
 
 
 def check(db: Session, today: date | None = None) -> dict:
+    from app.services import no_days
+
     today = today or date.today()
     found: dict[str, dict] = {}
-    stats = {AGREES: 0, DIFFERS: 0, NOTHING: 0}
+    stats, joined = {AGREES: 0, DIFFERS: 0, NOTHING: 0}, no_days.people(db)
     for user in people(db):
         uid = user.id
         try:
@@ -241,7 +243,7 @@ def check(db: Session, today: date | None = None) -> dict:
         stats[got.state] += 1
         if got.state == AGREES and own_days.adopt(db, user, today):
             db.commit()  # they told us while the council was down: its own calendar from here on
-        if got.state == AGREES or was_checked(db, user):
+        if got.state == AGREES or was_checked(db, user) or (got.state == NOTHING and uid in joined):
             continue
         council = user.property.council
         if got.state == DIFFERS:

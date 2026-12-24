@@ -51,5 +51,8 @@ A `typed` job. `ops typed` lists everybody, `ops resident 1234` shows one person
 - **They're right after all, or it's confirmed:** `ops checked 1234` in the board's thread. Only on the council's
   word or theirs, never because it looks likely.
 
+Nothing to mend, because the council or its supplier is down? Whoever has just joined there still needs their days:
+skill `find-days`.
+
 Never put a resident's address in a test, a commit or a pull request. Go easy on the council: a handful of
 requests, not hundreds.
