@@ -117,6 +117,22 @@ def test_adapter_breakage_flags_council_and_keeps_old_dates(client, db, fake_ada
     assert db.scalar(select(ChangeLog).where(ChangeLog.kind == "adapter_recovered"))
 
 
+def test_easter_is_when_it_is():
+    """It was down for 2 and 5 April 2027. Easter Sunday is 28 March."""
+    def easter(y):  # the anonymous Gregorian method
+        a, (b, c) = y % 19, divmod(y, 100)
+        d, e = divmod(b, 4)
+        h = (19 * a + b - d - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+        n = (32 + 2 * e + 2 * (c // 4) - h - c % 4) % 7
+        month, day = divmod(h + n - 7 * ((a + 11 * h + 22 * n) // 451) + 114, 31)
+        return date(y, month, day + 1)
+
+    assert easter(2026) == date(2026, 4, 5) and easter(2027) == date(2027, 3, 28)
+    for y in {h.year for h in monitor.BANK_HOLIDAYS if h.month in (5, 8)}:  # the years it has all of
+        around = {easter(y) - timedelta(days=2), easter(y) + timedelta(days=1)}
+        assert around == {h for h in monitor.BANK_HOLIDAYS if h.year == y and h.month in (3, 4)}
+
+
 def test_refresh_stale_polls_harder_near_bank_holiday():
     assert monitor.near_bank_holiday(date(2026, 12, 10), 21)
     assert not monitor.near_bank_holiday(date(2026, 10, 1), 21)
