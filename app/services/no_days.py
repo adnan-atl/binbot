@@ -37,8 +37,10 @@ READ_FOR = timedelta(hours=3)  # how long after it's started we look for what Cl
 FOR_ADNAN = re.compile(r"\W*for adnan\b", re.IGNORECASE)  # how a finding that needs him starts (skill find-days)
 
 # Where a person can see a home's days when the lookup is down. For looking at by hand: Elmbridge's map
-# asks automated visitors to keep out, so neither the server nor Claude opens it.
-BY_HAND = {"E07000207": "https://emaps.elmbridge.gov.uk/"}
+# asks automated visitors to keep out, so neither the server nor Claude opens it. Spelthorne's checker refuses
+# our server, and opens for a person (25 Dec 2026).
+BY_HAND = {"E07000207": "https://emaps.elmbridge.gov.uk/",
+           "E07000213": "https://spelthorne-self.achieveservice.com/service/Waste_Collections"}
 
 NONE, OWN = "no days yet", "typed their days in, and nothing confirms them"
 
