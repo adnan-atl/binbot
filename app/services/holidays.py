@@ -185,6 +185,24 @@ def pages(gss: str | None, read: dict | None = None) -> list[Page]:
     return [Page({**entry, **area}, gss or "") for area in (entry.get("areas") or {"": {}}).values()]
 
 
+def same_everywhere(gss: str | None) -> Page | None:
+    """The page as it applies to any home in the council: all of it, or where each area has a timetable
+    of its own, only the stops they share, for the bins its lookup leaves them out for ("lookup").
+    North Northamptonshire has no garden waste anywhere until 4 January, and its calendar had it
+    down for a home on Tue 29 Dec 2026. None when we can't tell which timetable is theirs."""
+    found = pages(gss)
+    if len(found) < 2:
+        return found[0] if found else None
+    first, *rest = [p.entry.get("categories") or {} for p in found]
+    kinds = found[0].entry.get("lookup")
+    shared = {k: {"moves": {}, "paused": c["paused"]} for k, c in first.items() if c.get("paused")
+              and isinstance(kinds, list) and k in kinds and all((o.get(k) or {}).get("paused") == c["paused"] for o in rest)}
+    if not shared:
+        return None
+    entry = {k: v for k, v in _table()[gss].items() if k in ("code", "council", "checked")}
+    return Page({**entry, "categories": shared, "lookup": sorted(shared)}, gss)
+
+
 AREA_KEYS = {"timetable", "moves", "as_usual", "bins", "categories"}
 KINDS = {"general", "recycling", "paper", "glass", "food", "garden", "other"}
 KEYS = {"code", "council", "checked", "secondary", "calendar", "timetable", "moves", "as_usual", "bins", "areas",
@@ -296,14 +314,14 @@ def goes_out(gss: str | None, label: str, usual: date) -> date | None:
 
 def lookup_moves(gss: str | None, items: list, today: date | None = None) -> list:
     """What a council's lookup says, with the Christmas changes it left out."""
-    found = pages(gss)
-    if len(found) != 1:  # not read, or a timetable for each area: we can't tell which is theirs
+    page = same_everywhere(gss)
+    if not page:
         return items
     by_bin: dict[str, set[date]] = defaultdict(set)
     for i in items:
         by_bin[i.label].add(i.date)
-    bins = [(found[0].kind(label, categorise(label, gss).value), dates, set()) for label, dates in by_bin.items()]
-    wrong = dict(zip(by_bin, left_out(found[0], bins, today or date.today(), fresh=True)))
+    bins = [(page.kind(label, categorise(label, gss).value), dates, set()) for label, dates in by_bin.items()]
+    wrong = dict(zip(by_bin, left_out(page, bins, today or date.today(), fresh=True)))
     if not any(wrong.values()):
         return items
     out = {}

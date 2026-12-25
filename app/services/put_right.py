@@ -38,15 +38,15 @@ def put_changes_in(db: Session, today: date | None = None) -> int:
     known = set(db.scalars(select(ChangeLog.scope_id).where(ChangeLog.kind == LEFT_OUT)))
     closed = [date.fromisoformat(d) for d in holidays.CLOSED]
     for council in db.scalars(select(Council)):
-        pages = holidays.pages(council.gss_code)
-        if len(pages) != 1:  # not read, or a timetable for each area: we can't tell which is theirs
+        page = holidays.same_everywhere(council.gss_code)
+        if not page:
             continue
         homes = (select(CollectionEvent.round_key).join(BinType, BinType.id == CollectionEvent.bin_type_id)
                  .where(BinType.council_id == council.id, CollectionEvent.date > today).distinct())
-        if not pages[0].entry.get("lookup"):  # then only one that's down for a day nobody works, or was
+        if not page.entry.get("lookup"):  # then only one that's down for a day nobody works, or was
             homes = homes.where(or_(CollectionEvent.date.in_(closed), CollectionEvent.round_key.in_(known)))
         for key in db.scalars(homes).all():
-            gone += _put_in(db, key, pages[0], today, key in known)
+            gone += _put_in(db, key, page, today, key in known)
     _unbook(db, gone)
     db.commit()
     return len(gone)

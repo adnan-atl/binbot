@@ -89,6 +89,30 @@ def test_any_home_still_down_for_christmas_day_gets_what_its_councils_page_says(
         ("Refuse", _d("1228"), _d("1225")), ("Recycling", _d("0109"), _d("0108")), ("Recycling", _d("0122"), None)]
 
 
+def test_a_stop_every_area_shares_counts_even_when_we_cant_tell_the_area():
+    """25 Dec 2026: North Northamptonshire's page has a timetable for each area, and no garden waste in any
+    of them until 4 January. A home there had it on Tue 29 Dec, next to recycling that's right."""
+    north = "E06000061"
+    assert _days(north, "1229 0113 0127", _d("1225"), bin="Garden waste") == "0113 0127"
+    assert _days(north, "1229 0113 0127", _d("1225"), bin="Recycling") == "1229 0113 0127"
+    assert _days(north, "0101 0106 0120", _d("1225"), bin="General") == "0101 0106 0120"
+    page = holidays.same_everywhere(north)
+    assert holidays.left_out(page, [("garden", {_d("1229"), _d("0113")}, set()), ("recycling", {_d("1229")}, set())],
+                             _d("1225")) == [{_d("1229"): None}, {}]
+
+
+def test_areas_that_stop_on_different_days_share_nothing(monkeypatch):
+    areas = {a: {"timetable": "a_day_later", "categories": {"garden": {"paused": ["2026-12-21", end]}}}
+             for a, end in (("North", "2027-01-03"), ("South", "2027-01-10"))}
+    page = {"code": "E07000999", "council": "Split", "checked": "2026-12-25, split.gov.uk", "areas": areas}
+    monkeypatch.setattr(holidays, "_table", lambda: {"E07000999": {**page, "lookup": ["garden"]}})
+    assert holidays.same_everywhere("E07000999") is None
+    areas["South"] = areas["North"]
+    assert holidays.same_everywhere("E07000999").beats_lookup("garden")
+    monkeypatch.setattr(holidays, "_table", lambda: {"E07000999": page})
+    assert holidays.same_everywhere("E07000999") is None  # nobody has seen its lookup leave it out
+
+
 def test_garden_waste_the_week_its_back_is_left_where_the_lookup_has_it():
     """New Forest: none from 21 Dec to 1 Jan. Is Thu 7 Jan's a day late like the rest, or back to normal?"""
     page = holidays.Page({**holidays._table()["E07000091"], "lookup": True}, "E07000091")

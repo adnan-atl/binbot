@@ -35,7 +35,7 @@ It decides three things, so a wrong entry misleads a whole street:
 | `garden` | nearly always has its own rules, so it's only checked when it's here. `{}`: it moves with the rest |
 | `areas` | a timetable for each area, when they differ |
 | `bins` | what a colour means here, when it isn't obvious: `{"brown": "recycling"}` |
-| `lookup` | the council's lookup still shows the usual days, so this page beats it: `true`, or the kinds of bin it's true for. Only after seeing it do that, or when our scraper works the dates out from the round. `"weekday"`: it only names the day ("Fridays"), so it can never know about Christmas |
+| `lookup` | the council's lookup still shows the usual days, so this page beats it: `true`, or the kinds of bin it's true for. Only after seeing it do that, or when our scraper works the dates out from the round. `"weekday"`: it only names the day ("Fridays"), so it can never know about Christmas. With `areas`, only a list works, and only for a `paused` that every area shares |
 
 A home still down for Christmas Day, when the page moves that day, gets the page's dates whether or
 not `lookup` is there: nobody has put the changes in for it.
