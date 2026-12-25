@@ -570,6 +570,8 @@ html.vt [data-screen="faqs"] .page-main{view-transition-name:faqs-content}
 #c-save:disabled{background:var(--line);color:var(--grey);cursor:not-allowed;opacity:1}
 /* Every 2/3/4 weeks: pick which week is next */
 .anext{display:grid;gap:6px}
+.qday{height:56px;font-size:17px}.qdate{height:52px;font-size:15px}
+.qcard{margin-top:12px}.qcard:first-child{margin-top:0}.qcard .edays{gap:8px}
 .anext-b{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#FFFFFF;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .anext-b b{font-size:15px;font-weight:700}
 .anext-b small{font-size:13px;color:var(--grey)}
@@ -1093,10 +1095,19 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 <a class="linkbtn" id="c-checker" target="_blank" rel="noopener" style="display:none;margin:-6px 0 14px;padding-left:0"></a>
 <a class="pill solid" id="c-wait" href="#phone" hidden style="width:100%;max-width:520px;margin:0 auto 22px">Send me my bin days on WhatsApp</a>
 </div>
+<div id="c-quick" hidden>
+<div id="q-cards"></div>
+<div class="row-actions stack-all" style="justify-content:center;margin-top:28px">
+<button type="button" class="pill solid" id="q-next" style="width:100%">Next</button>
+<a class="linkbtn" id="q-checker" target="_blank" rel="noopener"></a>
+<a class="ghost" href="#phone" data-later="1" style="text-align:center">Do this later on WhatsApp</a>
+</div>
+</div>
 <div id="c-view">
 <fieldset class="binlist"><legend class="sr">Bins to remind me about</legend><div id="c-rows"></div></fieldset>
 <div class="row-actions stack-all" style="justify-content:center;margin-top:32px">
 <a class="pill solid" id="c-yes" href="#phone" style="width:100%">Yes, these are right</a>
+<button type="button" class="ghost" id="c-garden" hidden>+ I pay for garden waste too</button>
 <button type="button" class="ghost" id="c-edit">Something's off</button>
 </div>
 </div>
@@ -1107,6 +1118,7 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 <div class="row-actions stack-all" style="justify-content:center;margin-top:32px">
 <button type="button" class="pill solid" id="c-save" style="width:100%">Save changes</button>
 <button type="button" class="ghost" id="c-own" hidden>These aren't my days. Look up my address</button>
+<a class="ghost" id="c-later" href="#phone" data-later="1" hidden style="text-align:center">Do this later on WhatsApp</a>
 <span class="hint" id="c-chat-hint" style="text-align:center">Or tell {{BRAND}} in the chat, in your own words.</span>
 </div>
 </div>
@@ -1349,7 +1361,7 @@ Share to WhatsApp
     var s = st ? st.s : screenFromUrl();
     if (s === 'parsing' && !fetching) s = 'postcode';
     current = document.querySelector('[data-screen="' + s + '"]') ? s : 'home';
-    if (current === 'confirm' && stepped && bins.length > 1) { cstep = st && st.c ? st.c : firstStep; editing = false; renderConfirm(); }
+    if (current === 'confirm' && stepped && (quick || bins.length > 1)) { cstep = st && st.c ? st.c : firstStep; editing = false; renderConfirm(); }
     swap(from);
   });
   // Between home, About and FAQs: the old content fades out (View Transitions where the browser
@@ -1405,7 +1417,7 @@ Share to WhatsApp
   document.addEventListener('click', function (e) {
     if (!e.target.closest('[data-back]')) return;
     if (current === 'confirm' && editing && bins.length) { editing = false; adding = null; renderConfirm(); window.scrollTo(0, 0); return; }
-    if (current === 'confirm' && stepped && cstep !== firstStep && bins.length > 1) {
+    if (current === 'confirm' && stepped && cstep !== firstStep && (quick || bins.length > 1)) {
       if (entry() && entry().c) { history.back(); return; }
       cstep = cstep === 'check' && needsColour() && firstStep !== 'check' ? 'colour' : firstStep; renderConfirm(); window.scrollTo(0, 0); return;
     }
@@ -1485,7 +1497,7 @@ Share to WhatsApp
     // one, never a guess. Bins they added themselves already have the colour they chose.
     var multi = (b.colours || []).length > 1; var ask = !b.colour && !multi && !b.manual && b.category !== 'other';
     return { id: b.setting_id, name: b.label, kind: m.kind, days: (b.days || []).map(function (d) { return DAY_IN[d]; }),
-      freq: FREQ_IN[b.frequency] || 'unknown', next0: fmtDate(b.next), color: COLOUR_HEX[b.colour] || (ask || multi ? NO_COLOUR : m.color), shape: m.shape, cat: b.category, on: b.enabled !== false,
+      freq: FREQ_IN[b.frequency] || 'unknown', next0: fmtDate(b.next), color: COLOUR_HEX[b.colour] || (ask || multi || b.manual ? NO_COLOUR : m.color), shape: m.shape, cat: b.category, on: b.enabled !== false,
       purpose: b.purpose || '', manual: !!b.manual, upcoming: b.upcoming || [], colour: b.colour || null, askColour: ask, colourOptions: b.colour_options || [], anchor: b.anchor || null, moves: b.moves || {} };
   }
   function binToApi(b) {
@@ -1606,6 +1618,7 @@ Share to WhatsApp
       note = j.shared && j.error ? j.error : '';
       councilDown = !!j.council_down;
       checkerUrl = j.checker_url || '';
+      quick = j.quick || null; qDay = null; qPicks = {};
       PSTEPS[0].subDone = j.council || PSTEPS[0].subDone;
       // Live API: show exactly what the council gave us, never the demo bins.
       bins = (j.bins || []).map(binFromApi);
@@ -1807,7 +1820,10 @@ Share to WhatsApp
     if (bins.length < 2 || bins.every(function (b) { return b.manual; })) return false;
     return bins.length >= 4 || bins.some(function (b) { return b.cat === 'garden' || b.on === false; });
   }
-  function startSteps() { firstStep = cstep = needsPick() ? 'pick' : needsColour() ? 'colour' : 'check'; stepped = cstep !== 'check'; return cstep; }
+  function startSteps() {
+    if (quick && !bins.length) { firstStep = cstep = 'day'; stepped = true; return cstep; }
+    firstStep = cstep = needsPick() ? 'pick' : needsColour() ? 'colour' : 'check'; stepped = cstep !== 'check'; return cstep;
+  }
   function colourBins() { return bins.filter(function (b) { return b.on !== false && (b.askColour || b.asked); }); }
   function needsColour() { return colourBins().length > 0; }
   // Each question is its own history entry, so the phone's back button steps back through them.
@@ -1826,7 +1842,94 @@ Share to WhatsApp
   function nextStep() { return cstep === 'pick' && needsColour() ? 'colour' : 'check'; }
   var councilDown = false;  // the council's website was down when we asked
   var checkerUrl = '';  // the council blocks lookups: its own bin-day page, to check on
+  // The council blocks lookups but publishes which bins it collects and how often (the server's
+  // services/basics.py): ask only their day, then the next date for each bin that isn't weekly.
+  var quick = null, qDay = null, qPicks = {};
+  function quickStep() { return !!quick && !editing && (cstep === 'day' || cstep === 'dates' || cstep === 'garden'); }
+  function quickAsk() { return cstep === 'garden' ? [quick.garden] : quick.bins.filter(function (q) { return CYCLE[FREQ_IN[q.frequency]]; }); }
+  // One date for each week of the cycle: the next one the lorry really comes on, so Christmas moves
+  // are in, and it's the date the council's own checker shows. The anchor stays the usual week.
+  function quickDates(q) {
+    var n = CYCLE[FREQ_IN[q.frequency]], from = isoDate(firstShowable()), out = [];
+    var d0 = new Date(); d0.setHours(12, 0, 0, 0);
+    d0.setDate(d0.getDate() - (d0.getDay() + 6) % 7 - 14 + DAYS.indexOf(qDay));  // far enough back for one moved past today
+    for (var k = 0; k < n; k++) {
+      for (var w = k; w < 60; w += n) {
+        var d = new Date(d0); d.setDate(d0.getDate() + 7 * w);
+        var usual = isoDate(d), real = q.moves && usual in q.moves ? q.moves[usual] : usual;
+        if (!real || real < from) continue;  // no collection that day, or it's been
+        var mon = new Date(d); mon.setDate(d.getDate() - (d.getDay() + 6) % 7);
+        out.push({ anchor: isoDate(mon), date: real }); break;
+      }
+    }
+    return out.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  }
+  function quickReady() { return !!qDay && (cstep === 'day' || quickAsk().every(function (q) { return qPicks[q.category]; })); }
+  function renderQuick() {
+    var who = API.council || 'Your council';
+    $('#c-title').innerHTML = cstep === 'day' ? 'When\'s your bin day?<br><span>We\'ll do the rest</span>'
+      : cstep === 'garden' ? 'When does garden waste<br>go out next?' : 'When do these<br>go out next?';
+    $('#c-lede').hidden = cstep !== 'day';
+    $('#c-lede').textContent = 'We know which bins ' + who + " collects and how often. Its dates sit behind a check that apps can't use, so tell us your day.";
+    $('#q-checker').href = checkerUrl;
+    $('#q-checker').textContent = 'Not sure? See it on ' + who + "'s site";
+    $('#c-quick [data-later]').hidden = cstep === 'garden';  // they have their bins by then
+    $('#q-next').classList.toggle('is-off', !quickReady());
+    $('#q-cards').innerHTML = cstep === 'day'
+      ? '<div class="edays" role="group" aria-label="Your bin day" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">' + DAYS.slice(0, 5).map(function (d) {
+          return '<button type="button" class="eday qday" data-qday="' + d + '" aria-pressed="' + (qDay === d) + '" aria-label="' + LONG[d] + '">' + d + '</button>'; }).join('') + '</div>'
+      : quickAsk().map(function (q) {
+          var f = FREQ_IN[q.frequency], opts = quickDates(q), name = esc(q.label);
+          return '<div class="editcard qcard"><div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">' +
+            '<span class="binic">' + binSvg({ color: COLOUR_HEX[q.colour] || NO_COLOUR, shape: (CAT_META[q.category] || {}).shape }, 40) + '</span>' +
+            '<span style="display:flex;flex-direction:column"><b style="font-size:19px" id="q-l-' + q.category + '">' + name + '</b><span class="hint">' + FREQ.filter(function (x) { return x.id === f; })[0].label + '</span></span></div>' +
+            '<div class="edays" role="group" aria-labelledby="q-l-' + q.category + '" style="grid-template-columns:repeat(' + (opts.length === 3 ? 3 : 2) + ',minmax(0,1fr))">' + opts.map(function (o) {
+              return '<button type="button" class="eday qdate" data-qcat="' + q.category + '" data-qanchor="' + o.anchor + '" aria-pressed="' + (qPicks[q.category] === o.anchor) + '">' + fmtDate(o.date) + '</button>'; }).join('') +
+            '</div></div>'; }).join('');
+  }
+  // Their answers become their bins, saved like any they'd typed in. Going back and changing one
+  // changes that bin, not a second copy of it.
+  function quickSave(list) {
+    list.forEach(function (q) {
+      var b = bins.filter(function (x) { return x.cat === q.category; })[0];
+      if (!b) { b = { id: 'new' + seq++, name: q.label, kind: '', next0: '', cat: q.category, shape: (CAT_META[q.category] || {}).shape, manual: true, colour: q.colour || null, color: COLOUR_HEX[q.colour] || NO_COLOUR, on: true }; bins.push(b); }
+      b.days = [qDay]; b.freq = FREQ_IN[q.frequency]; b.anchor = qPicks[q.category] || null; b.moves = {}; b.dirty = true;
+    });
+    return saveBins();
+  }
+  $('#q-cards').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.qday) { if (qDay !== t.dataset.qday) qPicks = {}; qDay = t.dataset.qday; }
+    else qPicks[t.dataset.qcat] = t.dataset.qanchor;
+    renderQuick();
+    var again = $(t.dataset.qday ? '[data-qday="' + qDay + '"]' : '[data-qcat="' + t.dataset.qcat + '"][data-qanchor="' + t.dataset.qanchor + '"]');
+    if (again) again.focus({ preventScroll: true });
+  });
+  $('#q-next').addEventListener('click', function () {
+    if (!quickReady()) return;
+    track('bin_check_step', { from: cstep });
+    if (cstep === 'day') { setStep('dates'); return; }
+    var btn = this; btn.disabled = true;
+    quickSave(cstep === 'garden' ? [quick.garden] : quick.bins).then(function () { btn.disabled = false; setStep('check'); });
+  });
+  $('#c-garden').addEventListener('click', function () {
+    track('garden_added');
+    var g = quick.garden, w = g.goes_with && bins.filter(function (b) { return b.cat === g.goes_with && b.on !== false; })[0];
+    if (!w || !binAnchor(w)) { setStep('garden'); return; }
+    qPicks.garden = binAnchor(w); var day = qDay; qDay = w.days[0];  // the same day as that bin, even if they've changed it
+    quickSave([g]).then(renderConfirm); qDay = day;
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-later]')) track('bins_later_chosen', { council: API.council || null });
+  });
   function renderConfirm() {
+    var qs = quickStep();
+    $('#c-quick').hidden = !qs;
+    if (qs) {
+      $('#c-checker').style.display = 'none';
+      ['#c-wait', '#c-view', '#c-editor'].forEach(function (x) { $(x).hidden = true; });
+      renderQuick(); return;
+    }
     if (!bins.length && !editing) { editing = true; if (!adding) adding = { type: null, days: [], freq: null }; }
     var empty = !bins.length;
     $('#c-title').innerHTML = empty && !checkerUrl && calendarFailed && API.live ? 'We\'ll get your bin days<br><span>Your council\'s website is being slow</span>'
@@ -1862,7 +1965,10 @@ Share to WhatsApp
       : missing ? 'Set the missing days' : 'Yes, that\'s right';
     $('#c-yes').classList.toggle('is-off', cstep === 'pick' && !kept);
     $('#c-edit').textContent = cstep === 'pick' ? '+ Add a bin that\'s missing' : 'Something else is wrong';
-    $('#c-edit').hidden = cstep === 'colour';
+    var canGarden = !!quick && !!quick.garden && cstep === 'check' && !bins.some(function (b) { return b.cat === 'garden'; });
+    $('#c-garden').hidden = !canGarden;
+    $('#c-edit').hidden = cstep === 'colour' || canGarden;
+    $('#c-later').hidden = !(empty && checkerUrl && API.live && API.userId);
     $('#c-yes').setAttribute('href', missing ? '#confirm' : '#phone');
     $('#c-yes').dataset.missing = missing ? '1' : '';
     if (!editing && cstep === 'pick') {
@@ -2157,7 +2263,7 @@ Share to WhatsApp
     // While a bin is half-added, Save is greyed out so nobody saves before tapping "Add …".
     $('#c-save').disabled = !!adding || !bins.length;
     // ...and the side options step aside until the new bin is added.
-    $('#c-chat-hint').hidden = !!adding;
+    $('#c-chat-hint').hidden = !!adding || !$('#c-later').hidden;
     if (adding) $('#c-own').hidden = true;
     else $('#c-own').hidden = !(editing && shared && API.live && bins.length);
     if (!adding) { $('#c-adder').innerHTML = ''; return; }

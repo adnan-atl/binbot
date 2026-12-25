@@ -26,7 +26,7 @@ from app.models import (
     level_for,
     now,
 )
-from app.services import analytics, geo, holidays, signup, split
+from app.services import analytics, basics, geo, holidays, signup, split
 from app.services.reminders import handle_inbound, rebuild_reminders, send_welcome, start_link
 from app.services.schedule import (
     bin_week,
@@ -129,12 +129,15 @@ def signup_start(body: S.StartIn, request: Request, db: Session = Depends(get_db
         raise HTTPException(400, "That doesn't look like a UK postcode")
     user = res.user
     bins = _bins_out(db, user)
+    gss = res.prop.council.gss_code
+    blocked = gss in BLOCKED and not bins
     analytics.track(user, "signup_started", via="website", calendar=res.source,
                     shared=bool(res.shared), calendar_error=bool(res.error), bins=len(bins))
     return S.StartOut(user_id=user.id, property_id=res.prop.id, council=res.prop.council.name,
                       source=res.source, error=res.error, shared=res.shared, bins=bins,
                       council_down=bool(res.error and unreachable(res.error) and not bins),
-                      checker_url=None if bins else BLOCKED.get(res.prop.council.gss_code))
+                      checker_url=BLOCKED[gss] if blocked else None,
+                      quick=basics.quick_start(gss) if blocked else None)
 
 
 # Shared with the WhatsApp sign-up: see services/signup.py

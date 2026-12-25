@@ -13,7 +13,7 @@ Look at the error in the job (the board's thread, or `ops council <name>`) and a
 | What you see | What it is | What to do |
 |---|---|---|
 | several councils at once, all `achieveservice.com` or an SSL error | their supplier is down (22 Dec 2026: Granicus maintenance took out five from 6pm) | nothing. Say so once, look again next time |
-| "Just a moment…", a CAPTCHA, a 403 with a challenge | the council doesn't want automated visits | never get round it. Add it to `BLOCKED` in `app/adapters/registry.py` with today's date and the link to its own checker, so people go straight to typing their bins in |
+| "Just a moment…", a CAPTCHA, a 403 with a challenge | the council doesn't want automated visits | never get round it. Add it to `BLOCKED` in `app/adapters/registry.py` with today's date and the link to its own checker, so people go straight to typing their bins in. Where its site says plainly which bins go out and how often, add them to `app/data/bin_basics.json` too, with its words: then they only give their day and the next dates |
 | a browser timeout after 90s | the page changed, or the library waits for something that never comes | write our own, over plain HTTP |
 | "no collections" for one address | a flat, a shop, or a new home | not a broken lookup. Leave it |
 | a parse error | the page's wording changed | mend the parsing, with the new page as the test |

@@ -57,6 +57,9 @@ report, which counts all of them as binjamin.uk. `app/tools/homepage_test.py` st
 | `postcode_lookup_failed` | Lookup errored | |
 | `address_confirmed` | Address picked or house typed | `from_list`, `invite`, `own_lookup` |
 | `calendar_loaded` / `calendar_failed` | Bin days back from the council (or not) | `council`, `bins`, `shared` |
+| `bin_check_step` | Next on one of the bin questions | `from`: pick, colour; day, dates, garden where the council blocks lookups |
+| `garden_added` | "I pay for garden waste too" | |
+| `bins_later_chosen` | "Do this later on WhatsApp", where the council blocks lookups | `council` |
 | `signup_failed` | Sign-up call errored | |
 | `not_my_days_tapped` | "These aren't my days" | |
 | `bins_edit_opened`, `bins_edited` | Editing bins on the confirm step | `bins` |

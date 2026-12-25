@@ -1,0 +1,109 @@
+{
+  "_about": "For councils whose checker we can't use (registry.BLOCKED): which bins go out and how often, in the council's own words. With these, somebody joining only gives their day and the next date for each bin (app/services/basics.py). A council whose site doesn't say plainly isn't here, and people there add their bins one at a time. garden: extra, paid for, so it's only added when they say so; with: goes out the same day as that bin.",
+  "E06000037": {
+    "council": "West Berkshire",
+    "bins": [
+      {"category": "food", "label": "Food waste", "often": "weekly"},
+      {"category": "recycling", "label": "Recycling", "often": "fortnightly"},
+      {"category": "general", "label": "Black bin", "often": "three_weekly"}
+    ],
+    "garden": {"often": "fortnightly", "with": "recycling"},
+    "source": "citizen.westberks.gov.uk/1-2-3-bin-collections",
+    "quote": "food waste every week, recycling every two weeks, garden waste on the same day as your recycling, black bin once every 3 weeks",
+    "checked": "2026-12-23"
+  },
+  "E06000060": {
+    "council": "Buckinghamshire",
+    "bins": [
+      {"category": "food", "label": "Food waste", "often": "weekly"},
+      {"category": "recycling", "label": "Recycling", "often": "fortnightly"},
+      {"category": "general", "label": "General waste", "often": "fortnightly"}
+    ],
+    "garden": {"often": "fortnightly"},
+    "source": "buckinghamshire.gov.uk/waste-and-recycling/bin-collections/find-out-when-its-your-bin-collection",
+    "quote": "food waste weekly; general waste, recycling and garden waste (if subscribed) every 2 weeks",
+    "checked": "2026-12-23"
+  },
+  "E09000010": {
+    "council": "Enfield",
+    "bins": [
+      {"category": "food", "label": "Food waste", "often": "weekly"},
+      {"category": "recycling", "label": "Recycling", "often": "fortnightly"},
+      {"category": "general", "label": "General waste", "often": "fortnightly"}
+    ],
+    "garden": {"often": "fortnightly"},
+    "source": "enfield.gov.uk/services/rubbish-and-recycling/rubbish-and-recycling-collection-policy",
+    "quote": "general waste, recycling and garden waste every 2 weeks (fortnightly); food waste weekly",
+    "checked": "2026-12-23"
+  },
+  "E07000225": {
+    "council": "Chichester",
+    "bins": [
+      {"category": "food", "label": "Food waste", "often": "weekly"},
+      {"category": "recycling", "label": "Recycling", "often": "fortnightly"},
+      {"category": "general", "label": "General waste", "often": "fortnightly"}
+    ],
+    "garden": {"often": "fortnightly"},
+    "source": "chichester.gov.uk/generalwastebinitems",
+    "quote": "a weekly food waste collection service; an alternate weekly waste and recycling collection service; garden, a green wheeled bin collected fortnightly",
+    "checked": "2026-12-23"
+  },
+  "E07000136": {
+    "council": "Boston",
+    "bins": [
+      {"category": "food", "label": "Food waste", "often": "weekly"},
+      {"category": "general", "label": "General waste", "often": "fortnightly"},
+      {"category": "recycling", "label": "Recycling", "often": "four_weekly"},
+      {"category": "paper", "label": "Paper and card", "often": "four_weekly"}
+    ],
+    "garden": {"often": "fortnightly"},
+    "source": "boston.gov.uk/Waste-and-Recycling-Operational-Policy",
+    "quote": "week 1 paper and card, week 2 refuse, week 3 dry recycling, week 4 refuse; food waste every week; normally the same day of the week for all waste types",
+    "checked": "2026-12-23"
+  },
+  "E07000137": {
+    "council": "East Lindsey",
+    "bins": [
+      {"category": "food", "label": "Food waste", "often": "weekly"},
+      {"category": "general", "label": "General waste", "often": "fortnightly"},
+      {"category": "recycling", "label": "Recycling", "often": "four_weekly"},
+      {"category": "paper", "label": "Paper and card", "often": "four_weekly"}
+    ],
+    "source": "e-lindsey.gov.uk/article/20911/Changes-to-Recycling-Collections-FAQs",
+    "quote": "week 1 black bin, week 2 grey, week 3 black bin, week 4 purple-lidded",
+    "checked": "2026-12-23"
+  },
+  "E06000004": {
+    "council": "Stockton-on-Tees",
+    "bins": [
+      {"category": "food", "label": "Food waste", "often": "weekly"},
+      {"category": "recycling", "label": "Recycling", "often": "weekly"},
+      {"category": "general", "label": "General waste", "often": "fortnightly"}
+    ],
+    "garden": {"often": "fortnightly"},
+    "source": "stockton.gov.uk/article/19652 (Be Bin Ready for April)",
+    "quote": "food waste and other recycling weekly; household waste moving to fortnightly collections; garden waste fortnightly, March to November",
+    "checked": "2026-12-23"
+  },
+  "E08000024": {
+    "council": "Sunderland",
+    "bins": [
+      {"category": "recycling", "label": "Recycling", "often": "fortnightly"},
+      {"category": "general", "label": "General waste", "often": "fortnightly"}
+    ],
+    "garden": {"often": "fortnightly"},
+    "source": "sunderland.gov.uk/article/12141/Service-standards",
+    "quote": "Blue bin for recycling is collected one week. Green bin for residual household waste is collected the following week. Brown bin for garden waste is collected fortnightly.",
+    "checked": "2026-12-23"
+  },
+  "E07000145": {
+    "council": "Great Yarmouth",
+    "bins": [
+      {"category": "recycling", "label": "Recycling", "often": "fortnightly"},
+      {"category": "general", "label": "General waste", "often": "fortnightly"}
+    ],
+    "source": "great-yarmouth.gov.uk/article/13099 (page of 16 Dec 2026)",
+    "quote": "Green and black bins are collected on an alternate weekly schedule.",
+    "checked": "2026-12-23"
+  }
+}
