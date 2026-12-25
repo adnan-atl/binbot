@@ -76,6 +76,8 @@ def main():
     sched.add_job(_with_db(health.beat), "interval", minutes=1, id="beat", next_run_time=datetime.now(timezone.utc))
     sched.add_job(_with_db(refresh_then_book), "interval", hours=1, id="refresh",
                   next_run_time=datetime.now(timezone.utc))
+    # A collection that moved overnight: its residents hear in the morning
+    sched.add_job(_with_db(monitor.tell_waiting), "interval", minutes=5, id="moved-overnight")
     # Book any collection that has no reminder yet (calendars grow after sign-up). At once after a
     # deploy too: it may have brought a page or a fix that changes tonight's reminders.
     sched.add_job(_with_db(follow_then_book), "cron", minute=20, id="top-up")

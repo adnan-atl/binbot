@@ -1,5 +1,5 @@
 """Stage 2: diffing, change propagation, adapter breakage. Uses a fake adapter, no network."""
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -62,8 +62,9 @@ def test_change_detected_and_user_notified(client, db, fake_adapter, monkeypatch
     ev = db.scalar(select(CollectionEvent).where(CollectionEvent.date == moved + timedelta(days=1)))
     assert ev.moved_from == moved
 
-    # Monitor propagates: reminders rebuilt, user told.
-    monitor._propagate_change(db, prop, res.diff)
+    # Monitor propagates: reminders rebuilt, user told (by day: test_moved_overnight has the nights).
+    noon = datetime.combine(date.today(), time(12), timezone.utc)
+    monitor._propagate_change(db, prop, res.diff, now=noon)
     db.commit()
     msg = db.scalar(select(Outbox).where(Outbox.kind == "change"))
     assert msg and "moved a collection" in msg.body

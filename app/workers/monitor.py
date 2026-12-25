@@ -11,6 +11,7 @@ Four jobs, run by the worker process (see app/workers/main.py):
 """
 import logging
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import func, select
@@ -226,6 +227,71 @@ def tell_move(db: Session, u: User, moved: list[dict]) -> None:
                      + "\nI've updated your reminders.", kind="change")
 
 
+# Calendars are asked again at every hour, and a move found at 23:45 used to go out at 23:45. Dates and
+# reminders change at once; the message waits for the morning, kept in the change's own row so a restart
+# doesn't lose it.
+DAY = range(8, 21)  # London hours a move is told in
+
+
+def _waits(m: dict, now: datetime) -> bool:
+    """Found at night, and the new day isn't this coming morning: then only a message now would be in time."""
+    t = now.astimezone(ZoneInfo("Europe/London"))
+    morning = t.date() + timedelta(days=t.hour >= DAY.stop)
+    return t.hour not in DAY and date.fromisoformat(m["to"]) > morning
+
+
+def _as_one(moves: list[dict]) -> list[dict]:
+    """What several looks in one night come to: Tue -> Wed, then Wed -> Thu, is Tue -> Thu, and there and
+    back again is nothing."""
+    out: list[dict] = []
+    for m in moves:
+        before = next((o for o in out if o["bin_type_id"] == m["bin_type_id"] and o["to"] == m["from"]), None)
+        if before:
+            before["to"] = m["to"]
+        else:
+            out.append(dict(m))
+    return [m for m in out if m["from"] != m["to"]]
+
+
+def tell_waiting(db: Session, now: datetime | None = None) -> dict:
+    """In the morning: the moves found overnight, to whoever was on the round when they were found. Once:
+    a round is marked told before the first message goes."""
+    now = now or datetime.now(timezone.utc)
+    t = now.astimezone(ZoneInfo("Europe/London"))
+    stats = {"rounds": 0, "told": 0}
+    if t.hour not in DAY:
+        return stats
+    rounds: dict[str, list[ChangeLog]] = {}
+    for row in db.scalars(select(ChangeLog).where(ChangeLog.kind == "dates_changed",
+                                                  ChangeLog.detected_at >= now - timedelta(days=2))
+                          .order_by(ChangeLog.detected_at)).all():
+        if (row.diff or {}).get("morning"):
+            rounds.setdefault(row.scope_id, []).append(row)
+    for key, rows in rounds.items():
+        moves = _as_one([m for row in rows for m in row.diff["morning"]])
+        # Not one that's gone again by now, or that the council's next answer changed
+        moves = [m for m in moves if date.fromisoformat(m["to"]) >= t.date() and db.scalar(
+            select(CollectionEvent.id).where(CollectionEvent.round_key == key,
+                                             CollectionEvent.bin_type_id == m["bin_type_id"],
+                                             CollectionEvent.date == date.fromisoformat(m["to"])).limit(1))]
+        for row in rows:
+            row.diff = {k: v for k, v in row.diff.items() if k != "morning"}
+        db.commit()
+        if not moves:
+            continue
+        stats["rounds"] += 1
+        found = rows[0].detected_at
+        found = found if found.tzinfo else found.replace(tzinfo=timezone.utc)
+        for u in _round_users(db, key):
+            joined = u.created_at if u.created_at.tzinfo else u.created_at.replace(tzinfo=timezone.utc)
+            if u.phone_e164 and joined <= found:  # who joined since was given the new days
+                tell_move(db, u, moves)
+                stats["told"] += 1
+                rows[-1].users_notified = (rows[-1].users_notified or 0) + 1
+        db.commit()
+    return stats
+
+
 def _round_users(db: Session, round_key: str) -> list[User]:
     return db.scalars(
         select(User).join(Property, User.property_id == Property.id)
@@ -233,25 +299,31 @@ def _round_users(db: Session, round_key: str) -> list[User]:
     ).all()
 
 
-def _propagate_change(db: Session, prop: Property, diff: dict) -> int:
-    """Rebuild reminders for everyone on the round and tell them what moved: straight away
-    around bank holidays, otherwise once someone ✅s it in Slack (see expected_move)."""
+def _propagate_change(db: Session, prop: Property, diff: dict, now: datetime | None = None) -> int:
+    """Rebuild reminders for everyone on the round and tell them what moved: straight away (in the
+    morning if it's night: tell_waiting) around bank holidays, otherwise once someone ✅s it in Slack
+    (see expected_move)."""
+    now = now or datetime.now(timezone.utc)
     users = _round_users(db, prop.round_key)
     moved = diff.get("moved", [])
     sure = [m for m in moved if expected_move(m)]
     odd = [m for m in moved if not expected_move(m)]
-    notified = 0
-    for u in users:
-        rebuild_reminders(db, u)
-        if sure and u.phone_e164:
-            tell_move(db, u, sure)
-            notified += 1
     log_row = db.scalar(
         select(ChangeLog).where(ChangeLog.scope_id == prop.round_key,
                                 ChangeLog.kind == "dates_changed")
         .order_by(ChangeLog.detected_at.desc())
     )
+    later = [m for m in sure if _waits(m, now)] if log_row else []  # with no row there's nowhere to keep it
+    at_once = [m for m in sure if m not in later]
+    notified = 0
+    for u in users:
+        rebuild_reminders(db, u)
+        if at_once and u.phone_e164:
+            tell_move(db, u, at_once)
+            notified += 1
     if log_row:
+        if later:
+            log_row.diff = {**(log_row.diff or {}), "morning": later}
         log_row.users_notified = notified
         if odd and any(u.phone_e164 for u in users):
             from app.services import inbox
