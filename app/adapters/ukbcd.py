@@ -240,14 +240,14 @@ class UKBCDAdapter:
             raise
 
     def _fetch_once(self, lookup: LookupInput) -> list[RawCollection]:
-        from app.adapters import barking, binzone, broxbourne, dacorum, edinburgh, flintshire, recollect, shropshire, thurrock, trafford
+        from app.adapters import barking, binzone, broxbourne, dacorum, edinburgh, flintshire, moray, recollect, shropshire, thurrock, trafford
         from app.adapters.overrides import OVERRIDES
 
         ours = {**OVERRIDES, "DacorumBoroughCouncil": dacorum.fetch, "EdinburghCityCouncil": edinburgh.fetch,
                 "BinBotTrafford": trafford.fetch, "BinBotShropshire": shropshire.fetch,
                 "BinBotBroxbourneDirect": broxbourne.fetch,
                 "BarkingDagenham": barking.fetch, "FlintshireCountyCouncil": flintshire.fetch,
-                "ThurrockCouncil": thurrock.fetch,
+                "MorayCouncil": moray.fetch, "ThurrockCouncil": thurrock.fetch,
                 **{m: functools.partial(recollect.fetch, m) for m in recollect.AREAS},
                 **{m: functools.partial(binzone.fetch, m) for m in binzone.SITES}}
         if self.spec.module in ours:  # our own scraper (local fix, or a council the library lacks)
