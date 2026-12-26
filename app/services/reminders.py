@@ -642,27 +642,51 @@ def _reminded_for_a_week(db: Session, user: User, now_utc: datetime) -> bool:
     return first <= now_utc - SHARE_AFTER
 
 
+# Whoever joined from 22 December and had their street's list was asked before they'd had a reminder. They're
+# asked once more from this day, after a Done, once they've had a week of reminders (Adnan, 26 Dec 2026).
+ASK_AGAIN_FROM = datetime(2027, 1, 1, tzinfo=ZoneInfo("UTC"))
+
+
+def _asked_only_by_a_list(db: Session, user: User, now_utc: datetime) -> bool:
+    """Their list was their only ask, and it's time for the other one. Sending that moves share_nudged_at
+    past ASK_AGAIN_FROM, so it goes once."""
+    from app.services import xmas_lists
+
+    at = user.share_nudged_at
+    if now_utc < ASK_AGAIN_FROM or at is None or (at if at.tzinfo else at.replace(tzinfo=ZoneInfo("UTC"))) >= ASK_AGAIN_FROM:
+        return False
+    got = xmas_lists.row_for(db, user)
+    return (user.status == UserStatus.active and bool(user.phone_e164) and got is not None
+            and (got.diff or {}).get("list") == "sent" and not _sent_share(db, user)
+            and _reminded_for_a_week(db, user, now_utc))
+
+
+def _sent_share(db: Session, user: User) -> bool:
+    return db.scalar(select(Outbox.id).where(Outbox.to_phone == user.phone_e164, Outbox.kind == "share",
+                                             Outbox.error.is_(None)).limit(1)) is not None
+
+
 def _wants_share(db: Session, user: User) -> bool:
     """One nudge per person, and none for somebody who has asked for the message to forward themselves.
-    A street's Christmas list was theirs, for whoever had one. It's about Binjamin itself, so it goes
+    Whoever had a street's Christmas list is asked later (_asked_only_by_a_list). It's about Binjamin itself, so it goes
     whatever they said about other Alfred services at sign-up (marketing_consent_at covers those offers,
     not this)."""
     return (user.status == UserStatus.active and user.share_nudged_at is None and bool(user.phone_e164)
-            and not db.scalar(select(Outbox.id).where(Outbox.to_phone == user.phone_e164, Outbox.kind == "share",
-                                                      Outbox.error.is_(None)).limit(1)))
+            and not _sent_share(db, user))
 
 
-def share_after_done(db: Session, user: User, phone: str) -> bool:
+def share_after_done(db: Session, user: User, phone: str, now_utc: datetime | None = None) -> bool:
     """They just tapped Done on a reminder, their first or a later one: the product worked, and the
     chat window is open, so the nudge goes now as free text (no template, no charge)."""
     from app.services import inbox
 
-    if not _wants_share(db, user):
+    now_utc = now_utc or datetime.now(ZoneInfo("UTC"))
+    if not _wants_share(db, user) and not _asked_only_by_a_list(db, user, now_utc):
         return False
-    if inbox.talking(db, user) or unasked.why_not(db, phone, "share", 2):
+    if inbox.talking(db, user, now_utc) or unasked.why_not(db, phone, "share", 2, now_utc):
         return False  # they're waiting for us, or it's too much this week: another Done will come
     send_share(db, phone, user, kind="share")
-    user.share_nudged_at = datetime.now(ZoneInfo("UTC"))
+    user.share_nudged_at = now_utc
     return True
 
 

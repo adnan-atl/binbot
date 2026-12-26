@@ -59,8 +59,8 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
   so no template is needed. The website's last step explains this in plain words on every
   device and only says "all set" once the message has arrived. No "I'm Bin" joke.
 - After sign-up: nothing but the welcome (Adnan, 26 Dec 2026). They're asked to share once, when they tap Done on
-  their first reminder. The street's list (`STREET_LISTS`) and the family question (`FAMILY_QUESTION`) are off, and
-  whoever had a list isn't asked again. If they're ever back on: the list, then the question, within an hour of joining.
+  their first reminder. The street's list (`STREET_LISTS`) and the family question (`FAMILY_QUESTION`) are off.
+  Whoever had a list is asked once more from 1 January, after a Done, a week into their reminders. If they're ever back on: the list, then the question, within an hour of joining.
 - British English. Brand name comes from settings (`brand_name`), never hard-coded in copy.
 - Analytics stay cookieless (page memory only) with no autocapture or recording, and never
   carry a phone number, postcode, address or message text. Add new events to docs/analytics.md.

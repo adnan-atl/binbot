@@ -18,8 +18,9 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 ## What the server does alone
 
 - **Asking people to share.** Once each, right after they tap Done on a reminder: usually their first
-  (`reminders.share_after_done`; Adnan, 26 December 2026). Not somebody who had a street list, who asked for the
-  message to forward themselves, or who is waiting for an answer. Whoever joined before 22 December stays in the
+  (`reminders.share_after_done`; Adnan, 26 December 2026). Not somebody who asked for the
+  message to forward themselves, or who is waiting for an answer. Whoever had a street list is asked once more,
+  from 1 January, on a Done at least a week after their first reminder. Whoever joined before 22 December stays in the
   Christmas test until 3 January.
 - **Street lists. Off since 26 December 2026** (`STREET_LISTS=true` brings them back). While they're off,
   nobody joining raises a `page` or `list` job; a home whose page nobody has read still comes up as `soon`. When on:

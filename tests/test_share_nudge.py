@@ -90,13 +90,59 @@ def test_somebody_who_joined_over_christmas_is_asked_once_and_not_by_the_christm
     assert db.scalars(select(Outbox).where(Outbox.kind == "xmas_share")).all() == []
 
 
-def test_somebody_who_had_a_street_list_isnt_asked_again(client, db):
+JAN = datetime(2027, 1, 5, 19, tzinfo=LONDON)
+
+
+def _had_a_list(client, db, first="2026-12-27", listed="sent"):
+    """Joined on Christmas Eve, had their street's list, and their first reminder went on that day."""
+    from app.services import xmas_lists
+
     uid = _on(client)
-    _send_first(db, uid)
-    db.get(User, uid).share_nudged_at = datetime(2026, 12, 24, 12, tzinfo=LONDON)  # as the list left it
+    r = _send_first(db, uid)
+    db.expire_all()
+    db.get(Reminder, r.id).sent_at = datetime.fromisoformat(f"{first}T19:00:00+00:00")
+    u = db.get(User, uid)
+    u.created_at = u.share_nudged_at = datetime(2026, 12, 24, 12, tzinfo=LONDON)
+    db.add(ChangeLog(scope="user", scope_id=uid, kind=xmas_lists.GOT, diff={"list": listed}))
     db.commit()
-    _say(client, "DONE")
-    assert _shares(db) == []
+    return u
+
+
+def _done(db, u, now):
+    from app.services import reminders as R
+
+    sent = R.share_after_done(db, u, PHONE, now)
+    db.commit()
+    return sent
+
+
+def test_somebody_who_had_a_street_list_is_asked_once_more_in_january(client, db):
+    u = _had_a_list(client, db)
+    assert not _done(db, u, datetime(2026, 12, 31, 19, tzinfo=LONDON))
+    assert _done(db, u, JAN) and len(_shares(db)) == 2
+    db.query(Outbox).delete()  # old messages are cleared out, and still nobody is asked again
+    assert not _done(db, u, JAN + timedelta(days=200))
+
+
+@pytest.mark.parametrize("first,listed", [("2026-12-30", "sent"), ("2026-12-27", "none")])
+def test_not_before_a_week_of_reminders_or_without_a_list(client, db, first, listed):
+    assert not _done(db, _had_a_list(client, db, first, listed), JAN)
+
+
+def test_not_if_they_asked_for_the_message_themselves_after_their_list(client, db):
+    u = _had_a_list(client, db)
+    db.add(Outbox(to_phone=PHONE, body="the message to forward", kind="share", provider="stub"))
+    db.commit()
+    assert not _done(db, u, JAN)
+
+
+def test_their_second_ask_still_keeps_to_the_weekly_limit(client, db):
+    u = _had_a_list(client, db)
+    for _ in range(2):
+        db.add(Outbox(to_phone=PHONE, body="Hello", kind="xmas_family", provider="stub", unasked=True,
+                      created_at=JAN - timedelta(days=2)))
+    db.commit()
+    assert not _done(db, u, JAN) and _done(db, u, JAN + timedelta(days=7))
 
 
 def test_somebody_who_asked_for_the_message_themselves_isnt_sent_it_again(client, db):
