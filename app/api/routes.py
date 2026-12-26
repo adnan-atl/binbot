@@ -299,8 +299,8 @@ def set_phone(user_id: str, body: S.PhoneIn, db: Session = Depends(get_db)):
     user.phone_e164 = phone
     if body.consent:
         user.consent_at = now()
-    if body.marketing_consent:
-        user.marketing_consent_at = now()
+    # Going back to tick "no" and pressing Continue again takes an earlier yes away
+    user.marketing_consent_at = now() if body.marketing_consent else None
     db.commit()
     return {"phone": phone}
 

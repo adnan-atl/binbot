@@ -39,6 +39,13 @@ signed up entirely in WhatsApp. A/B test (Nov 2026): oat's WhatsApp buttons are 
 per visit (`?cta=pink` / `?cta=green` forces one). Every oat event carries `cta_variant`, and the
 person gets `cta_variant` set once at sign-up, so switch-ons can be split by it too. The nightly
 report has a "Button test" line: visits → reached the postcode step → switched on, per colour.
+
+`offers_variant` (on every oat event, and on the person from sign-up) says how the phone step asked
+about other Alfred services: `out` is a box to tick to say no, `in` a box to tick to say yes. It was a
+50/50 test from 24 Nov to 26 Dec 2026; since then everyone gets `out`. Keep sending it, and keep the old
+values: they're the only record of which question somebody was asked. Someone who saw `in` and didn't
+tick it hasn't agreed to hear about Alfred.
+
 Every server event carries `source: server`, `council` and
 `referred` (joined from someone's link).
 

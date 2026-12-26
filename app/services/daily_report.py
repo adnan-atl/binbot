@@ -219,7 +219,6 @@ def _ts(d: datetime) -> str:
 # The A/B tests are judged on running totals since each began (one day is never enough).
 # Times are UK, as the site's events are.
 BUTTON_TEST_FROM = datetime(2026, 11, 9, tzinfo=ZoneInfo("Europe/London"))
-OFFERS_TEST_FROM = datetime(2026, 11, 24, 19, 0, tzinfo=ZoneInfo("Europe/London"))
 
 # The site's new flat Binjamin replaced the 3D one on Mon 21 Dec 2026, about 5pm. Old = the four whole
 # weeks before; new = every day since. The changeover day is left out: most of its visits were us
@@ -275,7 +274,7 @@ def posthog_day(start: datetime, end: datetime) -> dict | None:
         return None
     span = f"timestamp >= toDateTime('{_ts(start)}') AND timestamp < toDateTime('{_ts(end)}')"
     since = lambda t: f"timestamp >= toDateTime('{_ts(t)}') AND timestamp < toDateTime('{_ts(end)}')"
-    button_span, offers_span = since(BUTTON_TEST_FROM), since(OFFERS_TEST_FROM)
+    button_span = since(BUTTON_TEST_FROM)
     try:
         counts = _hogql(
             # say_hello_tapped is the old name of turn_on_tapped (renamed Nov 2026): counted as one
@@ -318,15 +317,6 @@ def posthog_day(start: datetime, end: datetime) -> dict | None:
             f"FROM events WHERE properties.design = 'oat' AND notEmpty(toString(properties.cta_variant)) AND {button_span} GROUP BY 1")
         ab_on = _hogql(f"SELECT toString(person.properties.cta_variant), count() FROM events "
                        f"WHERE event = 'reminders_switched_on' AND {button_span} GROUP BY 1")
-        # A/B test: Alfred offers opt-out vs opt-in (offers_variant on phone_added): how many gave
-        # a number, how many of those are OK to hear about Alfred, and switch-ons by variant
-        offers_ab = _hogql(
-            "SELECT toString(properties.offers_variant), count(), "
-            "countIf(toString(properties.offers_ok) IN ('true', '1')) "
-            f"FROM events WHERE event = 'phone_added' AND notEmpty(toString(properties.offers_variant)) AND {offers_span} GROUP BY 1")
-        offers_on = _hogql(f"SELECT toString(person.properties.offers_variant), count() FROM events "
-                           f"WHERE event = 'reminders_switched_on' AND notEmpty(toString(person.properties.offers_variant)) "
-                           f"AND {offers_span} GROUP BY 1")
         on = {p for (p,) in _hogql(
             "SELECT DISTINCT toString(person_id) FROM events WHERE event = 'reminders_switched_on' "
             f"AND timestamp >= toDateTime('{_ts(start)}')")}
@@ -344,17 +334,7 @@ def posthog_day(start: datetime, end: datetime) -> dict | None:
             "shares": {SHARE_HOW.get(a, a or "?"): int(b) for a, b in shares},
             "calendar_failed": {a or "Unknown council": int(b) for a, b in failed},
             "via": {a or "?": int(b) for a, b in via}, "hello": by_device,
-            "sites": _sites(site_visits, site_on), "ab": _ab(ab_funnel, ab_on),
-            "offers": _offers(offers_ab, offers_on)}
-
-
-def _offers(rows: list, on: list) -> dict[str, list[int]]:
-    """{variant: [gave a number, OK with Alfred offers, switched on]} for the opt-in test."""
-    out = {v: [int(n), int(ok), 0] for v, n, ok in rows if v}
-    for v, n in on:
-        if v:
-            out.setdefault(v, [0, 0, 0])[2] = int(n)
-    return out
+            "sites": _sites(site_visits, site_on), "ab": _ab(ab_funnel, ab_on)}
 
 
 def _ab(funnel: list, on: list) -> dict[str, list[int]]:
@@ -397,7 +377,6 @@ def _vs(now: int, before: int) -> str:
 
 
 AB_ENOUGH = 200  # visits per colour before the button test is worth calling
-OFFERS_ENOUGH = 50  # phone numbers per version before the offers test is worth calling
 
 
 def _ab_lines(ab: dict[str, list[int]]) -> list[str]:
@@ -567,17 +546,6 @@ def build(db: Session, day: date) -> str:
     if ph and ph.get("ab"):
         lines.append(f"*🧪 Button test* _(binjamin.uk, pink vs green, since {BUTTON_TEST_FROM:%-d %b})_")
         lines += _ab_lines(ph["ab"])
-        lines.append("")
-
-    # Alfred offers: opt-out vs opt-in
-    if ph and ph.get("offers"):
-        lines.append(f"*🧪 Offers test* _(opt-out vs opt-in, since {OFFERS_TEST_FROM:%-d %b})_")
-        names = {"out": "Opt-out (tick to say no)", "in": "Opt-in (tick to say yes)"}
-        for v, (n, ok, n_on) in sorted(ph["offers"].items(), key=lambda kv: kv[0] != "out"):
-            lines.append(f"{names.get(v, v)}: {n} gave a number → *{ok} OK with offers ({_pct(ok, n)})* "
-                         f"· {n_on} switched on")
-        if len(ph["offers"]) < 2 or min(x[0] for x in ph["offers"].values()) < OFFERS_ENOUGH:
-            lines.append(f"_Too early to call: needs about {OFFERS_ENOUGH} numbers per version_")
         lines.append("")
 
     # Sites and the last step
