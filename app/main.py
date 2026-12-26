@@ -18,7 +18,7 @@ from app.api.webhooks import router as webhook_router
 from app import seo
 from app.core.config import get_settings
 from app.core.guard import allowlisted, client_ip
-from app.services import connections, homepage_test
+from app.services import connections, growth, homepage_test
 
 logging.basicConfig(level=logging.INFO)
 # httpx logs every request URL at INFO, query string included, and some providers take the API
@@ -197,14 +197,15 @@ if WEB.exists():
 
     @app.get("/check/{token}", include_in_schema=False)
     def private_page(token: str, data: bool = False):
-        """The home page test's numbers and the map of who brought whom, for whoever has the link.
+        """The home page test's numbers, the map of who brought whom and how we're growing, for whoever has the link.
         Anything else is a plain 404."""
         page = None
         headers = {"X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
         map_token = connections.token()
         if data and map_token and hmac.compare_digest(token.encode(), map_token.encode()):
             return Response(connections.page_data(), media_type="application/json", headers=headers)
-        for right, build in ((homepage_test.token(), homepage_test.results_page), (map_token, connections.page)):
+        for right, build in ((homepage_test.token(), homepage_test.results_page), (map_token, connections.page),
+                             (growth.token(), growth.page)):
             if right and hmac.compare_digest(token.encode(), right.encode()):
                 page = build()
         if page is None:

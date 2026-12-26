@@ -99,11 +99,12 @@ def km(a: Resident, b: Resident) -> float:
     return 12742 * math.asin(math.sqrt(h))
 
 
-def hotspots(people: list[Resident]) -> list[list[Resident]]:
-    """Groups of HOTSPOT or more where everyone is within NEAR_KM of someone else in it, biggest first."""
+def hotspots(people: list[Resident], near: float = NEAR_KM, least: int = HOTSPOT) -> list[list[Resident]]:
+    """Groups of `least` or more where everyone is within `near` km of someone else in it, biggest first."""
     squares: dict[tuple[int, int], list[int]] = defaultdict(list)
-    for i, r in enumerate(people):  # squares at least 1 km each way, as far north as Shetland
-        squares[(math.floor(r.lat * 100), math.floor(r.lng * 50))].append(i)
+    square = lambda r: (math.floor(r.lat * 100 / near), math.floor(r.lng * 50 / near))
+    for i, r in enumerate(people):  # squares at least `near` km each way, as far north as Shetland
+        squares[square(r)].append(i)
     seen, out = set(), []
     for i in range(len(people)):
         if i in seen:
@@ -113,12 +114,12 @@ def hotspots(people: list[Resident]) -> list[list[Resident]]:
         while look:
             k = look.pop()
             group.append(people[k])
-            y, x = math.floor(people[k].lat * 100), math.floor(people[k].lng * 50)
+            y, x = square(people[k])
             for j in (j for dy in (-1, 0, 1) for dx in (-1, 0, 1) for j in squares.get((y + dy, x + dx), ())):
-                if j not in seen and km(people[k], people[j]) <= NEAR_KM:
+                if j not in seen and km(people[k], people[j]) <= near:
                     seen.add(j)
                     look.append(j)
-        if len(group) >= HOTSPOT:
+        if len(group) >= least:
             out.append(group)
     return sorted(out, key=lambda g: (-len(g), min(r.joined for r in g)))
 
