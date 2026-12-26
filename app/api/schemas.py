@@ -93,7 +93,7 @@ class BinsIn(BaseModel):
 class PhoneIn(BaseModel):
     phone: str
     consent: bool = True
-    marketing_consent: bool = False  # opt-in only; never defaulted on
+    marketing_consent: bool = False  # the page says what they chose; never assumed here
 
 
 class PrefsIn(BaseModel):
