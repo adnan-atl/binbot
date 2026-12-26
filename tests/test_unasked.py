@@ -190,6 +190,12 @@ def test_each_can_be_switched_off(client, db, slack, xmas, monkeypatch, off, lis
     assert len(_sent(db, "xmas_list")) == lists and len(_sent(db, "xmas_family")) == questions
 
 
+def test_street_lists_are_off_unless_somebody_switches_them_on(monkeypatch):
+    monkeypatch.delenv("STREET_LISTS")
+    get_settings.cache_clear()
+    assert get_settings().street_lists is False
+
+
 def test_lists_already_waiting_dont_go_once_switched_off(client, db, slack, xmas, monkeypatch):  # noqa: F811
     _trust(monkeypatch), _calendar(monkeypatch)
     _on(client)

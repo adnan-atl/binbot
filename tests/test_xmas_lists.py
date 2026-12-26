@@ -18,6 +18,7 @@ TODAY = date(2026, 12, 22)
 @pytest.fixture(autouse=True)
 def ticks(monkeypatch):
     monkeypatch.setenv("LISTS_BY_PAGE", "false")
+    monkeypatch.setenv("STREET_LISTS", "true")  # off since 26 Dec 2026 (test_unasked.py)
     get_settings.cache_clear()
 
 
@@ -325,7 +326,7 @@ def test_no_slack_no_family_line(client, db, xmas, monkeypatch):
     assert len(_sent(db, "xmas_list")) == 2 and _sent(db, "xmas_family") == []
 
 
-def test_they_are_not_in_the_christmas_share_test(client, db, slack, xmas, monkeypatch):
+def test_whoever_had_a_list_isnt_asked_again_after_done(client, db, slack, xmas, monkeypatch):
     from tests.test_share_nudge import _send_first
 
     _trust(monkeypatch), _calendar(monkeypatch)

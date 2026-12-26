@@ -58,8 +58,9 @@ Note the spelling: binjamin.uk, not benjamin.uk (that's someone else's site).
   reminders", pre-typed): it proves the number is theirs and opens WhatsApp's free 24h window,
   so no template is needed. The website's last step explains this in plain words on every
   device and only says "all set" once the message has arrived. No "I'm Bin" joke.
-- After sign-up: the street's list five minutes later, then the family question. Never the other way round,
-  never later than an hour after joining (nobody who missed them is chased), and nothing else unasked that week.
+- After sign-up: nothing but the welcome (Adnan, 26 Dec 2026). They're asked to share once, when they tap Done on
+  their first reminder. The street's list (`STREET_LISTS`) and the family question (`FAMILY_QUESTION`) are off, and
+  whoever had a list isn't asked again. If they're ever back on: the list, then the question, within an hour of joining.
 - British English. Brand name comes from settings (`brand_name`), never hard-coded in copy.
 - Analytics stay cookieless (page memory only) with no autocapture or recording, and never
   carry a phone number, postcode, address or message text. Add new events to docs/analytics.md.

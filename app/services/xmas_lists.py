@@ -4,6 +4,9 @@ on: their road's bin days for the fortnight, as a message of its own to drop in 
 It isn't an ad for Binjamin: the neighbours get their dates without tapping anything, and he's
 one small line at the bottom.
 
+The street list is off (STREET_LISTS, Adnan, 26 Dec 2026): it asked people to pass something on before
+they'd had a reminder. They're asked once instead, after a Done (reminders.share_after_done).
+
   1. Street: the list follows 5 minutes after sign-up (send_due, every minute in the worker), then
      the family question. Neither goes later than an hour after sign-up (SOON). It goes by itself when every date in it agrees with the council's own
      Christmas page (agrees: Adnan's rule, 22 Dec). A council that only publishes the next date or

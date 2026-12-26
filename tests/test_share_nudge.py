@@ -1,6 +1,5 @@
 """The one "share with neighbours" message: after a Done, or on a Sunday evening after their
-collections; only for people who didn't opt out of hearing from us, and never before Binjamin has
-been reminding them for a week."""
+collections; once each. The Sunday one waits until Binjamin has been reminding them for a week."""
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -8,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.models import Outbox, Reminder, ReminderStatus, User
+from app.models import ChangeLog, Outbox, Reminder, ReminderStatus, User
 from app.services.reminders import dispatch_due, share_nudges
 from tests.test_flow import signup
 
@@ -46,33 +45,21 @@ def _shares(db):
     return db.scalars(select(Outbox).where(Outbox.kind == "share")).all()
 
 
-def _week_ago(db, first):
-    """Pretend the first reminder went out eight days ago."""
-    db.expire_all()
-    r = db.get(Reminder, first.id)
-    r.sent_at = datetime.now(ZoneInfo("UTC")) - timedelta(days=8)
-    db.commit()
-
-
 def _say(client, text):
     return client.post("/api/inbound", json={"phone": PHONE, "text": text}).json()["reply"]
 
 
-def test_no_share_link_for_a_done_in_the_first_week(client, db):
+def _send_next(db, uid):
+    db.expire_all()
+    r = db.scalar(select(Reminder).where(Reminder.user_id == uid, Reminder.status == ReminderStatus.scheduled)
+                  .order_by(Reminder.send_at))
+    dispatch_due(db, now_utc=r.send_at + timedelta(minutes=1))
+
+
+def test_the_first_done_sends_the_share_link_once(client, db):
     uid = _on(client)
     _send_first(db, uid)
-    _say(client, "DONE")
-    assert _shares(db) == [] and not db.get(User, uid).share_nudged_at
-
-
-def test_done_after_a_week_of_reminders_sends_the_share_link_once(client, db):
-    uid = _on(client)
-    first = _send_first(db, uid)
-    _week_ago(db, first)
-    db.expire_all()
-    second = db.scalar(select(Reminder).where(Reminder.user_id == uid, Reminder.id != first.id)
-                       .order_by(Reminder.send_at))
-    dispatch_due(db, now_utc=second.send_at + timedelta(minutes=1))  # a later reminder
+    assert _shares(db) == []  # not for the reminder alone
     _say(client, "DONE")
     intro, msg = _shares(db)
     code = db.get(User, uid).referral_code
@@ -80,6 +67,57 @@ def test_done_after_a_week_of_reminders_sends_the_share_link_once(client, db):
     assert msg.body.startswith("\U0001F3A9 Thought you might like this little gem!")
     assert msg.body.endswith(f"http://localhost:8000/r/{code}")
     assert db.get(User, uid).share_nudged_at
+    _send_next(db, uid)
+    _say(client, "DONE")
+    assert len(_shares(db)) == 2
+
+
+@pytest.mark.parametrize("today", [date(2026, 12, 28), date(2027, 1, 5)])
+def test_somebody_who_joined_over_christmas_is_asked_once_and_not_by_the_christmas_test_too(
+        client, db, monkeypatch, today):
+    from app.services import reminders as R
+
+    monkeypatch.setattr(R, "_today_london", lambda: today)
+    uid = _on(client)
+    db.get(User, uid).created_at = datetime(2026, 12, 26, 15, tzinfo=LONDON)
+    db.add(ChangeLog(scope="user", scope_id=uid, kind=R.XMAS_KIND, diff={"arm": "prompt", "segment": "street"}))
+    db.commit()
+    monkeypatch.setattr(R, "xmas_moves", lambda db, user: [(date(2027, 1, 1), date(2027, 1, 2))])
+    for _ in range(2):
+        _send_next(db, uid)
+        assert _say(client, "DONE").startswith("Nice one")
+    assert len(_shares(db)) == 2
+    assert db.scalars(select(Outbox).where(Outbox.kind == "xmas_share")).all() == []
+
+
+def test_somebody_who_had_a_street_list_isnt_asked_again(client, db):
+    uid = _on(client)
+    _send_first(db, uid)
+    db.get(User, uid).share_nudged_at = datetime(2026, 12, 24, 12, tzinfo=LONDON)  # as the list left it
+    db.commit()
+    _say(client, "DONE")
+    assert _shares(db) == []
+
+
+def test_somebody_who_asked_for_the_message_themselves_isnt_sent_it_again(client, db):
+    uid = _on(client)
+    _send_first(db, uid)
+    db.add(Outbox(to_phone=PHONE, body="the message to forward", kind="share", provider="stub"))
+    db.commit()
+    _say(client, "DONE")
+    assert len(_shares(db)) == 1
+
+
+def test_not_while_theyre_waiting_for_an_answer_but_the_next_done_asks(client, db, monkeypatch):
+    from app.services import inbox
+
+    uid = _on(client)
+    _send_first(db, uid)
+    with monkeypatch.context() as m:
+        m.setattr(inbox, "talking", lambda db, user, now=None: True)
+        _say(client, "DONE")
+        assert _shares(db) == []
+    _send_next(db, uid)
     _say(client, "DONE")
     assert len(_shares(db)) == 2
 
@@ -152,9 +190,6 @@ def test_real_whatsapp_waits_for_the_approved_template(client, db, monkeypatch):
 
 
 def test_done_tapped_twice_just_says_already_sorted(client, db):
-    from app.models import ChangeLog, Reminder
-    from app.services.reminders import dispatch_due
-
     uid = signup(client)["user_id"]
     client.post(f"/api/users/{uid}/phone", json={"phone": "07700900123", "consent": True})
     client.post(f"/api/users/{uid}/reminders", json={"mode": "night_before", "time": "19:00"})

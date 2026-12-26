@@ -103,9 +103,10 @@ class Settings(BaseSettings):
     # The most messages anybody gets in seven days that they didn't ask for, all kinds together
     # (services/unasked.py). A street's list is two and the family question one. 0 = none at all.
     unasked_a_week: int = 3
-    # Each can be switched off for everybody: the street's Christmas list after joining, "Off to family
-    # for Christmas?", and the Sunday evening "share me" (off since 23 Dec 2026: 85 sent, nobody joined).
-    street_lists: bool = True
+    # Each can be switched on or off for everybody: the street's Christmas list after joining (off since
+    # 26 Dec 2026: people are asked to share once, after a Done, instead), "Off to family for Christmas?",
+    # and the Sunday evening "share me" (off since 23 Dec 2026: 85 sent, nobody joined).
+    street_lists: bool = False
     family_question: bool = True
     sunday_share: bool = False
     # Start Claude's scheduled task "Answer a resident" as soon as somebody writes, instead of at the next
