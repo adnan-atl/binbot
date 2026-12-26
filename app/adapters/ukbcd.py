@@ -272,7 +272,30 @@ class UKBCDAdapter:
                 raise
             except Exception as e:  # scraper blew up: site changed, blocked, etc.
                 raise AdapterError(f"{self.name}: {type(e).__name__}: {e}") from e
-        return parse_output(out)
+        items = parse_output(out)
+        return over_new_year(items, date.today()) if self.spec.module in NO_YEAR else items
+
+
+# Their pages give a day and a month but no year, and the library puts this year on all of them: in
+# December every January collection came out a year old. West Suffolk's were all "passed", and Ceredigion
+# and Neath Port Talbot quietly lost the January ones (26 Dec 2026). Only councils whose page really has
+# no year go here: an old date with its year on is an old page, not next January. The library means to
+# put West Oxfordshire's right itself, but compares each date with itself, so it never does.
+NO_YEAR = frozenset({"CeredigionCountyCouncil", "MidUlsterDistrictCouncil", "NeathPortTalbotCouncil",
+                     "WestOxfordshireDistrictCouncil", "WestSuffolkCouncil"})
+
+
+def over_new_year(items: list[RawCollection], today: date) -> list[RawCollection]:
+    """A date more than half a year gone is the next one with that day and month."""
+    def year_on(d: date) -> date:
+        if (today - d).days <= 183:
+            return d
+        try:
+            return d.replace(year=d.year + 1)
+        except ValueError:  # 29 February
+            return d
+
+    return [dataclasses.replace(i, date=year_on(i.date)) for i in items]
 
 
 def parse_output(out: str | dict) -> list[RawCollection]:

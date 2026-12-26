@@ -1,11 +1,11 @@
 """Councils whose lookup we found broken on 23 Dec 2026 and mended. The addresses are made up."""
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 import pytest
 
-from app.adapters import barking, flintshire, newer, recollect, thurrock
+from app.adapters import barking, flintshire, newer, recollect, thurrock, ukbcd
 from app.adapters.base import AdapterError, LookupInput, MissingInput, NoCollectionsForAddress, RawCollection
 from app.adapters.registry import BLOCKED, load_specs
 from app.adapters.ukbcd import UKBCDAdapter
@@ -143,3 +143,26 @@ def test_the_ones_from_a_newer_library_are_used(monkeypatch):
 
 def test_councils_that_check_for_a_person_arent_asked():
     assert {"E08000037", "E08000024", "E08000030", "E07000123"} <= set(BLOCKED)
+
+
+# ---- a page with a day and a month but no year
+
+def test_january_isn_t_put_a_year_ago():
+    given = [RawCollection("Black Bins", date(2026, 1, 8)), RawCollection("Food Bins", date(2026, 12, 28)),
+             RawCollection("Blue Bins", date(2026, 12, 24))]
+    assert [i.date for i in ukbcd.over_new_year(given, date(2026, 12, 26))] == \
+        [date(2027, 1, 8), date(2026, 12, 28), date(2026, 12, 24)]
+    # In January the same page is this year's, and one that hasn't been put right for a few days stays gone
+    assert ukbcd.over_new_year(given[:1], date(2026, 1, 12)) == given[:1]
+
+
+@pytest.mark.parametrize("module, year", [
+    ("WestSuffolkCouncil", 1), ("WestOxfordshireDistrictCouncil", 1), ("EppingForestDistrictCouncil", 0)])
+def test_only_pages_without_a_year_get_the_next_one(monkeypatch, module, year):
+    """An old date with its year on it is an old page: moving it on would make a bin day up."""
+    long_ago = date.today() - timedelta(days=340)
+    monkeypatch.setattr(ukbcd, "_run_module", lambda spec, lookup: {
+        "bins": [{"type": "Black Bins", "collectionDate": f"{long_ago:%d/%m/%Y}"}]})
+    spec = next(s for s in load_specs().values() if s.module == module)
+    got = UKBCDAdapter(spec)._fetch(LookupInput("IP33 9ZZ", uprn="1"))
+    assert [i.date.year for i in got] == [long_ago.year + year]
