@@ -34,7 +34,7 @@ from app.models import (
 )
 from app.providers.messaging import send_message, send_template_message, uses_template
 from app.services import signup, split
-from app.services.reminders import dispatch_due, rebuild_reminders
+from app.services.reminders import _join, dispatch_due, rebuild_reminders
 from app.services.verify import rescue_round, verify_round
 from app.services.schedule import (PROJECT_AHEAD, last_regular_dates, lapsed_bins, project_round,
                                    publishes_next_only, refresh_round, representative_for)
@@ -215,8 +215,13 @@ def tell_move(db: Session, u: User, moved: list[dict]) -> None:
     lines = [_move_line(db, m) for m in moved]
     template = get_settings().meta_change_template
     if uses_template(template):
-        # One template message per moved bin: "{{1}} now goes out on {{2}} instead of {{3}}."
+        # "{{1}} now goes out on {{2}} instead of {{3}}." Bins that moved together share a message: three
+        # moved from the Tuesday to the Wednesday were three messages at once (Somerset, 26 Dec 2026).
+        together: dict[tuple[str, str], list[str]] = {}
         for label, frm, to in lines:
+            together.setdefault((frm, to), []).append(label)
+        for (frm, to), labels in together.items():
+            label = _join(labels)
             send_template_message(
                 db, u.phone_e164, template, [label, to, frm],
                 f"Heads up, your council moved a collection:\n{label}: {frm} -> {to}"
