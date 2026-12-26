@@ -279,9 +279,10 @@ class UKBCDAdapter:
 # Their pages give a day and a month but no year, and the library puts this year on all of them: in
 # December every January collection came out a year old. West Suffolk's were all "passed", and Ceredigion
 # and Neath Port Talbot quietly lost the January ones (26 Dec 2026). Only councils whose page really has
-# no year go here: an old date with its year on is an old page, not next January.
+# no year go here: an old date with its year on is an old page, not next January. The library means to
+# put West Oxfordshire's right itself, but compares each date with itself, so it never does.
 NO_YEAR = frozenset({"CeredigionCountyCouncil", "MidUlsterDistrictCouncil", "NeathPortTalbotCouncil",
-                     "WestSuffolkCouncil"})
+                     "WestOxfordshireDistrictCouncil", "WestSuffolkCouncil"})
 
 
 def over_new_year(items: list[RawCollection], today: date) -> list[RawCollection]:

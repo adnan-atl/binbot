@@ -156,7 +156,8 @@ def test_january_isn_t_put_a_year_ago():
     assert ukbcd.over_new_year(given[:1], date(2026, 1, 12)) == given[:1]
 
 
-@pytest.mark.parametrize("module, year", [("WestSuffolkCouncil", 1), ("EppingForestDistrictCouncil", 0)])
+@pytest.mark.parametrize("module, year", [
+    ("WestSuffolkCouncil", 1), ("WestOxfordshireDistrictCouncil", 1), ("EppingForestDistrictCouncil", 0)])
 def test_only_pages_without_a_year_get_the_next_one(monkeypatch, module, year):
     """An old date with its year on it is an old page: moving it on would make a bin day up."""
     long_ago = date.today() - timedelta(days=340)
