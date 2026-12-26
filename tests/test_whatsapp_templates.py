@@ -101,6 +101,23 @@ def test_date_change_goes_out_as_a_template(client, db, sent, monkeypatch):
         {"type": "text", "text": frm.strftime("%a %-d %b")}]}]
 
 
+def test_bins_that_moved_together_share_a_message(client, db, sent):
+    """26 Dec 2026, Somerset: three bins moved a day, and one home got three messages at 8am."""
+    uid = _signed_up(client)
+    user = db.get(User, uid)
+    bins = [BinType(council_id=user.property.council_id, council_label=label)
+            for label in ("Bin one", "Bin two", "Bin three", "Bin four")]
+    db.add_all(bins)
+    db.flush()
+    tue, wed, thu = "2026-12-29", "2026-12-30", "2026-12-31"
+    before = len(sent)
+    monitor.tell_move(db, user, [{"bin_type_id": b.id, "from": tue, "to": thu if b is bins[2] else wed}
+                                 for b in bins])
+    said = [[p["text"] for p in m["json"]["template"]["components"][0]["parameters"]] for m in sent[before:]]
+    assert said == [["Bin one, Bin two and Bin four", "Wed 30 Dec", "Tue 29 Dec"],
+                    ["Bin three", "Thu 31 Dec", "Tue 29 Dec"]]
+
+
 def _hook(client, message):
     return client.post("/webhooks/meta", json={"entry": [{"changes": [{"value": {"messages": [
         {"from": "447700900123", **message}]}}]}]})

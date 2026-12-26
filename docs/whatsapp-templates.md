@@ -87,11 +87,12 @@ Change to your collection: {{1}} now goes out on {{2}} instead of {{3}}. Your re
 
 | Variable | Meaning | Sample |
 |---|---|---|
-| `{{1}}` | the bin | `Recycling` |
+| `{{1}}` | the bin, or the bins that moved together | `Recycling` |
 | `{{2}}` | the new date | `Thu 5 Nov` |
 | `{{3}}` | the old date | `Wed 4 Nov` |
 
-One message is sent for each bin that moved.
+Bins that moved from the same day to the same day share one message ("Recycling and Food waste"). A bin that
+moved to another day gets its own.
 
 ---
 
