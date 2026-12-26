@@ -439,7 +439,7 @@ def page() -> str:
 @media(prefers-color-scheme:dark){{:root{{--bg:#1c1616;--ink:#f4efe8;--soft:#b8adab;--line:#453a3a;--s0:#338ced;--s1:#e76624;--s2:#00a888;--s3:#75696a}}}}
 *{{box-sizing:border-box}}body{{margin:0 auto;max-width:720px;padding:32px 20px 60px;font:16px/1.5 system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg)}}
 h1{{font-size:28px;line-height:1.2;margin:0 0 6px}}h2{{font-size:20px;margin:40px 0 6px}}p{{margin:0 0 14px}}.v{{font-size:20px;font-weight:600;margin:20px 0}}
-ol{{padding-left:22px;margin:0}}li{{margin-bottom:14px}}small{{display:block;color:var(--soft);font-size:14px}}.scroll{{overflow-x:auto}}
+ol{{padding-left:22px;margin:0}}li{{margin-bottom:14px;overflow-wrap:anywhere}}small{{display:block;color:var(--soft);font-size:14px}}.scroll{{overflow-x:auto}}
 .row{{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr) 40px;gap:12px;align-items:center;margin:8px 0;line-height:1.3}}.row b{{text-align:right}}
 .bar{{display:flex;gap:2px;height:20px}}.bar i{{border-radius:3px}}.s0{{background:var(--s0)}}.s1{{background:var(--s1)}}.s2{{background:var(--s2)}}.s3{{background:var(--s3)}}
 .key{{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;margin-bottom:8px}}.key i{{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}}
