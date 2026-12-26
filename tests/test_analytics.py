@@ -108,8 +108,9 @@ def test_website_gets_posthog_on_oat_and_og_tagged_by_design(client, monkeypatch
     assert "persistence: 'memory'" in oat and "autocapture: false" in oat
     assert "var DESIGN = 'oat';" in oat and "signup_design: DESIGN" in oat
     assert "cta_variant: CTA" in oat and "classList.add('cta-'" in oat  # the button colour A/B test
-    assert "offers_variant: OFFERS" in oat and "classList.add('offers-'" in oat  # the offers opt-in test
-    assert 'id="yes-offers"' in oat and 'id="no-offers"' in oat
+    # Alfred offers: everyone gets the box to say no, and events still say so
+    assert "offers_variant: OFFERS" in oat and "var OFFERS = 'out';" in oat
+    assert 'id="no-offers"' in oat and "yes-offers" not in oat
     og = render_index(WEB / "designs" / "og.html")  # /d/og: same events, tagged og
     assert '"key": "phc_test"' in og and "var DESIGN = 'og';" in og and "autocapture: false" in og
     assert "PostHog, in the EU" in og  # its privacy page says so

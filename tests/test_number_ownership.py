@@ -323,3 +323,15 @@ def test_a_failed_contact_card_never_costs_them_the_welcome(client, db, live, mi
     assert _say(client, "+447700900123", f"Hi Binny, start my reminders {res['start_code']}").startswith("Binny here!")
     db.expire_all()
     assert db.get(User, uid).status == UserStatus.active
+
+
+def test_going_back_to_say_no_to_alfred_offers_is_kept(client, db):
+    """The box says no, so leaving it empty is a yes. Going back to tick it has to undo that."""
+    from app.models import User
+    uid = signup(client)["user_id"]
+    for ok in (True, False):
+        client.post(f"/api/users/{uid}/phone", json={"phone": "07700900123", "consent": True,
+                                                     "marketing_consent": ok})
+        db.expire_all()
+        u = db.get(User, uid)
+        assert (u.marketing_consent_at is not None) is ok and u.consent_at

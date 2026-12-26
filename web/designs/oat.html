@@ -763,9 +763,7 @@ html.cta-green .cta-wa{color:#0B0B0B}
 </style>
 <script>/* A/B test: pink vs green WhatsApp buttons, picked per visit (see cta_variant below).
    Locked to pink for everyone until 1 Jan 2027 (London midnight); the 50/50 split resumes on its own after that. */
-document.documentElement.classList.add('cta-' + ((location.search.match(/[?&]cta=(pink|green)\b/) || [])[1] || (Date.now() < Date.UTC(2027, 0, 1) || Math.random() < 0.5 ? 'pink' : 'green')));
-document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]offers=(in|out)\b/) || [])[1] || (Math.random() < 0.5 ? 'in' : 'out')));</script>
-<style>.offers-in .oo-out,.offers-out .oo-in{display:none!important}</style>
+document.documentElement.classList.add('cta-' + ((location.search.match(/[?&]cta=(pink|green)\b/) || [])[1] || (Date.now() < Date.UTC(2027, 0, 1) || Math.random() < 0.5 ? 'pink' : 'green')));</script>
 <style>
 /* Christmas banner: red strip above the menu pill with Christmas Binji peeking up and light falling snow; hidden after 10 Jan 2027 */
 .xmas{position:relative;overflow:hidden;flex:none;background:#D0201C;color:#FFFFFF;font-family:"DM Sans",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
@@ -1126,15 +1124,11 @@ document.documentElement.classList.add('offers-' + ((location.search.match(/[?&]
 <input id="tel" class="field" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="7700 900123" aria-describedby="tel-err tel-hint" style="text-transform:none;letter-spacing:0.02em">
 </div>
 <span id="tel-err" class="error" hidden>Enter a UK mobile number, like 7700 900123.</span>
-<span id="tel-hint" class="hint">By continuing, you agree to our <a href="{{TERMS_URL}}" target="_blank" rel="noopener">terms</a> and <a href="{{PRIVACY_URL}}" target="_blank" rel="noopener">privacy policy</a>. {{BRAND}} will message you on WhatsApp about your bins<span class="oo-out">, as well as other household services within the {{PARENT_NAME}} family</span>.</span>
+<span id="tel-hint" class="hint">By continuing, you agree to our <a href="{{TERMS_URL}}" target="_blank" rel="noopener">terms</a> and <a href="{{PRIVACY_URL}}" target="_blank" rel="noopener">privacy policy</a>. {{BRAND}} will message you on WhatsApp about your bins, as well as other household services within the {{PARENT_NAME}} family.</span>
 </div>
-<label class="oo-out" style="display:flex;gap:10px;align-items:center;font-size:13px;line-height:1.35;color:var(--grey);cursor:pointer">
+<label style="display:flex;gap:10px;align-items:center;font-size:13px;line-height:1.35;color:var(--grey);cursor:pointer">
 <input id="no-offers" type="checkbox" style="width:17px;height:17px;margin:0;accent-color:var(--ink);flex:none">
 <span>Tick here to opt out of other {{PARENT_NAME}} household services</span>
-</label>
-<label class="oo-in" style="display:flex;gap:10px;align-items:center;font-size:13px;line-height:1.35;color:var(--grey);cursor:pointer">
-<input id="yes-offers" type="checkbox" style="width:17px;height:17px;margin:0;accent-color:var(--ink);flex:none">
-<span>Tick here to hear about other {{PARENT_NAME}} household services on WhatsApp</span>
 </label>
 <div><button type="button" class="pill solid" id="tel-go">Continue</button></div>
 </div>
@@ -1242,11 +1236,11 @@ Share to WhatsApp
   // so switch-ons can be compared too (docs/analytics.md).
   // (Picked in <head>, before the page draws, so nobody sees the colour switch.)
   var CTA = document.documentElement.classList.contains('cta-green') ? 'green' : 'pink';
-  // A/B test: Alfred offers as opt-out (tick to say no) vs opt-in (tick to say yes), picked per
-  // visit like the CTA test; ?offers=in or ?offers=out forces one. Every event carries offers_variant.
-  var OFFERS = document.documentElement.classList.contains('offers-in') ? 'in' : 'out';
-  function offersOk() { var y = document.getElementById('yes-offers'), n = document.getElementById('no-offers');
-    return OFFERS === 'in' ? !!(y && y.checked) : !(n && n.checked); }
+  // How Alfred offers are asked: 'out' is a box to tick to say no, for everyone since 26 Dec 2026. From
+  // 24 Nov until then half the visits got 'in' (a box to tick to say yes). Events and people in PostHog
+  // keep offers_variant, so the two groups can still be told apart (docs/analytics.md).
+  var OFFERS = 'out';
+  function offersOk() { return !$('#no-offers').checked; }
   var phQueue = [], phUser = null;
   function ph() { return PH && window.posthog && window.posthog.__loaded ? window.posthog : null; }
   function track(name, props) {
