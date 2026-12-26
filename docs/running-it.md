@@ -13,6 +13,7 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 | **Residents** | One thread each in #binjamin-inbox. ✅ on a reply sends it. 👌 says there's nothing to answer |
 | **Fixes** | Pull requests on GitHub. Merging one puts it live in about 8 minutes, or up to 15 more on the hour from 4pm to 9pm |
 | **The numbers** | #binjamin-analytics, at midnight |
+| **How it's growing** | A private page, worked out again every ten minutes while it's open: where joiners come from, where people drop out, which places are taking off, and what to improve. `python -m app.tools.growth` on the server prints its address. The morning brief and the weekly review read the same numbers with `ops growth` (skill `growth-read`) |
 | **Sign-ups** | #binjamin-signups: everyone switched on, and when days arrive for somebody who joined without any |
 
 ## What the server does alone
@@ -197,6 +198,7 @@ one a line. Within a minute the answer is in the message there that starts "Look
     ops typed                days people typed in, against their council's
     ops checked 1234         what they typed has been looked into and stands
     ops checked 1234 its checker gives Thu 31 Dec      their dates have been looked into and stand, and how you know
+    ops growth               where joiners come from, where people drop out, what's taking off, what to improve
     ops lists                who joined in the last day, and what happened to their street list
     ops board                every open job in full
     ops board lookup         only that kind of job, when the whole board is cut short

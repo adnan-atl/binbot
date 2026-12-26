@@ -15,6 +15,8 @@ Looking after Binjamin from the server, without writing a script each time:
                                                                      been looked into and stand, and how you know
     docker exec binny-api-1 python -m app.tools.ops lists            who joined in the last day, and their list
     docker exec binny-api-1 python -m app.tools.ops saved            streets' days kept for when a council is down
+    docker exec binny-api-1 python -m app.tools.ops growth           where joiners come from, where people drop out,
+                                                                     which places are taking off, what to improve
     cat entry.json | docker exec -i binny-api-1 python -m app.tools.ops add-page
 
 From Slack: "ops resident 1234" in the board's thread (services/ask.py).
@@ -36,6 +38,7 @@ from sqlalchemy import select
 from app.core.db import session_factory
 from app.models import (ChangeLog, Council, Outbox, Property, Reminder, ReminderStatus, Snapshot, User, UserStatus)
 from app.services import doubts, health, holidays, jobs, saved_days, typed, xmas_check, xmas_lists
+from app.services import growth as growing
 
 
 def _day(d) -> str:
@@ -192,6 +195,10 @@ def saved(db, _words) -> Iterator[str]:
     yield from saved_days.look(db)
 
 
+def growth(_db, _words) -> Iterator[str]:
+    yield from growing.text(growing.latest())
+
+
 def add_page(db, _words) -> Iterator[str]:
     """One entry or a list of them on stdin, as in app/data/christmas. Says what it did with each.
     A council that's in the folder already is left alone: putting that right takes a deploy."""
@@ -204,7 +211,7 @@ def add_page(db, _words) -> Iterator[str]:
 
 
 READS = {"board": board, "health": healthy, "check": check, "resident": resident, "council": council, "try": try_now, "lists": lists, "saved": saved,
-         "typed": typed_in}
+         "typed": typed_in, "growth": growth}
 NOTES = {"checked": checked}  # keeps a note, and can be asked for from Slack too (services/ask.py)
 COMMANDS = {**READS, **NOTES, "add-page": add_page}
 ABOUT_ONE = {"resident", "council", "try", "checked"}  # these need to know who or which
