@@ -135,7 +135,8 @@
 {
   "code": "E06000061",
   "council": "North Northamptonshire",
-  "checked": "2026-12-22, northnorthants.gov.uk",
+  "checked": "2026-12-25, northnorthants.gov.uk",
+  "lookup": ["garden"],
   "areas": {
     "Corby": {"timetable": "a_day_early", "categories": {"garden": {"paused": ["2026-12-19", "2027-01-03"]}}},
     "East Northamptonshire": {"timetable": "a_day_early", "categories": {"garden": {"paused": ["2026-12-19", "2027-01-03"]}}},
