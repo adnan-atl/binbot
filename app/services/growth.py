@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import html
 import logging
+import math
 import threading
 import time
 from collections import Counter
@@ -43,6 +44,7 @@ SETTLED = timedelta(hours=48)  # by then a place has nearly always gone quiet
 SHARE_WITHIN = timedelta(hours=72)
 ENOUGH = 30        # people before a rate is worth comparing
 COUNCIL_ENOUGH = 5
+COUNCIL_SURE = .01  # stricter than one in twenty: dozens of councils are looked at, and a few would look bad by luck
 STEPS = ("Opened the site", "Gave a postcode", "Said their bin days are right", "Gave a number", "Switched on")
 FACEBOOK, EMAIL, SEARCH, LINKEDIN = "Facebook", "Email", "Search", "LinkedIn"
 INVITE, WA_LINK, DIRECT, UNKNOWN = "Invite link", "WhatsApp link", "Typed in or a chat", "Not known"
@@ -175,6 +177,11 @@ def _apart(a_on: int, a: int, b_on: int, b: int) -> bool:
     return bool(a and b) and _differ(a_on, a, b_on, b)
 
 
+def _fluke(on: int, n: int, rate: float) -> float:
+    """How often chance alone would give `on` or fewer out of `n`. Exact, so it holds for a handful."""
+    return sum(math.comb(n, k) * rate ** k * (1 - rate) ** (n - k) for k in range(on + 1))
+
+
 def look(people: list[Resident], seen: list[Visitor] | None, now: datetime) -> Found:
     visits = seen or []
     came = {v.user: v for v in visits if v.user}
@@ -258,7 +265,7 @@ def ideas(f: Found) -> list[Idea]:
     worst = []
     for name, (n, on) in f.councils.items():
         rest_n, rest_on = all_[1] - n, all_[4] - on
-        if n >= COUNCIL_ENOUGH and rest_n >= ENOUGH and on / n < rest_on / rest_n and _apart(on, n, rest_on, rest_n):
+        if n >= COUNCIL_ENOUGH and rest_n >= ENOUGH and _fluke(on, n, rest_on / rest_n) < COUNCIL_SURE:
             worst.append((n * rest_on / rest_n - on, name, n, on))
     if worst:
         worst.sort(reverse=True)
@@ -420,8 +427,8 @@ def page() -> str:
             (s, *r) for s, r in sorted(f.shared.items(), key=lambda kv: -kv[1][0])]) if f.shared else "<p>Too soon to say.</p>"
         body = (f"<h2>Worth improving</h2><p>Biggest gain first, from the last 7 days.</p><ol>{ideas_}</ol>"
                 f"<h2>Who joined, and from where</h2><div class=key>{key}</div>{rows}"
-                f"<h2>Where people drop out</h2><p>The last 7 days. {_pct(a[4], a[0])} of visitors joined, "
-                f"against {_pct(f.before[4], f.before[0])} the 7 days before.</p>{steps}{by_source}"
+                f"<h2>Where people drop out</h2><p>The last 7 days. {_pct(a[4], a[0])} of visitors joined"
+                f"{f', against {_pct(f.before[4], f.before[0])} the 7 days before' if f.before[0] else ''}.</p>{steps}{by_source}"
                 f"<h2>Places taking off</h2><p>Five or more joiners in the last {DAYS} days, each within {PLACE_KM:.0f} km of another.</p>"
                 f"<div class=key>{key}</div>{spots}{posts}"
                 f"<h2>Who passes it on</h2><p>People who brought someone by link within three days of joining.</p>{passed}")

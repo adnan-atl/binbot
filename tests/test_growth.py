@@ -69,9 +69,10 @@ def test_counts_sources_places_and_who_passed_it_on():
 
 def test_a_leaking_council_is_named_only_when_its_more_than_chance():
     f = g.look([], visits(70, 5, council="Goodshire") + visits(30, 2, council="Goodshire")
-               + visits(7, 2, council="Brokenshire") + visits(1, 5, council="Brokenshire") + visits(4, 2, council="Tinyshire"), NOW)
+               + visits(7, 2, council="Brokenshire") + visits(1, 5, council="Brokenshire") + visits(4, 2, council="Tinyshire")
+               + visits(4, 2, council="Unluckyshire") + visits(1, 5, council="Unluckyshire"), NOW)
     idea = next(i for i in f.ideas if "councils" in i.title)
-    assert "Brokenshire (1 of 8)" in idea.why and "Tinyshire" not in idea.why
+    assert "Brokenshire (1 of 8)" in idea.why and "Tinyshire" not in idea.why and "Unluckyshire" not in idea.why
     assert not any("councils" in i.title for i in g.look([], visits(70, 5, council="A") + visits(30, 2, council="A")
                                                          + visits(6, 5, council="B") + visits(4, 2, council="B"), NOW).ideas)
 
