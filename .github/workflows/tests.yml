@@ -54,7 +54,9 @@ jobs:
       (needs.pytest.result == 'success' ||
        (needs.pytest.result == 'skipped' && needs.changes.outputs.pages_only == 'true'))
     runs-on: ubuntu-latest
-    concurrency: deploy
+    # No `concurrency` here. GitHub keeps one job waiting and cancels the others, whichever came first: with
+    # five merges in a minute (26 Dec 2026) it cancelled the newest, which then never went live. Releases
+    # can run side by side: `live` only ever moves forward, and the push is refused if it wouldn't.
     permissions:
       contents: write
     steps:
@@ -70,5 +72,8 @@ jobs:
           if git rev-parse -q --verify origin/live >/dev/null && ! git merge-base --is-ancestor origin/live "$SHA"; then
             echo "live is already ahead of $SHA; leaving it"; exit 0
           fi
-          git push origin "$SHA:refs/heads/live"
+          if ! git push origin "$SHA:refs/heads/live"; then  # a newer one got there between the look and the push?
+            git fetch -q origin live && git merge-base --is-ancestor "$SHA" origin/live || exit 1
+            echo "live is already ahead of $SHA; leaving it"; exit 0
+          fi
           echo "live -> $SHA (the server picks it up within 2 minutes)"
