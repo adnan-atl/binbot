@@ -1,12 +1,23 @@
 """Christmas share test (18 Dec - 3 Jan): on the reply to Done, the prompt arm gets a prompt and
 a post with the holiday changes once; everyone gets a festive sign-off in the reply itself."""
-from datetime import date
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 
+from app.core.db import session_factory
 from app.models import ChangeLog, CollectionEvent, Outbox, User
 from app.services import reminders as R
-from tests.test_share_nudge import _on, _say, _send_first
+from tests.test_share_nudge import _on as _joins
+from tests.test_share_nudge import _say, _send_first
+
+
+def _on(client):
+    """Joined before 22 December: everybody since is asked once, the ordinary way (test_share_nudge.py)."""
+    uid = _joins(client)
+    with session_factory()() as s:
+        s.get(User, uid).created_at = datetime(2026, 12, 21, 23, 59, tzinfo=UTC)
+        s.commit()
+    return uid
 
 
 def _force(db, uid, arm, segment="street"):

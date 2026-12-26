@@ -59,8 +59,8 @@ def test_a_residents_journey(client, db, events):
     say(client, "what is the meaning of life")
 
     assert names(events) == ["signup_started", "reminders_switched_on", "reminder_sent",
-                             "reminder_replied", "menu_tapped", "reminders_paused",
-                             "reminders_resumed", "message_not_understood"]
+                             "reminder_replied", "share_message_sent", "menu_tapped",
+                             "reminders_paused", "reminders_resumed", "message_not_understood"]
     assert {d for _, d, _ in events} == {uid}  # one person, by their user id
     by = {e: p for e, _, p in events}
     assert by["signup_started"]["via"] == "website" and by["signup_started"]["council"] == "Hackney"

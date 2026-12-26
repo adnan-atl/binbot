@@ -448,7 +448,7 @@ def _retry_at(user: User, r: Reminder, now_utc: datetime) -> datetime | None:
     return at
 
 
-# ---- "share with neighbours": once, after they've had their first reminder --------------------
+# ---- "share with neighbours": once, when they tap Done on their first reminder ------------------
 
 def share_link(user: User) -> str:
     """binjamin.uk/r/<code>: counts the tap and opens the website with the referral saved
@@ -575,13 +575,17 @@ def _send_all(db: Session, phone: str, msgs: list[tuple[str, str]], asked: bool 
     return errors
 
 
-def xmas_after_done(db: Session, user: User, phone: str, today: date) -> None:
-    """After the 'Nice one' reply: prompt and post (prompt arm, once). Someone who signed up over
-    Christmas had their road's list in the welcome, so they're not in the test."""
+def in_xmas_test(user: User, today: date) -> bool:
+    """Whoever joined before the street lists began, until the test ends. Everybody since is asked to share
+    once, the ordinary way (share_after_done), and never gets this as well."""
     from app.services import xmas_lists
 
-    if xmas_lists.row_for(db, user) is not None:
-        return
+    joined = user.created_at if user.created_at.tzinfo else user.created_at.replace(tzinfo=ZoneInfo("UTC"))
+    return xmas_on(today) and joined.astimezone(ZoneInfo("Europe/London")).date() < xmas_lists.FROM
+
+
+def xmas_after_done(db: Session, user: User, phone: str, today: date) -> None:
+    """After the 'Nice one' reply: prompt and post (prompt arm, once)."""
     row = _xmas_arm(db, user)
     d = dict(row.diff or {})
     arm = d.get("arm", "control")
@@ -622,8 +626,8 @@ def share_text(user: User) -> str:
     return f"If you want to share {get_settings().brand_name} with neighbours or friends, send them this link: {share_link(user)}"
 
 
-# Nobody is asked to share Binjamin until it has been reminding them for at least a week: their
-# first reminder went out this long ago (a Done on day one doesn't count as having tried it).
+# The Sunday message goes to people who haven't tapped Done, so it waits until Binjamin has been reminding
+# them for at least a week. A Done says the reminder worked: they're asked there and then (Adnan, 26 Dec 2026).
 SHARE_AFTER = timedelta(days=7)
 
 
@@ -638,22 +642,51 @@ def _reminded_for_a_week(db: Session, user: User, now_utc: datetime) -> bool:
     return first <= now_utc - SHARE_AFTER
 
 
-def _wants_share(db: Session, user: User, now_utc: datetime | None = None) -> bool:
-    """One nudge per person, once they've had a week of reminders. It's about Binjamin itself,
-    so it goes whatever they said about other Alfred services at sign-up (marketing_consent_at
-    covers those offers, not this)."""
+# Whoever joined from 22 December and had their street's list was asked before they'd had a reminder. They're
+# asked once more from this day, after a Done, once they've had a week of reminders (Adnan, 26 Dec 2026).
+ASK_AGAIN_FROM = datetime(2027, 1, 1, tzinfo=ZoneInfo("UTC"))
+
+
+def _asked_only_by_a_list(db: Session, user: User, now_utc: datetime) -> bool:
+    """Their list was their only ask, and it's time for the other one. Sending that moves share_nudged_at
+    past ASK_AGAIN_FROM, so it goes once."""
+    from app.services import xmas_lists
+
+    at = user.share_nudged_at
+    if now_utc < ASK_AGAIN_FROM or at is None or (at if at.tzinfo else at.replace(tzinfo=ZoneInfo("UTC"))) >= ASK_AGAIN_FROM:
+        return False
+    got = xmas_lists.row_for(db, user)
+    return (user.status == UserStatus.active and bool(user.phone_e164) and got is not None
+            and (got.diff or {}).get("list") == "sent" and not _sent_share(db, user)
+            and _reminded_for_a_week(db, user, now_utc))
+
+
+def _sent_share(db: Session, user: User) -> bool:
+    return db.scalar(select(Outbox.id).where(Outbox.to_phone == user.phone_e164, Outbox.kind == "share",
+                                             Outbox.error.is_(None)).limit(1)) is not None
+
+
+def _wants_share(db: Session, user: User) -> bool:
+    """One nudge per person, and none for somebody who has asked for the message to forward themselves.
+    Whoever had a street's Christmas list is asked later (_asked_only_by_a_list). It's about Binjamin itself, so it goes
+    whatever they said about other Alfred services at sign-up (marketing_consent_at covers those offers,
+    not this)."""
+    return (user.status == UserStatus.active and user.share_nudged_at is None and bool(user.phone_e164)
+            and not _sent_share(db, user))
+
+
+def share_after_done(db: Session, user: User, phone: str, now_utc: datetime | None = None) -> bool:
+    """They just tapped Done on a reminder, their first or a later one: the product worked, and the
+    chat window is open, so the nudge goes now as free text (no template, no charge)."""
+    from app.services import inbox
+
     now_utc = now_utc or datetime.now(ZoneInfo("UTC"))
-    return (user.status == UserStatus.active and user.share_nudged_at is None
-            and bool(user.phone_e164) and _reminded_for_a_week(db, user, now_utc))
-
-
-def share_after_done(db: Session, user: User, phone: str) -> bool:
-    """They just tapped Done on a reminder: the product worked, and the chat window is open,
-    so the nudge goes now as free text (no template, no charge)."""
-    if not _wants_share(db, user) or unasked.why_not(db, phone, "share", 2):
-        return False  # too much already this week: another Done will come
+    if not _wants_share(db, user) and not _asked_only_by_a_list(db, user, now_utc):
+        return False
+    if inbox.talking(db, user, now_utc) or unasked.why_not(db, phone, "share", 2, now_utc):
+        return False  # they're waiting for us, or it's too much this week: another Done will come
     send_share(db, phone, user, kind="share")
-    user.share_nudged_at = datetime.now(ZoneInfo("UTC"))
+    user.share_nudged_at = now_utc
     return True
 
 
@@ -689,7 +722,7 @@ def share_nudges(db: Session, now_utc: datetime | None = None) -> int:
                                             ReminderStatus.snoozed]),
                        Reminder.collection_date < today))
     users = [u for u in db.scalars(select(User).where(User.id.in_(reminded)))
-             if _wants_share(db, u, now_utc) and not inbox.talking(db, u, now_utc)]
+             if _wants_share(db, u) and _reminded_for_a_week(db, u, now_utc) and not inbox.talking(db, u, now_utc)]
     # Readable copy of the bin_share_sunday template (docs/whatsapp-templates.md, section 4)
     jobs = [(u.phone_e164, [s.brand_name, share_link(u)],
              f"Hope {s.brand_name} made bin day a bit easier this week \U0001F3A9 Know a neighbour "
@@ -1974,7 +2007,7 @@ def handle_inbound(db: Session, phone: str, text: str) -> str:
                 _time.sleep(0.7)
             send_contact(db, phone, binjamin_card(), kind="share_card", asked=True)
     if cmd == "DONE" and last and len(words) == 1:
-        if xmas_on(_today_london()):
+        if in_xmas_test(user, _today_london()):
             xmas_after_done(db, user, phone, _today_london())  # instead of the usual share nudge
         else:
             share_after_done(db, user, phone)

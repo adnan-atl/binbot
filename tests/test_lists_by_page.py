@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from sqlalchemy import delete, select
 
+from app.core.config import get_settings
 from app.models import ChangeLog, CollectionEvent, Outbox, User
 from app.services import holidays, jobs, put_right, schedule, xmas_check as C, xmas_lists as X
 from app.services.demo import demo_postcode
@@ -28,6 +29,8 @@ def strangers(monkeypatch):
     """A council we know nothing about: not its calendar's habits, not its page."""
     monkeypatch.setattr(X, "SHOWS_CHRISTMAS", set())
     monkeypatch.setattr(X, "CHECKED", set())
+    monkeypatch.setenv("STREET_LISTS", "true")  # off since 26 Dec 2026 (test_unasked.py)
+    get_settings.cache_clear()
 
 
 def _calendar(monkeypatch, dates=MOVED):

@@ -17,7 +17,14 @@ What it does by itself, what Claude does, and what's left for Adnan. The rule be
 
 ## What the server does alone
 
-- **Street lists.** Five minutes after someone joins, then the family question. A list goes when every
+- **Asking people to share.** Once each, right after they tap Done on a reminder: usually their first
+  (`reminders.share_after_done`; Adnan, 26 December 2026). Not somebody who asked for the
+  message to forward themselves, or who is waiting for an answer. Whoever had a street list is asked once more,
+  from 1 January, on a Done at least a week after their first reminder. Whoever joined before 22 December stays in the
+  Christmas test until 3 January.
+- **Street lists. Off since 26 December 2026** (`STREET_LISTS=true` brings them back). While they're off,
+  nobody joining raises a `page` or `list` job; a home whose page nobody has read still comes up as `soon`. When on:
+  five minutes after someone joins, then the family question. A list goes when every
   date in it agrees with the council's own Christmas page (`app/services/xmas_check.py`). Where a council
   gives only each bin's next date, it stops before the first day a weekly bin could be missing from, and
   says "so far". If the dates don't agree, or no day has every bin in it, it's held, and goes if that
@@ -240,7 +247,7 @@ without the exact address behind it, so when the search is down most people join
 ## Turning things off
 
 In `deploy/.env.production`, then restart: `LISTS_BY_PAGE=false` (lists wait for a ✅ again),
-`JOBS_BOARD=false` (no board; the jobs are still kept), `STREET_LISTS=false` (nobody new gets their street's
-list), `FAMILY_QUESTION=false` (nobody is asked about family), `UNASKED_A_WEEK=1` (or any number: the most
-messages a week that somebody didn't ask for). `SUNDAY_SHARE=true` brings back the Sunday "share me", off
+`JOBS_BOARD=false` (no board; the jobs are still kept), `FAMILY_QUESTION=false` (nobody is asked about family), `UNASKED_A_WEEK=1` (or any number: the most
+messages a week that somebody didn't ask for). `STREET_LISTS=true` brings back the street
+list for people joining, off since 26 December 2026. `SUNDAY_SHARE=true` brings back the Sunday "share me", off
 since 23 December 2026: it went to 85 people and nobody joined from it.
